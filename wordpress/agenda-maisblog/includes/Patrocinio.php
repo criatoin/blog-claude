@@ -33,6 +33,10 @@ final class Patrocinio {
 		add_action( 'pre_get_posts', [ self::class, 'filtrar_lista_do_painel' ] );
 		add_action( 'load-post.php', [ self::class, 'bloquear_edicao_direta' ] );
 		add_filter( 'wp_count_posts', [ self::class, 'filtrar_contagem' ], 10, 2 );
+		add_filter( 'the_title', [ self::class, 'ocultar_titulo' ], 1, 2 );
+		add_filter( 'pre_months_dropdown_query', [ self::class, 'meses_sem_restritos' ], 10, 2 );
+		add_filter( 'wp_setup_nav_menu_item', [ self::class, 'ocultar_item_de_menu' ] );
+		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_evento' ] );
 		foreach ( [ 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ] as $gancho ) {
 			add_action( $gancho, [ self::class, 'meta_mudou' ], 10, 3 );
 		}
@@ -54,12 +58,30 @@ final class Patrocinio {
 		return is_array( $edicao ) && ! empty( $edicao['pediu_patrocinio'] );
 	}
 
-	/** Grava a derivada _agenda_restrito (1 ou vazio). */
+	/** save_post_agenda_evento: todo evento novo ou salvo ganha a derivada ('1' ou '0'). */
+	public static function ao_salvar_evento( $post_id ): void {
+		self::atualizar_restrito( (int) $post_id );
+	}
+
+	/**
+	 * Recalcula a derivada de TODOS os eventos (carga de dados antigos, importações, SQL direto).
+	 * Roda na atualização do plugin. Devolve quantos eventos reindexou.
+	 */
+	public static function reindexar(): int {
+		global $wpdb;
+		$ids = (array) $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'agenda_evento'" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		foreach ( $ids as $id ) {
+			self::atualizar_restrito( (int) $id );
+		}
+		return count( $ids );
+	}
+
+	/** Grava a derivada _agenda_restrito ('1' restrito, '0' livre; ausente = desconhecido = oculto). */
 	public static function atualizar_restrito( int $evento_id ): void {
 		if ( 'agenda_evento' !== get_post_type( $evento_id ) ) {
 			return;
 		}
-		update_post_meta( $evento_id, self::META_RESTRITO, self::restrito( $evento_id ) );
+		update_post_meta( $evento_id, self::META_RESTRITO, self::restrito( $evento_id ) ? '1' : '0' );
 	}
 
 	/** Ganchos de added/updated/deleted_post_meta: só as chaves-fonte; _agenda_restrito não reentra. */
@@ -70,10 +92,16 @@ final class Patrocinio {
 		self::atualizar_restrito( (int) $objeto_id );
 	}
 
-	/** Só a cap do próprio usuário conta; cap herdada de papel não faz dono. */
+	/**
+	 * Só a cap do próprio usuário conta: cap herdada de papel não faz dono e uma entrada de
+	 * $user->caps que é o nome de um papel (papel chamado agenda_patrocinio) também não.
+	 */
 	public static function e_dono( int $user_id ): bool {
 		$usuario = $user_id > 0 ? get_userdata( $user_id ) : false;
-		return $usuario && ! empty( $usuario->caps['agenda_patrocinio'] );
+		if ( ! $usuario || empty( $usuario->caps['agenda_patrocinio'] ) ) {
+			return false;
+		}
+		return ! wp_roles()->is_role( 'agenda_patrocinio' );
 	}
 
 	public static function pode_ver( int $user_id, int $evento_id ): bool {
@@ -96,33 +124,69 @@ final class Patrocinio {
 		return [ 'do_not_allow' ];
 	}
 
-	/** Cláusula de meta_query: derivada ausente, vazia ou '0'. */
+	/** Cláusula de meta_query que FALHA FECHADO: só passa a derivada que existe e vale '0'. */
 	public static function meta_query_nao_restrito(): array {
-		return [
-			'relation' => 'OR',
-			[ 'key' => self::META_RESTRITO, 'compare' => 'NOT EXISTS' ],
-			[ 'key' => self::META_RESTRITO, 'value' => [ '', '0' ], 'compare' => 'IN' ],
-		];
+		return [ 'key' => self::META_RESTRITO, 'value' => '0', 'compare' => '=' ];
 	}
 
-	/** Lista do painel (consulta principal, incluindo busca) esconde os restritos do não dono. */
-	public static function filtrar_lista_do_painel( \WP_Query $q ): void {
-		if ( ! is_admin() || ! $q->is_main_query() || self::e_dono( get_current_user_id() ) ) {
-			return;
-		}
+	/** IDs dos eventos que um não dono não pode ver: restritos E sem derivada (desconhecidos). */
+	private static function ids_ocultos(): array {
+		global $wpdb;
+		return array_map(
+			'intval',
+			(array) $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT p.ID FROM {$wpdb->posts} p WHERE p.post_type = 'agenda_evento'
+					AND NOT EXISTS ( SELECT 1 FROM {$wpdb->postmeta} m WHERE m.post_id = p.ID AND m.meta_key = %s AND m.meta_value = '0' )",
+					self::META_RESTRITO
+				)
+			)
+		);
+	}
+
+	/** A consulta pode devolver agenda_evento? */
+	private static function pode_trazer_evento( \WP_Query $q ): bool {
 		$tipo = $q->get( 'post_type' );
-		if ( 'agenda_evento' !== $tipo && ! ( is_array( $tipo ) && in_array( 'agenda_evento', $tipo, true ) ) ) {
-			return;
+		if ( is_array( $tipo ) ) {
+			return in_array( 'agenda_evento', $tipo, true ) || in_array( 'any', $tipo, true );
 		}
-		$existente = $q->get( 'meta_query' );
-		$nova      = [ 'relation' => 'AND', self::meta_query_nao_restrito() ];
-		if ( is_array( $existente ) && $existente ) {
-			$nova[] = $existente;
+		if ( '' === $tipo || null === $tipo ) {
+			return $q->is_tax() || $q->is_search();
 		}
-		$q->set( 'meta_query', $nova );
+		return 'agenda_evento' === $tipo || 'any' === $tipo;
 	}
 
-	/** Contagens do painel (Todos/Pendentes...) sem os restritos, para o não dono. */
+	/**
+	 * Nega por padrão: TODA consulta do painel (principal ou não, ajax incluído) que possa devolver
+	 * evento esconde, para o não dono, o que é restrito ou sem derivada. Consultas internas do plugin
+	 * saem da regra com o argumento de código `agenda_incluir_restritos => true` (booleano estrito;
+	 * a consulta principal o ignora, e variáveis de requisição nunca o criam).
+	 */
+	public static function filtrar_lista_do_painel( \WP_Query $q ): void {
+		$usuario = get_current_user_id();
+		if ( ! is_admin() || $usuario <= 0 || self::e_dono( $usuario ) || ! self::pode_trazer_evento( $q ) ) {
+			return;
+		}
+		if ( ! $q->is_main_query() && true === $q->get( 'agenda_incluir_restritos' ) ) {
+			return;
+		}
+		$tipo  = $q->get( 'post_type' );
+		$so_ev = 'agenda_evento' === $tipo || ( is_array( $tipo ) && 1 === count( $tipo ) && 'agenda_evento' === reset( $tipo ) );
+		if ( $so_ev ) {
+			$existente = $q->get( 'meta_query' );
+			$nova      = [ 'relation' => 'AND', self::meta_query_nao_restrito() ];
+			if ( is_array( $existente ) && $existente ) {
+				$nova[] = $existente;
+			}
+			$q->set( 'meta_query', $nova );
+			return;
+		}
+		// Consulta de vários tipos: só os eventos ocultos saem, os demais tipos seguem iguais.
+		$fora = $q->get( 'post__not_in' );
+		$q->set( 'post__not_in', array_values( array_unique( array_merge( is_array( $fora ) ? array_map( 'intval', $fora ) : [], self::ids_ocultos() ) ) ) );
+	}
+
+	/** Contagens do painel (Todos/Pendentes...) sem os restritos nem os sem derivada, para o não dono. */
 	public static function filtrar_contagem( $contagem, $tipo ) {
 		if ( 'agenda_evento' !== $tipo || ! is_admin() || self::e_dono( get_current_user_id() ) ) {
 			return $contagem;
@@ -131,8 +195,8 @@ final class Patrocinio {
 		$linhas = (array) $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT p.post_status, COUNT(*) AS n FROM {$wpdb->posts} p
-				LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s
-				WHERE p.post_type = 'agenda_evento' AND ( m.meta_id IS NULL OR m.meta_value IN ( '', '0' ) )
+				INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s AND m.meta_value = '0'
+				WHERE p.post_type = 'agenda_evento'
 				GROUP BY p.post_status",
 				self::META_RESTRITO
 			)
@@ -147,33 +211,65 @@ final class Patrocinio {
 		return $novo;
 	}
 
+	/** Título de evento oculto some no painel (get_the_title em endpoints como o get-post-item do menu). */
+	public static function ocultar_titulo( $titulo, $id = 0 ) {
+		$usuario = get_current_user_id();
+		if ( ! $id || $usuario <= 0 || ! is_admin() || 'agenda_evento' !== get_post_type( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
+			return $titulo;
+		}
+		return '';
+	}
+
+	/** Item de menu montado a partir de evento oculto (get-post-item em markup) sai sem título nem link. */
+	public static function ocultar_item_de_menu( $item ) {
+		$usuario = get_current_user_id();
+		if ( ! is_object( $item ) || $usuario <= 0 || empty( $item->object_id ) || 'agenda_evento' !== get_post_type( (int) $item->object_id ) || self::pode_ver( $usuario, (int) $item->object_id ) ) {
+			return $item;
+		}
+		foreach ( [ 'title', 'post_title', 'label', 'url', 'attr_title', 'description' ] as $campo ) {
+			if ( isset( $item->$campo ) ) {
+				$item->$campo = '';
+			}
+		}
+		return $item;
+	}
+
+	/** Meses do filtro da lista de eventos sem os meses que só existem por causa de eventos ocultos. */
+	public static function meses_sem_restritos( $meses, $tipo ) {
+		if ( 'agenda_evento' !== $tipo || false !== $meses || ! is_admin() || self::e_dono( get_current_user_id() ) ) {
+			return $meses;
+		}
+		global $wpdb;
+		$lixeira = ( isset( $_GET['post_status'] ) && 'trash' === $_GET['post_status'] ) ? '' : " AND p.post_status != 'trash'"; // phpcs:ignore WordPress.Security.NonceVerification
+		return (array) $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT DISTINCT YEAR( p.post_date ) AS year, MONTH( p.post_date ) AS month FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s AND m.meta_value = '0'
+				WHERE p.post_type = 'agenda_evento' AND p.post_status != 'auto-draft'{$lixeira}
+				ORDER BY p.post_date DESC",
+				self::META_RESTRITO
+			)
+		);
+	}
+
+	/** Valor que o núcleo nunca encontra: o ID de um restrito é trocado por ele antes do post.php agir. */
+	private const ID_FANTASMA = '9223372036854775807';
+
 	/**
-	 * post.php?post=ID (e o envio do formulário): restrito responde como item inexistente,
-	 * com o texto e o código HTTP que o próprio post.php do núcleo (WP 7.1) dá a cada ação.
-	 * Nas ações que têm nonce, sem nonce válido deixa o núcleo morrer com o aviso de link
-	 * (que é o que ele faz para um ID inexistente).
+	 * load-post.php: para o não dono, o ID de um evento restrito é trocado (em $_GET, $_POST e $_REQUEST)
+	 * por um ID que não existe. Daí o próprio post.php do núcleo trata o pedido, em TODA ação, exatamente
+	 * como trata um ID inexistente (mesmas mensagens, códigos e redirecionamentos). Não responde nada aqui.
 	 */
 	public static function bloquear_edicao_direta(): void {
-		$id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : ( isset( $_POST['post_ID'] ) ? absint( $_POST['post_ID'] ) : 0 ); // phpcs:ignore WordPress.Security.NonceVerification
-		if ( $id <= 0 || 'agenda_evento' !== get_post_type( $id ) || self::pode_ver( get_current_user_id(), $id ) ) {
-			return;
-		}
-		$acao = isset( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		// Mensagens do núcleo (domínio padrão, de propósito: têm de ser idênticas às dele).
-		$com_nonce = [
-			'trash'    => [ 'trash-post_', __( 'The item you are trying to move to the Trash no longer exists.' ), 410 ], // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
-			'untrash'  => [ 'untrash-post_', __( 'The item you are trying to restore from the Trash no longer exists.' ), 410 ], // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
-			'delete'   => [ 'delete-post_', __( 'This item has already been deleted.' ), 410 ], // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
-			'editpost' => [ 'update-post_', __( 'You attempted to edit an item that does not exist. Perhaps it was deleted?' ), 404 ], // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
-		];
-		if ( isset( $com_nonce[ $acao ] ) ) {
-			[ $prefixo, $mensagem, $codigo ] = $com_nonce[ $acao ];
-			$nonce = isset( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-			if ( ! wp_verify_nonce( $nonce, $prefixo . $id ) ) {
-				return;
+		$usuario = get_current_user_id();
+		foreach ( [ [ '_GET', 'post' ], [ '_POST', 'post_ID' ], [ '_REQUEST', 'post' ], [ '_REQUEST', 'post_ID' ] ] as [ $global, $chave ] ) {
+			if ( ! isset( $GLOBALS[ $global ][ $chave ] ) || ! is_scalar( $GLOBALS[ $global ][ $chave ] ) ) {
+				continue;
 			}
-			wp_die( $mensagem, $codigo ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			$id = (int) $GLOBALS[ $global ][ $chave ];
+			if ( $id > 0 && 'agenda_evento' === get_post_type( $id ) && ! self::pode_ver( $usuario, $id ) ) {
+				$GLOBALS[ $global ][ $chave ] = self::ID_FANTASMA;
+			}
 		}
-		wp_die( __( 'You attempted to edit an item that does not exist. Perhaps it was deleted?' ), 404 ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
 	}
 }

@@ -54,6 +54,7 @@ final class Locais {
 				'fields'         => 'ids',
 				'nopaging'       => true,
 				'no_found_rows'  => true,
+				'agenda_incluir_restritos' => true, // a mesclagem move TODOS os eventos, restritos inclusive
 				'meta_query'     => [ [ 'key' => '_agenda_local_id', 'value' => $de, 'type' => 'NUMERIC' ] ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 			]
 		);

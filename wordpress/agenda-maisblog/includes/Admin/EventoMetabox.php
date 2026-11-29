@@ -5,6 +5,7 @@ use MaisBlog\Agenda\EventoDados;
 use MaisBlog\Agenda\Guarda;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
+use MaisBlog\Agenda\Patrocinio;
 use MaisBlog\Agenda\Recorrencia;
 use MaisBlog\Agenda\Tipos;
 
@@ -108,7 +109,7 @@ final class EventoMetabox {
 			// (a regra do pago não vale para eventos da comunidade).
 			delete_post_meta( $post_id, self::VALIDADO );
 			$campos = EventoDados::normalizar( $dados );
-			if ( ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) && 'organizador' !== Guarda::origem( $post_id ) ) {
+			if ( ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) && 'organizador' !== Guarda::origem( $post_id ) ) {
 				Avisos::adicionar( $ator, $post_id, EventoDados::msg_pago() );
 				return;
 			}

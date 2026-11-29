@@ -65,7 +65,7 @@ final class EventoDados {
 	 */
 	public static function validar( int $post_id, array $campos, int $ator, array $ctx = [] ) {
 		$origem = $ctx['origem'] ?? 'curador';
-		if ( 'organizador' !== $origem && ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) ) {
+		if ( 'organizador' !== $origem && ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) ) {
 			return new \WP_Error( 'agenda_pago_sem_permissao', self::msg_pago() );
 		}
 		$cidade = $campos['cidade'];

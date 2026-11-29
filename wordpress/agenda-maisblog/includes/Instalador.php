@@ -50,6 +50,7 @@ final class Instalador {
 			return;
 		}
 		self::ativar_com_tipos();
+		Patrocinio::reindexar();
 		do_action( 'agenda_maisblog_atualizado' );
 	}
 
