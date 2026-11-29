@@ -14,7 +14,9 @@ final class Fabrica {
 	 *
 	 * Args suportados: titulo (string), status (string, padrão publish),
 	 * regra (array: grava _agenda_regra e sincroniza ocorrências),
-	 * cidade (slug), categoria (slug), gratuito (bool), cancelado (bool).
+	 * cidade (slug), categoria (slug), gratuito (bool), cancelado (bool; com regra
+	 * também cancela a série, para linhas e meta concordarem), descricao
+	 * (post_content), local (título de um agenda_local publicado, criado/reusado).
 	 *
 	 * @param array $args Argumentos.
 	 */
@@ -24,6 +26,7 @@ final class Fabrica {
 				'post_type'   => 'agenda_evento',
 				'post_status' => $args['status'] ?? 'publish',
 				'post_title'  => $args['titulo'] ?? 'Evento de teste',
+				'post_content' => $args['descricao'] ?? '',
 			]
 		);
 		if ( ! empty( $args['cidade'] ) ) {
@@ -38,9 +41,17 @@ final class Fabrica {
 		if ( isset( $args['cancelado'] ) ) {
 			update_post_meta( $id, '_agenda_cancelado', (bool) $args['cancelado'] );
 		}
+		if ( ! empty( $args['local'] ) ) {
+			$existente = get_posts( [ 'post_type' => 'agenda_local', 'title' => $args['local'], 'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids' ] );
+			$local_id  = $existente ? (int) $existente[0] : wp_insert_post( [ 'post_type' => 'agenda_local', 'post_status' => 'publish', 'post_title' => $args['local'] ] );
+			update_post_meta( $id, '_agenda_local_id', $local_id );
+		}
 		if ( ! empty( $args['regra'] ) ) {
 			update_post_meta( $id, '_agenda_regra', $args['regra'] );
 			Ocorrencias::sincronizar( $id, Recorrencia::gerar( $args['regra'], wp_timezone() ) );
+			if ( ! empty( $args['cancelado'] ) ) {
+				Ocorrencias::cancelar_serie( $id );
+			}
 		}
 		return $id;
 	}
