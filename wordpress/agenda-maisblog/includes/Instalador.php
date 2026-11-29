@@ -15,10 +15,42 @@ final class Instalador {
 		return $wpdb->prefix . 'agenda_log';
 	}
 
-	/** Hook de ativação: registra os tipos antes de criar os termos. */
+	/** true depois que verificar_versao() já rodou nesta requisição. */
+	public static bool $ja_verificou = false;
+
+	/**
+	 * Hook de ativação: registra os tipos e as rotas antes de criar os termos e
+	 * regravar as regras (o `init`, que normalmente as registra, já passou).
+	 */
 	public static function ativar_com_tipos(): void {
 		Tipos::registrar();
+		Publico::registrar_rotas();
 		self::ativar();
+	}
+
+	/** Hook de desativação: tira o cron e descarta as regras gravadas (o WP as regera sem as nossas). */
+	public static function desativar(): void {
+		Cron::desagendar();
+		delete_option( 'rewrite_rules' );
+	}
+
+	/**
+	 * Caminho de atualização: arquivos novos não disparam o hook de ativação.
+	 * Só em admin/cron/WP-CLI, uma vez por requisição, para não pesar no front-end.
+	 */
+	public static function verificar_versao(): void {
+		if ( self::$ja_verificou ) {
+			return;
+		}
+		if ( ! is_admin() && ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
+		self::$ja_verificou = true;
+		if ( AGENDA_MAISBLOG_VERSAO === get_option( 'agenda_maisblog_versao' ) ) {
+			return;
+		}
+		self::ativar_com_tipos();
+		do_action( 'agenda_maisblog_atualizado' );
 	}
 
 	/** Idempotente. Exige que Tipos::registrar() já tenha rodado. */

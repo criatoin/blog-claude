@@ -460,8 +460,46 @@ class TestEventoMetabox extends AgendaTestCase {
 	}
 
 	public function test_xmlrpc_writes_desativados(): void {
+		// O núcleo passa o WP_Post_Type (não a string).
+		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, get_post_type_object( 'agenda_evento' ) ) );
+		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, get_post_type_object( 'agenda_local' ) ) );
+		$this->assertTrue( apply_filters( 'xmlrpc_allow_post_type_writes', true, get_post_type_object( 'post' ) ) );
+		// A forma em string continua aceita.
 		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'agenda_evento' ) );
-		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'agenda_local' ) );
-		$this->assertTrue( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'post' ) );
+	}
+
+	public function test_contexto_xmlrpc_segue_a_constante_e_o_filtro(): void {
+		$this->assertFalse( EventoMetabox::contexto_xmlrpc() );
+		add_filter( 'agenda_maisblog_contexto_xmlrpc', '__return_true' );
+		$this->assertTrue( EventoMetabox::contexto_xmlrpc() );
+	}
+
+	public function test_xmlrpc_recusa_insercao_e_edicao_de_agenda(): void {
+		$id    = $this->evento();
+		$antes = get_post( $id )->post_title;
+		add_filter( 'agenda_maisblog_contexto_xmlrpc', '__return_true' );
+		$this->assertSame( 0, wp_insert_post( [ 'post_type' => 'agenda_evento', 'post_title' => 'Novo via xmlrpc', 'post_status' => 'draft' ] ) );
+		$this->assertSame( 0, wp_insert_post( [ 'post_type' => 'agenda_local', 'post_title' => 'Local via xmlrpc', 'post_status' => 'draft' ] ) );
+		$this->assertSame( 0, wp_update_post( [ 'ID' => $id, 'post_title' => 'Trocado' ] ) );
+		$this->assertSame( $antes, get_post( $id )->post_title );
+		// Outros tipos seguem normais.
+		$this->assertGreaterThan( 0, wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'Normal', 'post_status' => 'draft' ] ) );
+	}
+
+	public function test_xmlrpc_recusa_exclusao_e_lixeira_de_agenda(): void {
+		$id    = $this->evento();
+		$outro = self::factory()->post->create();
+		add_filter( 'agenda_maisblog_contexto_xmlrpc', '__return_true' );
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		$this->assertFalse( wp_delete_post( $id, false ) );
+		$this->assertFalse( wp_trash_post( $id ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertNotFalse( wp_trash_post( $outro ) );
+	}
+
+	public function test_fora_do_xmlrpc_a_agenda_grava_normalmente(): void {
+		$id = $this->evento();
+		$this->assertSame( $id, wp_update_post( [ 'ID' => $id, 'post_title' => 'Ok' ] ) );
+		$this->assertNotFalse( wp_trash_post( $id ) );
 	}
 }

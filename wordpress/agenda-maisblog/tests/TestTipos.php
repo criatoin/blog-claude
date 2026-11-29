@@ -129,4 +129,66 @@ class TestTipos extends AgendaTestCase {
 		}
 		$this->assertGreaterThan( 20, $chaves );
 	}
+
+	// --- I6: taxonomias privadas; cidades fixas ------------------------------
+
+	public function test_taxonomias_nao_publicas_mas_com_ui(): void {
+		foreach ( [ 'agenda_cidade', 'agenda_categoria' ] as $nome ) {
+			$t = get_taxonomy( $nome );
+			$this->assertFalse( $t->public, $nome );
+			$this->assertFalse( $t->publicly_queryable, $nome );
+			$this->assertTrue( $t->show_ui, $nome );
+			$this->assertFalse( $t->rewrite, $nome );
+			$this->assertFalse( $t->query_var, $nome );
+			$this->assertFalse( $t->show_in_nav_menus, $nome );
+			$this->assertFalse( $t->show_in_rest, $nome );
+		}
+	}
+
+	public function test_curador_nao_edita_nem_apaga_cidade_mas_atribui(): void {
+		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
+		wp_set_current_user( $curador );
+		$cidade = (int) get_term_by( 'slug', 'sumare', 'agenda_cidade' )->term_id;
+		$this->assertFalse( current_user_can( 'delete_term', $cidade ) );
+		$this->assertFalse( current_user_can( 'edit_term', $cidade ) );
+		$this->assertTrue( current_user_can( 'assign_term', $cidade ) );
+		$this->assertTrue( current_user_can( get_taxonomy( 'agenda_cidade' )->cap->manage_terms ) );
+
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $admin );
+		$this->assertFalse( current_user_can( 'delete_term', $cidade ) );
+		$this->assertFalse( current_user_can( 'edit_term', $cidade ) );
+	}
+
+	public function test_curador_atribui_cidade_pelo_salvamento_do_evento(): void {
+		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
+		wp_set_current_user( $curador );
+		$id = Fabrica::evento( [ 'cidade' => 'sumare' ] );
+		$this->assertSame( [ 'sumare' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
+	}
+
+	public function test_curador_gerencia_categorias(): void {
+		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
+		wp_set_current_user( $curador );
+		$cat = (int) get_term_by( 'slug', 'show', 'agenda_categoria' )->term_id;
+		$this->assertTrue( current_user_can( 'edit_term', $cat ) );
+		$this->assertTrue( current_user_can( 'delete_term', $cat ) );
+	}
+
+	public function test_sitemap_do_nucleo_nao_lista_taxonomias_da_agenda(): void {
+		$provedor = wp_sitemaps_get_server()->registry->get_provider( 'taxonomies' );
+		$subtipos = array_keys( $provedor->get_object_subtypes() );
+		$this->assertNotContains( 'agenda_cidade', $subtipos );
+		$this->assertNotContains( 'agenda_categoria', $subtipos );
+	}
+
+	public function test_url_de_taxonomia_da_agenda_nao_resolve(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		\MaisBlog\Agenda\Tipos::registrar();
+		\MaisBlog\Agenda\Publico::registrar_rotas();
+		flush_rewrite_rules();
+		$this->go_to( '/agenda/cidade/sumare/' );
+		$this->assertTrue( is_404() );
+		$this->assertFalse( is_tax() );
+	}
 }

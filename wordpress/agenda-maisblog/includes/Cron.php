@@ -27,7 +27,7 @@ final class Cron {
 		try {
 			self::executar( new \DateTimeImmutable( 'now', wp_timezone() ) );
 		} catch ( \Throwable $e ) {
-			error_log( 'agenda-maisblog: falha na tarefa diária: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( sprintf( 'agenda-maisblog: falha na tarefa diária: %s: %s em %s:%d', get_class( $e ), $e->getMessage(), $e->getFile(), $e->getLine() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 		}
 	}
 
@@ -46,29 +46,39 @@ final class Cron {
 		$encerrados             = 0;
 
 		for ( $volta = 0; $volta < self::MAX_VOLTAS; $volta++ ) {
-			$lote = self::candidatos( true, $limite );
+			$lote   = self::candidatos( true, $limite );
+			$gravou = 0;
 			foreach ( $lote as $linha ) {
 				$id = (int) $linha->evento_id;
-				update_post_meta( $id, '_agenda_encerrado', 1 );
+				// update_post_meta devolve false se a gravação falhou: só conta/loga se gravou.
+				if ( ! update_post_meta( $id, '_agenda_encerrado', 1 ) ) {
+					continue;
+				}
 				clean_post_cache( $id );
 				Log::registrar( 0, 'encerrado', 'evento', $id, [ 'ultima_data' => $linha->ultima ] );
 				++$encerrados;
+				++$gravou;
 			}
-			if ( count( $lote ) < self::LOTE ) {
+			// Lote inteiro sem gravar: os mesmos candidatos voltariam; repetir não adianta.
+			if ( 0 === $gravou || count( $lote ) < self::LOTE ) {
 				break;
 			}
 		}
 
 		for ( $volta = 0; $volta < self::MAX_VOLTAS; $volta++ ) {
-			$lote = self::candidatos( false, $limite );
+			$lote   = self::candidatos( false, $limite );
+			$gravou = 0;
 			foreach ( $lote as $linha ) {
 				$id = (int) $linha->evento_id;
-				delete_post_meta( $id, '_agenda_encerrado' );
+				if ( ! delete_post_meta( $id, '_agenda_encerrado' ) ) {
+					continue;
+				}
 				clean_post_cache( $id );
 				Log::registrar( 0, 'reaberto', 'evento', $id, [ 'ultima_data' => $linha->ultima ] );
 				++self::$ultimo_reabertos;
+				++$gravou;
 			}
-			if ( count( $lote ) < self::LOTE ) {
+			if ( 0 === $gravou || count( $lote ) < self::LOTE ) {
 				break;
 			}
 		}

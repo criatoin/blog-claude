@@ -586,4 +586,45 @@ class TestPublico extends AgendaTestCase {
 		$post = self::factory()->post->create();
 		$this->assertSame( $post, $filtrar( $post ) );
 	}
+
+	// --- I7: agenda_pagina só vale nas rotas registradas --------------------
+
+	public function test_query_string_agenda_pagina_na_home_nao_sequestra(): void {
+		$this->go_to( home_url( '/?agenda_pagina=lista&agenda_cidade=sumare' ) );
+		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
+		$this->assertTrue( is_home() );
+	}
+
+	public function test_query_string_agenda_pagina_em_post_real_nao_sequestra(): void {
+		$post = self::factory()->post->create( [ 'post_name' => 'um-post-real', 'post_title' => 'Um post real' ] );
+		$this->go_to( home_url( '/um-post-real/?agenda_pagina=lista' ) );
+		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
+		$this->assertTrue( is_single() );
+		$this->assertSame( $post, get_queried_object_id() );
+		$this->assertFalse( is_404() );
+	}
+
+	public function test_query_string_agenda_pagina_em_url_inexistente_continua_404(): void {
+		$this->go_to( home_url( '/nao-existe-mesmo/?agenda_pagina=lista' ) );
+		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_rotas_da_agenda_continuam_com_as_variaveis(): void {
+		$this->go_to( home_url( '/agenda/' ) );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
+		$this->go_to( home_url( '/agenda/americana/' ) );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( 'americana', get_query_var( 'agenda_cidade' ) );
+	}
+
+	public function test_query_string_nao_troca_a_cidade_da_rota(): void {
+		$this->go_to( home_url( '/agenda/americana/?agenda_cidade=sumare' ) );
+		$this->assertSame( 'americana', get_query_var( 'agenda_cidade' ) );
+		$this->go_to( home_url( '/agenda/?agenda_cidade=sumare' ) );
+		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+	}
 }

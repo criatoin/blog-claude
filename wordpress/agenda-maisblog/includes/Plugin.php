@@ -12,6 +12,7 @@ final class Plugin {
 		add_filter( 'xmlrpc_allow_post_type_writes', [ Tipos::class, 'bloquear_xmlrpc' ], 10, 2 );
 		add_action( Cron::HOOK, [ Cron::class, 'rodar' ] );
 		add_action( 'init', [ Cron::class, 'garantir_agendamento' ] );
+		add_action( 'init', [ Instalador::class, 'verificar_versao' ], 30 );
 		Publico::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();

@@ -191,4 +191,40 @@ class TestCron extends AgendaTestCase {
 		$this->assertStringContainsString( 'falha forcada', (string) file_get_contents( $arquivo ) );
 		unlink( $arquivo );
 	}
+
+	public function test_falha_na_gravacao_da_meta_nao_registra_log_e_termina(): void {
+		$id = $this->evento_com_fim( '2026-12-05 22:00:00' );
+		$falhar = static fn( $nulo, $obj, $chave ) => '_agenda_encerrado' === $chave ? false : $nulo;
+		add_filter( 'update_post_metadata', $falhar, 10, 3 );
+		$arquivo = tempnam( sys_get_temp_dir(), 'cronlog' );
+		$antigo  = ini_set( 'error_log', $arquivo );
+		try {
+			$this->assertSame( 0, Cron::executar( $this->agora() ) );
+		} finally {
+			remove_filter( 'update_post_metadata', $falhar, 10 );
+			ini_set( 'error_log', (string) $antigo );
+			unlink( $arquivo );
+		}
+		$this->assertSame( 0, $this->logs( $id, 'encerrado' ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_encerrado', true ) );
+	}
+
+	public function test_erro_do_cron_loga_classe_arquivo_e_linha(): void {
+		$arquivo = tempnam( sys_get_temp_dir(), 'cronlog' );
+		$antigo  = ini_set( 'error_log', $arquivo );
+		$falha   = static function () {
+			throw new \RuntimeException( 'falha forcada' );
+		};
+		add_action( 'agenda_maisblog_cron_executando', $falha );
+		try {
+			Cron::rodar();
+		} finally {
+			remove_action( 'agenda_maisblog_cron_executando', $falha );
+			ini_set( 'error_log', (string) $antigo );
+		}
+		$log = (string) file_get_contents( $arquivo );
+		unlink( $arquivo );
+		$this->assertStringContainsString( 'RuntimeException', $log );
+		$this->assertStringContainsString( 'TestCron.php', $log );
+	}
 }

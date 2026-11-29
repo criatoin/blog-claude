@@ -17,8 +17,12 @@ final class Publico {
 
 	private const PERIODOS = [ 'proximos', 'hoje', 'fim-de-semana', 'semana', 'mes', 'intervalo' ];
 
+	/** Regra da lista geral (chave de rewrite, como o WP a guarda e a reporta em $wp->matched_rule). */
+	public const REGRA_LISTA = '^agenda/?$';
+
 	public static function iniciar(): void {
 		add_action( 'init', [ self::class, 'registrar_rotas' ], 20 );
+		add_filter( 'request', [ self::class, 'sanear_requisicao' ] );
 		add_filter( 'query_vars', [ self::class, 'query_vars' ] );
 		add_filter( 'posts_pre_query', [ self::class, 'pular_consulta_principal' ], 10, 2 );
 		add_action( 'parse_query', [ self::class, 'ajustar_flags_da_lista' ] );
@@ -38,10 +42,38 @@ final class Publico {
 
 	// --- Rotas -------------------------------------------------------------
 
-	public static function registrar_rotas(): void {
-		add_rewrite_rule( '^agenda/?$', 'index.php?agenda_pagina=lista', 'top' );
+	/** Regra da lista de uma cidade (as cidades são fixas). */
+	public static function regra_cidade(): string {
 		$cidades = implode( '|', array_map( 'preg_quote', array_keys( Tipos::CIDADES ) ) );
-		add_rewrite_rule( '^agenda/(' . $cidades . ')/?$', 'index.php?agenda_pagina=lista&agenda_cidade=$matches[1]', 'top' );
+		return '^agenda/(' . $cidades . ')/?$';
+	}
+
+	public static function registrar_rotas(): void {
+		add_rewrite_rule( self::REGRA_LISTA, 'index.php?agenda_pagina=lista', 'top' );
+		add_rewrite_rule( self::regra_cidade(), 'index.php?agenda_pagina=lista&agenda_cidade=$matches[1]', 'top' );
+	}
+
+	/**
+	 * `agenda_pagina`/`agenda_cidade` são variáveis internas das nossas rotas: vindas da query string
+	 * (ou de qualquer outra URL) sequestrariam a página real. Só valem quando a regra casada é uma das nossas;
+	 * a cidade é sempre a do caminho (a query string tem prioridade no núcleo, então é recalculada).
+	 *
+	 * @param array $vars Variáveis de consulta já resolvidas.
+	 */
+	public static function sanear_requisicao( $vars ) {
+		if ( ! is_array( $vars ) || ( ! isset( $vars['agenda_pagina'] ) && ! isset( $vars['agenda_cidade'] ) ) ) {
+			return $vars;
+		}
+		global $wp;
+		$regra = isset( $wp->matched_rule ) ? (string) $wp->matched_rule : '';
+		unset( $vars['agenda_pagina'], $vars['agenda_cidade'] );
+		if ( self::REGRA_LISTA === $regra ) {
+			$vars['agenda_pagina'] = 'lista';
+		} elseif ( self::regra_cidade() === $regra && preg_match( '#^agenda/([^/]+)/?$#', (string) ( $wp->request ?? '' ), $m ) && isset( Tipos::CIDADES[ $m[1] ] ) ) {
+			$vars['agenda_pagina'] = 'lista';
+			$vars['agenda_cidade'] = $m[1];
+		}
+		return $vars;
 	}
 
 	public static function query_vars( array $vars ): array {

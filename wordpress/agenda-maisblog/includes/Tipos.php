@@ -20,7 +20,13 @@ final class Tipos {
 
 	/** Filtro de xmlrpc_allow_post_type_writes: a Agenda não aceita escrita externa. */
 	public static function bloquear_xmlrpc( $permitido, $tipo ) {
-		return in_array( $tipo, [ 'agenda_evento', 'agenda_local' ], true ) ? false : $permitido;
+		// O núcleo passa o objeto WP_Post_Type; aceita também o slug.
+		$nome = $tipo instanceof \WP_Post_Type ? $tipo->name : (string) $tipo;
+		return self::e_tipo_da_agenda( $nome ) ? false : $permitido;
+	}
+
+	public static function e_tipo_da_agenda( string $tipo ): bool {
+		return in_array( $tipo, [ 'agenda_evento', 'agenda_local' ], true );
 	}
 
 	/** Filtro de pre_insert_term: cidades são fixas, só o instalador pode criá-las. */
@@ -101,22 +107,25 @@ final class Tipos {
 			]
 		);
 
-		// Rewrite das taxonomias (agenda/cidade/x) não colide com agenda/<cidade-slug>
-		// (2 segmentos, nenhuma cidade se chama "cidade" ou "categoria").
+		// Taxonomias privadas (sem rewrite/URL/sitemap): só Consulta e a rota /agenda/ listam.
 		register_taxonomy(
 			'agenda_cidade',
 			$objetos,
 			[
-				'label'             => 'Cidades',
-				'public'            => true,
-				'hierarchical'      => false,
-				'show_in_rest'      => false,
-				'show_admin_column' => true,
-				'meta_box_cb'       => false, // cidade só pelo campo próprio de cada metabox
+				'label'              => 'Cidades',
+				'public'             => false, // sem URL própria: a lista pública é a rota /agenda/<cidade>/ (Publico)
+				'publicly_queryable' => false,
+				'show_ui'            => true,
+				'show_in_nav_menus'  => false,
+				'hierarchical'       => false,
+				'show_in_rest'       => false,
+				'show_admin_column'  => true,
+				'meta_box_cb'        => false, // cidade só pelo campo próprio de cada metabox
 				'show_in_quick_edit' => false,
-				'query_var'         => false, // `agenda_cidade` é a query var da rota pública da lista (Publico)
-				'rewrite'           => [ 'slug' => 'agenda/cidade' ],
-				'capabilities'      => self::caps_termos(),
+				'query_var'          => false, // `agenda_cidade` é a query var da rota pública da lista (Publico)
+				'rewrite'            => false,
+				// Cidades são fixas: ninguém renomeia nem apaga (apagar tiraria a cidade de todos os itens).
+				'capabilities'       => [ 'edit_terms' => 'do_not_allow', 'delete_terms' => 'do_not_allow' ] + self::caps_termos(),
 			]
 		);
 
@@ -124,13 +133,17 @@ final class Tipos {
 			'agenda_categoria',
 			$objetos,
 			[
-				'label'             => 'Categorias da Agenda',
-				'public'            => true,
-				'hierarchical'      => false,
-				'show_in_rest'      => false,
-				'show_admin_column' => true,
-				'rewrite'           => [ 'slug' => 'agenda/categoria' ],
-				'capabilities'      => self::caps_termos(),
+				'label'              => 'Categorias da Agenda',
+				'public'             => false,
+				'publicly_queryable' => false,
+				'show_ui'            => true,
+				'show_in_nav_menus'  => false,
+				'hierarchical'       => false,
+				'show_in_rest'       => false,
+				'show_admin_column'  => true,
+				'query_var'          => false,
+				'rewrite'            => false,
+				'capabilities'       => self::caps_termos(),
 			]
 		);
 

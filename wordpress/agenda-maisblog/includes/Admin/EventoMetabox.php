@@ -4,6 +4,7 @@ namespace MaisBlog\Agenda\Admin;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
 use MaisBlog\Agenda\Recorrencia;
+use MaisBlog\Agenda\Tipos;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -41,6 +42,9 @@ final class EventoMetabox {
 		add_filter( 'use_block_editor_for_post_type', [ self::class, 'sem_editor_de_blocos' ], 10, 2 );
 		add_filter( 'wp_editor_settings', [ self::class, 'editor_texto_puro' ], 10, 2 );
 		add_action( 'transition_post_status', [ self::class, 'guardar_transicao' ], 10, 3 );
+		add_filter( 'wp_insert_post_empty_content', [ self::class, 'recusar_escrita_xmlrpc' ], 10, 2 );
+		add_filter( 'pre_delete_post', [ self::class, 'recusar_exclusao_xmlrpc' ], 10, 2 );
+		add_filter( 'pre_trash_post', [ self::class, 'recusar_exclusao_xmlrpc' ], 10, 2 );
 		add_filter( 'post_row_actions', [ self::class, 'sem_edicao_rapida' ], 10, 2 );
 		add_filter( 'bulk_actions-edit-agenda_evento', [ self::class, 'sem_edicao_em_massa' ] );
 	}
@@ -300,6 +304,22 @@ final class EventoMetabox {
 	}
 
 	/** Painel, cron, XML-RPC ou REST: contextos em que a guarda de publicação vale. */
+	/** Requisição XML-RPC (constante do núcleo; filtrável para teste). */
+	public static function contexto_xmlrpc(): bool {
+		return (bool) apply_filters( 'agenda_maisblog_contexto_xmlrpc', defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST );
+	}
+
+	/** Em XML-RPC nenhuma escrita da Agenda (wp/mw/blogger/mt .*Post): "conteúdo vazio" faz wp_insert_post devolver 0. */
+	public static function recusar_escrita_xmlrpc( $vazio, $postarr ) {
+		$tipo = is_array( $postarr ) ? (string) ( $postarr['post_type'] ?? '' ) : '';
+		return ( self::contexto_xmlrpc() && Tipos::e_tipo_da_agenda( $tipo ) ) ? true : $vazio;
+	}
+
+	/** Em XML-RPC a Agenda também não se apaga nem vai à lixeira. */
+	public static function recusar_exclusao_xmlrpc( $anterior, $post ) {
+		return ( $post instanceof \WP_Post && self::contexto_xmlrpc() && Tipos::e_tipo_da_agenda( $post->post_type ) ) ? false : $anterior;
+	}
+
 	public static function contexto_externo(): bool {
 		$externo = is_admin() || wp_doing_cron() || ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST );
 		return (bool) apply_filters( 'agenda_maisblog_contexto_externo', $externo );
