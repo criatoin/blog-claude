@@ -1,9 +1,8 @@
 <?php
 namespace MaisBlog\Agenda\Tests;
 
-use WP_UnitTestCase;
 
-class TestTipos extends WP_UnitTestCase {
+class TestTipos extends AgendaTestCase {
 
 	private function evento(): int {
 		return self::factory()->post->create( [ 'post_type' => 'agenda_evento', 'post_status' => 'publish' ] );

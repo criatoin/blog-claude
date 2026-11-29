@@ -18,6 +18,9 @@ final class EventoMetabox {
 
 	private const SNAPSHOT = '_agenda_estado_log';
 
+	/** Meta: o evento passou por salvar() desde a última alteração de conteúdo. */
+	private const VALIDADO = '_agenda_validado';
+
 	private const META_TEXTO = [
 		'preco'               => '_agenda_preco',
 		'link_ingresso'       => '_agenda_link_ingresso',
@@ -37,6 +40,9 @@ final class EventoMetabox {
 		add_action( 'admin_post_agenda_cancelar_serie', [ self::class, 'tratar_cancelar_serie' ] );
 		add_filter( 'use_block_editor_for_post_type', [ self::class, 'sem_editor_de_blocos' ], 10, 2 );
 		add_filter( 'wp_editor_settings', [ self::class, 'editor_texto_puro' ], 10, 2 );
+		add_action( 'transition_post_status', [ self::class, 'guardar_transicao' ], 10, 3 );
+		add_filter( 'post_row_actions', [ self::class, 'sem_edicao_rapida' ], 10, 2 );
+		add_filter( 'bulk_actions-edit-agenda_evento', [ self::class, 'sem_edicao_em_massa' ] );
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -78,7 +84,7 @@ final class EventoMetabox {
 		if ( ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
 			return;
 		}
-		if ( 'agenda_evento' !== $post->post_type || ! in_array( $post->post_status, [ 'draft', 'pending', 'publish' ], true ) ) {
+		if ( 'agenda_evento' !== $post->post_type || ! in_array( $post->post_status, [ 'draft', 'pending', 'publish', 'future' ], true ) ) {
 			return;
 		}
 		$nonce = isset( $_POST[ self::NONCE_CAMPO ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::NONCE_CAMPO ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -90,15 +96,23 @@ final class EventoMetabox {
 		}
 		$dados = isset( $_POST['agenda'] ) && is_array( $_POST['agenda'] ) ? wp_unslash( $_POST['agenda'] ) : []; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
-		if ( 'publish' !== $post->post_status ) {
-			self::gravar_campos( $post_id, self::normalizar( $dados ) ); // Rascunho: guarda sem validar.
+		$ator = get_current_user_id();
+		if ( ! in_array( $post->post_status, [ 'publish', 'future' ], true ) ) {
+			// Rascunho: guarda os campos sem validar tudo, mas nunca um evento pago sem permissão.
+			delete_post_meta( $post_id, self::VALIDADO );
+			$campos = self::normalizar( $dados );
+			if ( ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) ) {
+				set_transient( self::chave_aviso( $ator, $post_id ), self::msg_pago(), 5 * MINUTE_IN_SECONDS );
+				return;
+			}
+			self::gravar_campos( $post_id, $campos );
 			return;
 		}
 
-		$resultado = self::salvar( $post_id, $dados, get_current_user_id() );
+		$resultado = self::salvar( $post_id, $dados, $ator );
 		if ( is_wp_error( $resultado ) ) {
 			self::voltar_para_rascunho( $post_id );
-			set_transient( self::chave_aviso( get_current_user_id(), $post_id ), $resultado->get_error_message(), 5 * MINUTE_IN_SECONDS );
+			set_transient( self::chave_aviso( $ator, $post_id ), $resultado->get_error_message(), 5 * MINUTE_IN_SECONDS );
 		}
 	}
 
@@ -106,7 +120,7 @@ final class EventoMetabox {
 	 * Valida e grava o evento (núcleo testável).
 	 *
 	 * Chaves de $dados (já sem slashes): cidade (slug), categoria (slug, opcional), local_id,
-	 * gratuito ('1'/'0'; ausente = gratuito), preco, link_ingresso, classificacao, instagram,
+	 * gratuito ('1'/'0'; ausente = pago; gratuito limpa preco e link_ingresso), preco, link_ingresso, classificacao, instagram,
 	 * site, enviado_por_nome, enviado_por_contato, regra (array do formulário). Título,
 	 * descrição e capa vêm do próprio post.
 	 *
@@ -121,6 +135,7 @@ final class EventoMetabox {
 
 		$erro = self::validar( $post_id, $campos, $ator );
 		if ( is_wp_error( $erro ) ) {
+			delete_post_meta( $post_id, self::VALIDADO );
 			self::voltar_para_rascunho( $post_id );
 			return $erro;
 		}
@@ -129,6 +144,7 @@ final class EventoMetabox {
 			$datas = Recorrencia::gerar( $campos['regra'], wp_timezone() );
 			Ocorrencias::sincronizar( $post_id, $datas );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			delete_post_meta( $post_id, self::VALIDADO );
 			self::voltar_para_rascunho( $post_id );
 			return new \WP_Error( 'agenda_ocorrencias', $e->getMessage() );
 		}
@@ -172,6 +188,7 @@ final class EventoMetabox {
 			}
 		}
 		update_post_meta( $post_id, self::SNAPSHOT, $depois );
+		update_post_meta( $post_id, self::VALIDADO, $ator );
 		return true;
 	}
 
@@ -181,18 +198,26 @@ final class EventoMetabox {
 			'cidade'    => $dados['cidade'] ?? '',
 			'categoria' => isset( $dados['categoria'] ) && is_string( $dados['categoria'] ) ? sanitize_title( $dados['categoria'] ) : '',
 			'local_id'  => absint( $dados['local_id'] ?? 0 ),
-			'gratuito'  => ! isset( $dados['gratuito'] ) || filter_var( $dados['gratuito'], FILTER_VALIDATE_BOOLEAN ),
+			'gratuito'  => isset( $dados['gratuito'] ) && filter_var( $dados['gratuito'], FILTER_VALIDATE_BOOLEAN ),
 			'regra'     => EventoRegraCampos::normalizar( is_array( $dados['regra'] ?? null ) ? $dados['regra'] : [] ),
 		];
 		foreach ( array_keys( self::META_TEXTO ) as $chave ) {
 			$campos[ $chave ] = isset( $dados[ $chave ] ) && is_scalar( $dados[ $chave ] ) ? (string) $dados[ $chave ] : '';
 		}
+		if ( $campos['gratuito'] ) {
+			$campos['preco']         = '';
+			$campos['link_ingresso'] = '';
+		}
 		return $campos;
+	}
+
+	private static function msg_pago(): string {
+		return __( 'Evento pago só pode ser cadastrado em nome de terceiros pelo Danillo.', 'agenda-maisblog' );
 	}
 
 	private static function validar( int $post_id, array $campos, int $ator ) {
 		if ( ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) ) {
-			return new \WP_Error( 'agenda_pago_sem_permissao', __( 'Evento pago só pode ser cadastrado em nome de terceiros pelo Danillo.', 'agenda-maisblog' ) );
+			return new \WP_Error( 'agenda_pago_sem_permissao', self::msg_pago() );
 		}
 		$cidade = $campos['cidade'];
 		if ( ! is_string( $cidade ) || '' === $cidade || ! get_term_by( 'slug', $cidade, 'agenda_cidade' ) ) {
@@ -272,6 +297,43 @@ final class EventoMetabox {
 		remove_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10 );
 		wp_update_post( $args );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10, 2 );
+	}
+
+	/** O POST atual é o formulário completo deste evento (nonce válido, curador)? Então save_post valida depois. */
+	private static function e_formulario_do_evento( int $post_id ): bool {
+		$nonce = isset( $_POST[ self::NONCE_CAMPO ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::NONCE_CAMPO ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return '' !== $nonce && wp_verify_nonce( $nonce, self::NONCE_ACAO . '_' . $post_id ) && current_user_can( 'agenda_curar' ) && current_user_can( 'edit_post', $post_id );
+	}
+
+	/**
+	 * Rede de segurança: no painel ou no cron, nenhum evento chega a publish/future sem ter
+	 * passado por salvar(). (Programático e WP-CLI ficam de fora de propósito.)
+	 */
+	public static function guardar_transicao( string $novo, string $antigo, \WP_Post $post ): void {
+		$ativos = [ 'publish', 'future' ];
+		if ( 'agenda_evento' !== $post->post_type || ! in_array( $novo, $ativos, true ) || in_array( $antigo, $ativos, true ) ) {
+			return;
+		}
+		if ( ! ( is_admin() || wp_doing_cron() ) || get_post_meta( $post->ID, self::VALIDADO, true ) || self::e_formulario_do_evento( (int) $post->ID ) ) {
+			return;
+		}
+		self::atualizar_post( [ 'ID' => $post->ID, 'post_status' => 'draft' ] );
+		$user = get_current_user_id();
+		if ( $user ) {
+			set_transient( self::chave_aviso( $user, (int) $post->ID ), __( 'Este evento precisa ser salvo e validado pelo formulário completo antes de ser publicado.', 'agenda-maisblog' ), 5 * MINUTE_IN_SECONDS );
+		}
+	}
+
+	public static function sem_edicao_rapida( array $acoes, $post ): array {
+		if ( $post instanceof \WP_Post && 'agenda_evento' === $post->post_type ) {
+			unset( $acoes['inline hide-if-no-js'] );
+		}
+		return $acoes;
+	}
+
+	public static function sem_edicao_em_massa( array $acoes ): array {
+		unset( $acoes['edit'] );
+		return $acoes;
 	}
 
 	private static function voltar_para_rascunho( int $post_id ): void {

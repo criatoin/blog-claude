@@ -2,9 +2,8 @@
 namespace MaisBlog\Agenda\Tests;
 
 use MaisBlog\Agenda\Log;
-use WP_UnitTestCase;
 
-class TestLog extends WP_UnitTestCase {
+class TestLog extends AgendaTestCase {
 
 	public function test_registrar_e_ler(): void {
 		$ator = self::factory()->user->create();

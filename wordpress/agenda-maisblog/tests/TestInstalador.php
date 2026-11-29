@@ -1,7 +1,7 @@
 <?php
 use MaisBlog\Agenda\Instalador;
 
-class TestInstalador extends WP_UnitTestCase {
+class TestInstalador extends \MaisBlog\Agenda\Tests\AgendaTestCase {
 
 	public function test_ativar_cria_tabelas() {
 		global $wpdb;

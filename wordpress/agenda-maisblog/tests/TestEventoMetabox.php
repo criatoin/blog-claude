@@ -4,19 +4,16 @@ namespace MaisBlog\Agenda\Tests;
 use MaisBlog\Agenda\Admin\EventoMetabox;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
-use WP_UnitTestCase;
 
 class SaiuException extends \Exception {}
 
-class TestEventoMetabox extends WP_UnitTestCase {
+class TestEventoMetabox extends AgendaTestCase {
 
 	private int $curador;
 	private int $local;
 
 	public function set_up(): void {
 		parent::set_up();
-		// Outra classe de teste (TestConsulta) deixa as cidades fixas apagadas do banco; garante-as aqui.
-		\MaisBlog\Agenda\Instalador::ativar();
 		$this->curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
 		$this->local   = wp_insert_post( [ 'post_type' => 'agenda_local', 'post_status' => 'publish', 'post_title' => 'Teatro Municipal' ] );
 	}
@@ -24,6 +21,7 @@ class TestEventoMetabox extends WP_UnitTestCase {
 	public function tear_down(): void {
 		$_POST    = [];
 		$_REQUEST = [];
+		set_current_screen( 'front' );
 		parent::tear_down();
 	}
 
@@ -283,5 +281,170 @@ class TestEventoMetabox extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-acao="agenda_cancelar_serie"', $html );
 		$this->assertStringContainsString( 'data-titulo="Festival de Jazz"', $html );
 		$this->assertStringContainsString( 'data-data="04/12/2026"', $html );
+	}
+
+	private function rascunho(): int {
+		$id = Fabrica::evento( [ 'titulo' => 'Rascunho', 'status' => 'draft' ] );
+		update_post_meta( $id, '_thumbnail_id', self::factory()->attachment->create( [ 'post_mime_type' => 'image/jpeg' ] ) );
+		return $id;
+	}
+
+	public function test_rascunho_pago_sem_cap_nao_e_armazenado(): void {
+		$id = $this->rascunho();
+		update_post_meta( $id, '_agenda_validado', 1 );
+		$this->preparar_save( $id, $this->curador, $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 50' ] ) );
+		EventoMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_gratuito', true ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_preco', true ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_validado', true ) );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+		$_GET['post'] = (string) $id;
+		ob_start();
+		EventoMetabox::mostrar_aviso();
+		$this->assertStringContainsString( 'Evento pago só pode', ob_get_clean() );
+		unset( $_GET['post'] );
+	}
+
+	public function test_publicar_via_transicao_sem_validacao_volta_para_rascunho(): void {
+		$id = $this->rascunho();
+		$this->preparar_save( $id, $this->curador, $this->dados() );
+		EventoMetabox::ao_salvar_post( $id, get_post( $id ) ); // Caminho de rascunho: não valida.
+		$_POST = [];
+		set_current_screen( 'edit-agenda_evento' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+		$_GET['post'] = (string) $id;
+		ob_start();
+		EventoMetabox::mostrar_aviso();
+		$this->assertStringContainsString( 'validado pelo formulário completo', ob_get_clean() );
+		unset( $_GET['post'] );
+	}
+
+	public function test_transicao_no_cron_sem_validacao_volta_para_rascunho(): void {
+		$id = $this->rascunho();
+		add_filter( 'wp_doing_cron', '__return_true' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+	}
+
+	public function test_publicar_apos_salvar_validado_funciona(): void {
+		$id = $this->evento();
+		$this->assertTrue( EventoMetabox::salvar( $id, $this->dados(), $this->curador ) );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'draft' ] );
+		set_current_screen( 'edit-agenda_evento' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	public function test_publicar_pelo_formulario_completo_funciona(): void {
+		$id = $this->rascunho();
+		set_current_screen( 'edit-agenda_evento' );
+		$this->preparar_save( $id, $this->curador, $this->dados() );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertCount( 4, Ocorrencias::do_evento( $id ) );
+	}
+
+	public function test_agendado_future_valida_e_sincroniza(): void {
+		$quando = gmdate( 'Y-m-d H:i:s', time() + YEAR_IN_SECONDS );
+		$futuro = [ 'post_status' => 'future', 'post_date' => get_date_from_gmt( $quando ), 'post_date_gmt' => $quando ];
+
+		$id = $this->evento();
+		wp_update_post( [ 'ID' => $id ] + $futuro );
+		$this->assertSame( 'future', get_post_status( $id ) );
+		$this->preparar_save( $id, $this->curador, $this->dados() );
+		EventoMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$this->assertCount( 4, Ocorrencias::do_evento( $id ) );
+		$this->assertNotEmpty( get_post_meta( $id, '_agenda_validado', true ) );
+
+		$id2 = $this->evento( false );
+		wp_update_post( [ 'ID' => $id2 ] + $futuro );
+		$this->preparar_save( $id2, $this->curador, $this->dados() );
+		EventoMetabox::ao_salvar_post( $id2, get_post( $id2 ) );
+		$this->assertSame( 'draft', get_post_status( $id2 ) ); // Sem capa: invalida e volta a rascunho.
+	}
+
+	public function test_quick_edit_removido(): void {
+		$id    = $this->evento();
+		$acoes = apply_filters( 'post_row_actions', [ 'inline hide-if-no-js' => 'x', 'edit' => 'y' ], get_post( $id ) );
+		$this->assertArrayNotHasKey( 'inline hide-if-no-js', $acoes );
+		$this->assertArrayHasKey( 'edit', $acoes );
+		$massa = apply_filters( 'bulk_actions-edit-agenda_evento', [ 'edit' => 'Editar', 'trash' => 'Lixeira' ] );
+		$this->assertArrayNotHasKey( 'edit', $massa );
+		$this->assertArrayHasKey( 'trash', $massa );
+	}
+
+	public function test_gratuito_limpa_preco_e_link(): void {
+		$id = $this->evento();
+		$this->assertTrue( EventoMetabox::salvar( $id, $this->dados( [ 'gratuito' => '1', 'preco' => 'R$ 20', 'link_ingresso' => 'https://x.com/i' ] ), $this->curador ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_preco', true ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_link_ingresso', true ) );
+	}
+
+	public function test_gratuito_ausente_conta_como_pago(): void {
+		$id    = $this->evento();
+		$dados = $this->dados();
+		unset( $dados['gratuito'] );
+		$r = EventoMetabox::salvar( $id, $dados, $this->curador );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_pago_sem_permissao', $r->get_error_code() );
+	}
+
+	/** Usuário que PODE editar o evento (caps do tipo) mas NÃO tem agenda_curar. */
+	private function sem_curar_mas_edita( int $evento_id ): int {
+		$u    = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		$user = new \WP_User( $u );
+		foreach ( \MaisBlog\Agenda\Tipos::caps_primitivas() as $cap ) {
+			$user->add_cap( $cap );
+		}
+		wp_set_current_user( $u );
+		$this->assertTrue( current_user_can( 'edit_post', $evento_id ) );
+		$this->assertFalse( current_user_can( 'agenda_curar' ) );
+		return $u;
+	}
+
+	public function test_agenda_curar_isolado_no_save_e_nos_cancelamentos(): void {
+		$id = $this->evento();
+		EventoMetabox::salvar( $id, $this->dados(), $this->curador );
+		$oc = Ocorrencias::do_evento( $id )[0];
+		$u  = $this->sem_curar_mas_edita( $id );
+
+		$this->preparar_save( $id, $u, $this->dados( [ 'enviado_por_nome' => 'Invasor' ] ) );
+		EventoMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$this->assertSame( 'Maria Produtora', get_post_meta( $id, '_agenda_enviado_por_nome', true ) );
+
+		$this->preparar_cancelar( $u, [ 'evento_id' => $id, 'ocorrencia_id' => $oc->id ], 'agenda_cancelar_data_' . $oc->id );
+		try {
+			EventoMetabox::tratar_cancelar_data();
+			$this->fail( 'Deveria ter morrido.' );
+		} catch ( \WPDieException $e ) {
+			$this->assertSame( 0, (int) Ocorrencias::do_evento( $id )[0]->cancelada );
+		}
+		$this->preparar_cancelar( $u, [ 'evento_id' => $id ], 'agenda_cancelar_serie_' . $id );
+		try {
+			EventoMetabox::tratar_cancelar_serie();
+			$this->fail( 'Deveria ter morrido.' );
+		} catch ( \WPDieException $e ) {
+			$this->assertSame( 0, (int) Ocorrencias::do_evento( $id )[0]->cancelada );
+			$this->assertSame( '', get_post_meta( $id, '_agenda_cancelado', true ) );
+		}
+	}
+
+	public function test_nao_cancela_ocorrencia_de_outro_evento(): void {
+		$a = $this->evento();
+		$b = $this->evento();
+		EventoMetabox::salvar( $a, $this->dados(), $this->curador );
+		EventoMetabox::salvar( $b, $this->dados(), $this->curador );
+		$oc_b = Ocorrencias::do_evento( $b )[0];
+		$this->preparar_cancelar( $this->curador, [ 'evento_id' => $a, 'ocorrencia_id' => $oc_b->id ], 'agenda_cancelar_data_' . $oc_b->id );
+		try {
+			EventoMetabox::tratar_cancelar_data();
+			$this->fail( 'Deveria ter morrido.' );
+		} catch ( \WPDieException $e ) {
+			foreach ( array_merge( Ocorrencias::do_evento( $a ), Ocorrencias::do_evento( $b ) ) as $o ) {
+				$this->assertSame( 0, (int) $o->cancelada );
+			}
+		}
 	}
 }

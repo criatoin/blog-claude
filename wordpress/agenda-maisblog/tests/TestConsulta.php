@@ -5,9 +5,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use MaisBlog\Agenda\Consulta;
 use MaisBlog\Agenda\Ocorrencias;
-use WP_UnitTestCase;
 
-class TestConsulta extends WP_UnitTestCase {
+class TestConsulta extends AgendaTestCase {
 
 	private function agora( string $s = '2026-12-01 10:00:00' ): DateTimeImmutable {
 		return new DateTimeImmutable( $s, new DateTimeZone( 'America/Sao_Paulo' ) );

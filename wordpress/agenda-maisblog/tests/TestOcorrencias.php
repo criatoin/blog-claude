@@ -3,9 +3,8 @@ namespace MaisBlog\Agenda\Tests;
 
 use MaisBlog\Agenda\Ocorrencias;
 use MaisBlog\Agenda\Recorrencia;
-use WP_UnitTestCase;
 
-class TestOcorrencias extends WP_UnitTestCase {
+class TestOcorrencias extends AgendaTestCase {
 
 	private function semanal( string $hora ): array {
 		return [ 'tipo' => 'semanal', 'dias' => [ 5 ], 'hora_inicio' => $hora, 'hora_fim' => '23:00', 'de' => '2026-12-01', 'ate' => '2026-12-31' ];
