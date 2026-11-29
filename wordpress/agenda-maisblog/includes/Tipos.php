@@ -82,6 +82,7 @@ final class Tipos {
 				'supports'  => [ 'title', 'editor', 'thumbnail' ],
 				'rewrite'   => [ 'slug' => 'agenda/evento', 'with_front' => false ],
 				'menu_icon' => 'dashicons-calendar-alt',
+				'show_in_nav_menus' => false, // eventos são dinâmicos: ninguém os linka a partir de menus
 			]
 		);
 		register_post_type(

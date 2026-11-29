@@ -35,7 +35,7 @@ final class Patrocinio {
 		add_filter( 'wp_count_posts', [ self::class, 'filtrar_contagem' ], 10, 2 );
 		add_filter( 'the_title', [ self::class, 'ocultar_titulo' ], 1, 2 );
 		add_filter( 'pre_months_dropdown_query', [ self::class, 'meses_sem_restritos' ], 10, 2 );
-		add_filter( 'wp_setup_nav_menu_item', [ self::class, 'ocultar_item_de_menu' ] );
+		add_filter( 'wp_setup_nav_menu_item', [ self::class, 'tratar_item_de_menu' ] );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_evento' ] );
 		add_action( 'wp_ajax_menu-quick-search', [ self::class, 'menu_item_de_restrito' ], 1 );
 		add_filter( 'wp_insert_post_data', [ self::class, 'proteger_item_salvo' ], 10, 2 );
@@ -249,7 +249,8 @@ final class Patrocinio {
 
 	/** O item de menu aponta para um evento que o usuário atual não pode ver? */
 	private static function item_aponta_para_oculto( int $item_id ): bool {
-		if ( $item_id <= 0 || 'nav_menu_item' !== get_post_type( $item_id ) ) {
+		// Sem usuário atual (WP-CLI sem --user, cron, importadores) é código confiável: nada é revertido.
+		if ( $item_id <= 0 || get_current_user_id() <= 0 || 'nav_menu_item' !== get_post_type( $item_id ) ) {
 			return false;
 		}
 		$evento = (int) get_post_meta( $item_id, '_menu_item_object_id', true );
@@ -275,46 +276,43 @@ final class Patrocinio {
 		return $dados;
 	}
 
-	/** Idem para as metas do item que o formulário também devolve (classes, xfn, alvo, url). */
+	/**
+	 * Idem para as metas do item que o formulário também devolve (classes, xfn, alvo, url) e para o próprio
+	 * alvo (type/object/object_id): o núcleo grava essas metas ANTES de wp_update_post() e na ordem type,
+	 * object_id, object, ..., então ao chegar aqui o alvo gravado ainda é o antigo; como a gravação do alvo é
+	 * recusada, o item continua apontando para o evento oculto e as gravações seguintes também são recusadas.
+	 */
 	public static function proteger_meta_do_item( $verificacao, $objeto_id, $chave ) {
-		if ( null !== $verificacao || ! in_array( $chave, [ '_menu_item_classes', '_menu_item_xfn', '_menu_item_target', '_menu_item_url' ], true ) ) {
+		$chaves = [ '_menu_item_classes', '_menu_item_xfn', '_menu_item_target', '_menu_item_url', '_menu_item_type', '_menu_item_object_id', '_menu_item_object' ];
+		if ( null !== $verificacao || ! in_array( $chave, $chaves, true ) ) {
 			return $verificacao;
 		}
 		return self::item_aponta_para_oculto( (int) $objeto_id ) ? true : $verificacao;
 	}
 
-	/** Estamos numa tela de menus do painel (nav-menus.php ou as ações ajax dela)? */
-	private static function em_tela_de_menu(): bool {
-		if ( 'nav-menus.php' === ( $GLOBALS['pagenow'] ?? '' ) ) {
-			return true;
-		}
-		$acao = isset( $_REQUEST['action'] ) && is_string( $_REQUEST['action'] ) ? $_REQUEST['action'] : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		return wp_doing_ajax() && in_array( $acao, [ 'menu-quick-search', 'add-menu-item' ], true );
-	}
-
 	/**
-	 * Item de menu de evento oculto (get-post-item em markup, adicionar item) sai sem título nem link,
-	 * mas SÓ nas telas de menu do painel, só para quem é da curadoria sem ser dono e só para item de
-	 * post type agenda_evento (item de termo com o mesmo número, site público e demais usuários: intactos).
+	 * wp_setup_nav_menu_item, em TODO contexto (site, painel, REST, ajax): item de menu que aponta para
+	 * evento que o usuário atual não pode ler (restrito não publicado para não dono, rascunho para o
+	 * visitante...) fica com a aparência que o núcleo dá a um item cujo objeto não existe: inválido (o site
+	 * o descarta; REST e painel o mostram como inválido), sem link, com o rótulo do tipo e título pela regra
+	 * do núcleo (título gravado no item, senão "#ID (no title)"), nunca o título real do evento. Evento
+	 * publicado segue visível para todos (spec 9); dono e quem pode ler (curador num rascunho livre) não mudam.
 	 */
-	public static function ocultar_item_de_menu( $item ) {
-		$usuario = get_current_user_id();
+	public static function tratar_item_de_menu( $item ) {
 		if (
-			! is_admin() || $usuario <= 0 || ! is_object( $item ) || empty( $item->object_id )
+			! is_object( $item ) || empty( $item->object_id )
 			|| 'post_type' !== ( $item->type ?? '' ) || 'agenda_evento' !== ( $item->object ?? '' )
-			|| ! user_can( $usuario, 'agenda_curar' ) || ! self::em_tela_de_menu()
-			|| 'agenda_evento' !== get_post_type( (int) $item->object_id ) || self::pode_ver( $usuario, (int) $item->object_id )
 		) {
 			return $item;
 		}
-		// Aparência que o núcleo dá a um item cujo objeto não existe (mesmo rótulo, sem link, inválido).
-		foreach ( [ 'post_title', 'label', 'url', 'attr_title', 'description' ] as $campo ) {
-			if ( isset( $item->$campo ) ) {
-				$item->$campo = '';
-			}
+		$evento = (int) $item->object_id;
+		if ( 'agenda_evento' !== get_post_type( $evento ) || 'publish' === get_post_status( $evento ) || user_can( get_current_user_id(), 'read_post', $evento ) ) {
+			return $item;
 		}
+		$proprio           = (string) ( $item->post_title ?? '' );
 		$tipo              = get_post_type_object( 'agenda_evento' );
-		$item->title       = sprintf( __( '#%d (no title)' ), (int) $item->object_id ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		$item->title       = '' === $proprio ? sprintf( __( '#%d (no title)' ), $evento ) : $proprio; // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		$item->url         = '';
 		$item->type_label  = $tipo ? $tipo->labels->singular_name : 'agenda_evento';
 		$item->_invalid    = true;
 		return $item;

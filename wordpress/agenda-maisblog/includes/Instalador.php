@@ -62,6 +62,8 @@ final class Instalador {
 		// A derivada _agenda_restrito de quem veio da 0.1.0 é refeita em toda ativação (inclusive
 		// desativar/reativar, que não passa por verificar_versao). Idempotente, em lotes, e ANTES de gravar a
 		// versão: se estourar o tempo, a versão continua antiga e verificar_versao tenta de novo no próximo painel.
+		// Limite conhecido: não há posição de retomada; uma reindexação que estoura o tempo sempre recomeça do
+		// ID 0 a cada carga do painel (cada rodada é idempotente, só repete trabalho).
 		Patrocinio::reindexar();
 		update_option( 'agenda_maisblog_versao', AGENDA_MAISBLOG_VERSAO );
 		flush_rewrite_rules();

@@ -718,39 +718,31 @@ class TestPatrocinio extends AgendaTestCase {
 			$visto = $this->montar( $item );
 			$this->assertSame( (string) $r, (string) $visto->object_id );
 			// Igual ao que o núcleo monta sem o filtro do plugin.
-			remove_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			remove_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'tratar_item_de_menu' ] );
 			$sem_filtro = $this->montar( $item );
-			add_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			add_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'tratar_item_de_menu' ] );
 			$this->assertEquals( $sem_filtro, $visto );
 		} finally {
 			unset( $GLOBALS['pagenow'] );
 		}
 	}
 
-	public function test_item_de_evento_oculto_some_so_nas_telas_de_menu_do_painel_para_curador(): void {
+	public function test_item_de_evento_nao_legivel_vira_invalido_para_todo_mundo_menos_quem_le(): void {
 		$r = $this->restrito( 'pending' );
 		wp_update_post( [ 'ID' => $r, 'post_title' => 'Evento Oculto Menu' ] );
-		$item = $this->item_de_menu( 'post_type', 'agenda_evento', $r, 'Evento Oculto Menu' );
+		$item  = $this->item_de_menu( 'post_type', 'agenda_evento', $r, '' );
 		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
-		set_current_screen( 'nav-menus' );
-		$GLOBALS['pagenow'] = 'nav-menus.php';
-		try {
-			wp_set_current_user( $admin );
-			$oculto = $this->montar( $item );
-			$this->assertStringNotContainsString( 'Evento Oculto Menu', $oculto->title );
-			$this->assertSame( '', $oculto->url );
-			wp_set_current_user( $this->dono );
-			$this->assertSame( 'Evento Oculto Menu', $this->montar( $item )->title );
-			// Quem não é da curadoria nem chega aqui; e não é mexido.
-			wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
-			$com = $this->montar( $item );
-			remove_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
-			$sem = $this->montar( $item );
-			add_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
-			$this->assertEquals( $sem, $com );
-		} finally {
-			unset( $GLOBALS['pagenow'] );
+		foreach ( [ 0, $admin, $this->curador, self::factory()->user->create( [ 'role' => 'subscriber' ] ) ] as $user ) {
+			wp_set_current_user( $user );
+			$visto = $this->montar( $item );
+			$this->assertTrue( ! empty( $visto->_invalid ), 'usuario ' . $user );
+			$this->assertStringNotContainsString( 'Evento Oculto Menu', $visto->title );
+			$this->assertSame( '', $visto->url );
 		}
+		wp_set_current_user( $this->dono );
+		$visto = $this->montar( $item );
+		$this->assertEmpty( $visto->_invalid ?? false );
+		$this->assertSame( 'Evento Oculto Menu', $visto->title );
 	}
 
 	/** Chama o handler ajax real do menu (wp_ajax_menu-quick-search) como $user e devolve a saída. */
@@ -948,44 +940,6 @@ class TestPatrocinio extends AgendaTestCase {
 		$this->assertFalse( $a['post_type'] );
 	}
 
-	public function test_adicionar_item_de_menu_de_restrito_e_igual_ao_de_objeto_inexistente(): void {
-		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
-		$r     = $this->restrito( 'pending' );
-		$falta = 987654321;
-		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
-		$menu  = wp_create_nav_menu( 'Menu Add ' . wp_generate_password( 4, false ) );
-
-		wp_set_current_user( $admin );
-		$_POST = $_REQUEST = [
-			'action'                     => 'add-menu-item',
-			'menu'                       => $menu,
-			'menu-settings-column-nonce' => wp_create_nonce( 'add-menu_item' ),
-			'menu-item'                  => [ -1 => [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $r, 'menu-item-title' => '' ] ],
-		];
-		// Restrito: pelo handler real do núcleo.
-		[ $saida_r ] = $this->ajax_como( 'wp_ajax_add_menu_item' );
-		$itens       = get_posts( [ 'post_type' => 'nav_menu_item', 'post_status' => 'any', 'numberposts' => 1, 'orderby' => 'ID', 'order' => 'DESC' ] );
-		// Inexistente: o handler do núcleo dá aviso de PHP com objeto ausente, então grava-se o item como ele grava.
-		$id_f = (int) wp_update_nav_menu_item( 0, 0, [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $falta, 'menu-item-title' => '' ] );
-		$GLOBALS['pagenow'] = 'nav-menus.php';
-		$item_r = $this->montar( (int) $itens[0]->ID );
-		$item_f = $this->montar( $id_f );
-
-		$this->assertNotSame( '', $saida_r );
-		$this->assertStringNotContainsString( 'Pending', $saida_r );
-		$this->assertStringNotContainsString( 'Festival Patrocinado', $saida_r );
-		$this->assertTrue( ! empty( $item_f->_invalid ) );
-		$this->assertTrue( ! empty( $item_r->_invalid ), 'restrito marcado inválido como o inexistente' );
-		$this->assertSame( $item_f->type_label, $item_r->type_label );
-		$this->assertSame( $item_f->url, $item_r->url );
-		$this->assertSame( sprintf( '#%d (no title)', $falta ), $item_f->title );
-		$this->assertSame( sprintf( '#%d (no title)', $r ), $item_r->title );
-		$this->assertSame( $item_f->attr_title, $item_r->attr_title );
-		$this->assertSame( $item_f->description, $item_r->description );
-		// Item existente de restrito já gravado antes: mesma aparência na tela de menus.
-		$this->assertSame( '', $item_r->url );
-	}
-
 	public function test_reindexar_processa_em_lotes_ate_o_fim(): void {
 		$ids = [];
 		for ( $i = 0; $i < 8; $i++ ) {
@@ -1032,6 +986,158 @@ class TestPatrocinio extends AgendaTestCase {
 		$this->assertSame( AGENDA_MAISBLOG_VERSAO, get_option( 'agenda_maisblog_versao' ) );
 	}
 
+	/* ------------------------------------------------------------------ */
+	/* Rodada de correção 4                                                */
+	/* ------------------------------------------------------------------ */
+
+	public function test_adicionar_item_de_menu_com_titulo_proprio_e_igual_ao_de_objeto_inexistente(): void {
+		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
+		$r     = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Titulo Real Oculto' ] );
+		$falta = 987654321;
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$menu  = wp_create_nav_menu( 'Menu T ' . wp_generate_password( 4, false ) );
+		foreach ( [ 'sonda-escolhida', '' ] as $titulo ) {
+			wp_set_current_user( $admin );
+			$_POST = $_REQUEST = [
+				'action'                     => 'add-menu-item',
+				'menu'                       => $menu,
+				'menu-settings-column-nonce' => wp_create_nonce( 'add-menu_item' ),
+				'menu-item'                  => [ -1 => [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $r, 'menu-item-title' => $titulo ] ],
+			];
+			[ $saida ] = $this->ajax_como( 'wp_ajax_add_menu_item' );
+			$itens     = get_posts( [ 'post_type' => 'nav_menu_item', 'post_status' => 'any', 'numberposts' => 1, 'orderby' => 'ID', 'order' => 'DESC' ] );
+			$id_f      = (int) wp_update_nav_menu_item( 0, 0, [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $falta, 'menu-item-title' => $titulo ] );
+			$item_r    = $this->montar( (int) $itens[0]->ID );
+			$item_f    = $this->montar( $id_f );
+			$esperado_r = '' === $titulo ? sprintf( '#%d (no title)', $r ) : $titulo;
+			$esperado_f = '' === $titulo ? sprintf( '#%d (no title)', $falta ) : $titulo;
+			$this->assertSame( $esperado_f, $item_f->title, 'inexistente ' . $titulo );
+			$this->assertSame( $esperado_r, $item_r->title, 'restrito ' . $titulo );
+			$this->assertTrue( ! empty( $item_r->_invalid ) && ! empty( $item_f->_invalid ) );
+			$this->assertSame( $item_f->type_label, $item_r->type_label );
+			$this->assertSame( $item_f->url, $item_r->url );
+			$this->assertSame( $item_f->attr_title, $item_r->attr_title );
+			$this->assertSame( $item_f->description, $item_r->description );
+			$this->assertStringNotContainsString( 'Titulo Real Oculto', $saida );
+			$this->assertStringNotContainsString( 'Pending', $saida );
+		}
+	}
+
+	/** Menu com um item de evento (título do item vazio) e o HTML que o site público renderiza para $user. */
+	private function menu_renderizado( int $evento_id, int $user ): array {
+		$menu = wp_create_nav_menu( 'Menu Pub ' . wp_generate_password( 4, false ) );
+		wp_update_nav_menu_item(
+			$menu,
+			0,
+			[
+				'menu-item-title'     => '',
+				'menu-item-type'      => 'post_type',
+				'menu-item-object'    => 'agenda_evento',
+				'menu-item-object-id' => $evento_id,
+				'menu-item-status'    => 'publish',
+			]
+		);
+		wp_set_current_user( $user );
+		set_current_screen( 'front' );
+		$itens = (array) wp_get_nav_menu_items( $menu );
+		$html  = (string) wp_nav_menu( [ 'menu' => $menu, 'echo' => false, 'container' => false ] );
+		return [ $itens, $html ];
+	}
+
+	public function test_site_publico_nao_mostra_item_de_evento_nao_publicado(): void {
+		$r = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Pendente Restrito Segredo' ] );
+		$d = $this->normal( 'draft', 'Rascunho Comum Segredo' );
+		$p = $this->restrito( 'publish' );
+		wp_update_post( [ 'ID' => $p, 'post_title' => 'Publicado Patrocinado Visivel' ] );
+		$this->assertTrue( user_can( $this->curador, 'read_post', $d ) );
+
+		// (a) visitante: pendente restrito some, título nunca aparece
+		[ $itens, $html ] = $this->menu_renderizado( $r, 0 );
+		$this->assertCount( 0, $itens );
+		$this->assertStringNotContainsString( 'Pendente Restrito Segredo', $html );
+		// (b) visitante: rascunho não restrito também
+		[ $itens, $html ] = $this->menu_renderizado( $d, 0 );
+		$this->assertCount( 0, $itens );
+		$this->assertStringNotContainsString( 'Rascunho Comum Segredo', $html );
+		// (c) publicado restrito continua aparecendo para o visitante (spec 9)
+		[ $itens, $html ] = $this->menu_renderizado( $p, 0 );
+		$this->assertCount( 1, $itens );
+		$this->assertStringContainsString( 'Publicado Patrocinado Visivel', $html );
+		// curador não dono: restrito pendente some; rascunho não restrito aparece (ele pode ler)
+		[ $itens, $html ] = $this->menu_renderizado( $r, $this->curador );
+		$this->assertCount( 0, $itens );
+		$this->assertStringNotContainsString( 'Pendente Restrito Segredo', $html );
+		[ $itens, $html ] = $this->menu_renderizado( $d, $this->curador );
+		$this->assertCount( 1, $itens );
+		$this->assertStringContainsString( 'Rascunho Comum Segredo', $html );
+		// (e) dono vê o título real
+		[ $itens, $html ] = $this->menu_renderizado( $r, $this->dono );
+		$this->assertCount( 1, $itens );
+		$this->assertStringContainsString( 'Pendente Restrito Segredo', $html );
+	}
+
+	public function test_rest_de_itens_de_menu_nao_expoe_evento_oculto(): void {
+		$r = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Titulo REST Segredo' ] );
+		wp_set_current_user( $this->dono );
+		[ $menu, $item ] = $this->item_completo( $r );
+		wp_update_post( [ 'ID' => $item, 'post_title' => '' ] );
+		$buscar = function ( int $user ) use ( $menu ): string {
+			wp_set_current_user( $user );
+			$req = new \WP_REST_Request( 'GET', '/wp/v2/menu-items' );
+			$req->set_param( 'menus', $menu );
+			$req->set_param( 'context', 'edit' );
+			$resp = rest_do_request( $req );
+			return (string) wp_json_encode( $resp->get_data() );
+		};
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$json  = $buscar( $admin );
+		$this->assertStringNotContainsString( 'Titulo REST Segredo', $json );
+		$dados = json_decode( $json, true );
+		$this->assertNotEmpty( $dados, 'o endpoint respondeu com itens' );
+		$this->assertTrue( (bool) $dados[0]['invalid'] );
+		$this->assertSame( '', $dados[0]['url'] );
+		// (e) dono: item válido, com link
+		$dados = json_decode( $buscar( $this->dono ), true );
+		$this->assertFalse( (bool) $dados[0]['invalid'] );
+	}
+
+	public function test_agenda_evento_nao_aparece_nos_menus_do_painel(): void {
+		$this->assertFalse( get_post_type_object( 'agenda_evento' )->show_in_nav_menus );
+	}
+
+	public function test_protecoes_do_menu_nao_valem_sem_usuario_atual(): void {
+		$r = $this->restrito( 'pending' );
+		wp_set_current_user( $this->dono );
+		[ $menu, $item ] = $this->item_completo( $r );
+		wp_set_current_user( 0 ); // WP-CLI sem --user, cron, importadores
+		wp_update_nav_menu_item( $menu, $item, [ 'menu-item-title' => 'Via CLI', 'menu-item-classes' => 'cli' ] + $this->postado_em_branco( $r ) );
+		$g = $this->guardado( $item );
+		$this->assertSame( 'Via CLI', $g['titulo'] );
+		$this->assertSame( [ 'cli' ], $g['classes'] );
+	}
+
+	public function test_nao_dono_nao_reaponta_item_protegido_para_outro_alvo(): void {
+		$r = $this->restrito( 'pending' );
+		$n = $this->normal( 'publish' );
+		wp_set_current_user( $this->dono );
+		[ $menu, $item ] = $this->item_completo( $r );
+		$antes = $this->guardado( $item );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		wp_update_nav_menu_item( $menu, $item, [ 'menu-item-title' => 'Reapontado' ] + $this->postado_em_branco( $n ) );
+		$depois = $this->guardado( $item );
+		$this->assertSame( $antes, $depois );
+		$this->assertSame( 'agenda_evento', get_post_meta( $item, '_menu_item_object', true ) );
+		$this->assertSame( (string) $r, (string) get_post_meta( $item, '_menu_item_object_id', true ) );
+		$this->assertSame( 'post_type', get_post_meta( $item, '_menu_item_type', true ) );
+		// O dono pode reapontar.
+		wp_set_current_user( $this->dono );
+		wp_update_nav_menu_item( $menu, $item, $this->postado_em_branco( $n ) );
+		$this->assertSame( (string) $n, (string) get_post_meta( $item, '_menu_item_object_id', true ) );
+	}
+
 	public function test_hooks_ligados_no_plugin(): void {
 		$this->assertNotFalse( has_filter( 'map_meta_cap', [ Patrocinio::class, 'mapear' ] ) );
 		$this->assertNotFalse( has_action( 'pre_get_posts', [ Patrocinio::class, 'filtrar_lista_do_painel' ] ) );
@@ -1039,6 +1145,6 @@ class TestPatrocinio extends AgendaTestCase {
 		$this->assertNotFalse( has_filter( 'wp_count_posts', [ Patrocinio::class, 'filtrar_contagem' ] ) );
 		$this->assertNotFalse( has_filter( 'the_title', [ Patrocinio::class, 'ocultar_titulo' ] ) );
 		$this->assertNotFalse( has_filter( 'pre_months_dropdown_query', [ Patrocinio::class, 'meses_sem_restritos' ] ) );
-		$this->assertNotFalse( has_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] ) );
+		$this->assertNotFalse( has_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'tratar_item_de_menu' ] ) );
 	}
 }
