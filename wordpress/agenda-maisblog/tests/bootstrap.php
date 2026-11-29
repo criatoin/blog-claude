@@ -30,3 +30,4 @@ require $_tests_dir . '/includes/bootstrap.php';
 
 require_once __DIR__ . '/AgendaTestCase.php';
 require_once __DIR__ . '/Fabrica.php';
+require_once __DIR__ . '/SaiuException.php';

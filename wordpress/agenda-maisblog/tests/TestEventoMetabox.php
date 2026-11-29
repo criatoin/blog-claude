@@ -1,11 +1,10 @@
 <?php
 namespace MaisBlog\Agenda\Tests;
 
+use MaisBlog\Agenda\Admin\Avisos;
 use MaisBlog\Agenda\Admin\EventoMetabox;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
-
-class SaiuException extends \Exception {}
 
 class TestEventoMetabox extends AgendaTestCase {
 
@@ -61,8 +60,11 @@ class TestEventoMetabox extends AgendaTestCase {
 		$log = Log::da_entidade( 'evento', $id );
 		$this->assertSame( 'cadastrado_por_curador', $log[0]->acao );
 		$this->assertSame( $this->curador, (int) $log[0]->ator_user_id );
-		$this->assertSame( 'Maria Produtora', $log[0]->dados['enviado_por_nome'] );
-		$this->assertSame( '19 99999-0000', $log[0]->dados['enviado_por_contato'] );
+		$this->assertSame( [ 'enviado_por' => true ], $log[0]->dados );
+		$json = wp_json_encode( $log[0]->dados );
+		$this->assertStringNotContainsString( 'Maria', $json );
+		$this->assertStringNotContainsString( '99999', $json );
+		$this->assertSame( 'Maria Produtora', get_post_meta( $id, '_agenda_enviado_por_nome', true ) );
 	}
 
 	public function test_curador_nao_cadastra_pago(): void {
@@ -250,11 +252,11 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertSame( 'draft', get_post_status( $id ) );
 		$_GET['post'] = (string) $id;
 		ob_start();
-		EventoMetabox::mostrar_aviso();
+		Avisos::mostrar();
 		$html = ob_get_clean();
 		$this->assertStringContainsString( 'Evento pago só pode', $html );
 		ob_start();
-		EventoMetabox::mostrar_aviso();
+		Avisos::mostrar();
 		$this->assertSame( '', ob_get_clean() );
 		unset( $_GET['post'] );
 	}
@@ -300,7 +302,7 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertSame( 'draft', get_post_status( $id ) );
 		$_GET['post'] = (string) $id;
 		ob_start();
-		EventoMetabox::mostrar_aviso();
+		Avisos::mostrar();
 		$this->assertStringContainsString( 'Evento pago só pode', ob_get_clean() );
 		unset( $_GET['post'] );
 	}
@@ -315,7 +317,7 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertSame( 'draft', get_post_status( $id ) );
 		$_GET['post'] = (string) $id;
 		ob_start();
-		EventoMetabox::mostrar_aviso();
+		Avisos::mostrar();
 		$this->assertStringContainsString( 'validado pelo formulário completo', ob_get_clean() );
 		unset( $_GET['post'] );
 	}

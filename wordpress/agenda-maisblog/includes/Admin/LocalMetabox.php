@@ -25,7 +25,6 @@ final class LocalMetabox {
 	public static function iniciar(): void {
 		add_action( 'add_meta_boxes_agenda_local', [ self::class, 'registrar_metabox' ] );
 		add_action( 'save_post_agenda_local', [ self::class, 'ao_salvar_post' ], 10, 2 );
-		add_action( 'admin_notices', [ self::class, 'mostrar_aviso' ] );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enfileirar' ] );
 		add_action( 'admin_post_agenda_mesclar_local', [ self::class, 'tratar_mesclar' ] );
 		add_filter( 'use_block_editor_for_post_type', [ self::class, 'sem_editor_de_blocos' ], 10, 2 );
@@ -61,7 +60,7 @@ final class LocalMetabox {
 		self::voltar_para_rascunho( (int) $post->ID );
 		$user = get_current_user_id();
 		if ( $user ) {
-			self::avisar( $user, (int) $post->ID, __( 'Escolha a cidade do local antes de publicar.', 'agenda-maisblog' ) );
+			Avisos::adicionar( $user, (int) $post->ID, __( 'Escolha a cidade do local antes de publicar.', 'agenda-maisblog' ) );
 		}
 	}
 
@@ -129,7 +128,7 @@ final class LocalMetabox {
 		$cep       = preg_replace( '/\D+/', '', $cep_bruto );
 		if ( '' !== $cep_bruto && 8 !== strlen( (string) $cep ) ) {
 			$cep = '';
-			self::avisar( $ator, $post_id, __( 'CEP inválido: informe os 8 dígitos. O CEP não foi salvo.', 'agenda-maisblog' ) );
+			Avisos::adicionar( $ator, $post_id, __( 'CEP inválido: informe os 8 dígitos. O CEP não foi salvo.', 'agenda-maisblog' ) );
 		}
 		update_post_meta( $post_id, '_agenda_cep', (string) $cep );
 
@@ -143,7 +142,7 @@ final class LocalMetabox {
 		if ( in_array( $post->post_status, [ 'publish', 'pending', 'future' ], true ) ) {
 			self::voltar_para_rascunho( $post_id );
 		}
-		self::avisar( $ator, $post_id, __( 'Escolha exatamente uma cidade. O local foi mantido como rascunho.', 'agenda-maisblog' ) );
+		Avisos::adicionar( $ator, $post_id, __( 'Escolha exatamente uma cidade. O local foi mantido como rascunho.', 'agenda-maisblog' ) );
 	}
 
 	/** Registra só os campos que mudaram; sem mudança, sem linha de log. */
@@ -163,38 +162,6 @@ final class LocalMetabox {
 		update_post_meta( $post_id, self::SNAPSHOT, $titulo );
 		if ( $dif_depois ) {
 			Log::registrar( $ator, 'editado', 'local', $post_id, [ 'antes' => $dif_antes, 'depois' => $dif_depois ] );
-		}
-	}
-
-	/* ------------------------------------------------------------------ */
-	/* Avisos                                                              */
-	/* ------------------------------------------------------------------ */
-
-	private static function chave_aviso( int $user_id, int $post_id ): string {
-		return 'agenda_local_aviso_' . $user_id . '_' . $post_id;
-	}
-
-	private static function avisar( int $user_id, int $post_id, string $msg, string $tipo = 'error' ): void {
-		$chave   = self::chave_aviso( $user_id, $post_id );
-		$avisos  = get_transient( $chave );
-		$avisos  = is_array( $avisos ) ? $avisos : [];
-		$avisos[] = [ $tipo, $msg ];
-		set_transient( $chave, $avisos, 5 * MINUTE_IN_SECONDS );
-	}
-
-	public static function mostrar_aviso(): void {
-		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		if ( ! $post_id || 'agenda_local' !== get_post_type( $post_id ) ) {
-			return;
-		}
-		$chave  = self::chave_aviso( get_current_user_id(), $post_id );
-		$avisos = get_transient( $chave );
-		if ( ! is_array( $avisos ) ) {
-			return;
-		}
-		delete_transient( $chave );
-		foreach ( $avisos as $aviso ) {
-			printf( '<div class="notice notice-%s"><p>%s</p></div>', 'success' === $aviso[0] ? 'success' : 'error', esc_html( (string) $aviso[1] ) );
 		}
 	}
 
@@ -219,10 +186,10 @@ final class LocalMetabox {
 
 		$resultado = Locais::mesclar( $de, $para, $ator );
 		if ( is_wp_error( $resultado ) ) {
-			self::avisar( $ator, $de, $resultado->get_error_message() );
+			Avisos::adicionar( $ator, $de, $resultado->get_error_message() );
 			$volta = $de;
 		} else {
-			self::avisar( $ator, $para, sprintf( /* translators: %s: nome do local de origem */ __( 'O local "%s" foi mesclado neste e desativado.', 'agenda-maisblog' ), get_the_title( $de ) ), 'success' );
+			Avisos::adicionar( $ator, $para, sprintf( /* translators: %s: nome do local de origem */ __( 'O local "%s" foi mesclado neste e desativado.', 'agenda-maisblog' ), get_the_title( $de ) ), 'success' );
 			$volta = $para;
 		}
 		wp_safe_redirect( (string) get_edit_post_link( $volta, 'raw' ) );

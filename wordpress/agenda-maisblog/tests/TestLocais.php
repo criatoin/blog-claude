@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda\Tests;
 
+use MaisBlog\Agenda\Admin\Avisos;
 use MaisBlog\Agenda\Admin\LocalMetabox;
 use MaisBlog\Agenda\Locais;
 use MaisBlog\Agenda\Log;
@@ -268,7 +269,7 @@ class TestLocais extends AgendaTestCase {
 		} catch ( SaiuException $e ) {
 			$_GET['post'] = (string) $de;
 			ob_start();
-			LocalMetabox::mostrar_aviso();
+			Avisos::mostrar();
 			$this->assertStringContainsString( 'notice-error', ob_get_clean() );
 		}
 	}
@@ -283,7 +284,7 @@ class TestLocais extends AgendaTestCase {
 	private function avisos( int $id ): string {
 		$_GET['post'] = (string) $id;
 		ob_start();
-		LocalMetabox::mostrar_aviso();
+		Avisos::mostrar();
 		return ob_get_clean();
 	}
 

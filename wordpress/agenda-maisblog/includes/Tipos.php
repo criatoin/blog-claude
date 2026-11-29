@@ -212,6 +212,9 @@ final class Tipos {
 		$def( $ev, '_agenda_motivo_rejeicao', 'string', $area );
 		$def( $ev, '_agenda_aprovado_por', 'integer', $int );
 		$def( $ev, '_agenda_aprovado_em', 'string', $dt );
+		$def( $ev, '_agenda_origem', 'string', $enum( [ 'curador', 'organizador' ], 'curador' ) );
+		$def( $ev, '_agenda_revisao', 'integer', $int );
+		$def( $ev, '_agenda_edicao_pendente', 'array', static fn( $v ) => is_array( $v ) ? $v : [] );
 
 		foreach ( [ '_agenda_cep', '_agenda_rua', '_agenda_numero', '_agenda_complemento', '_agenda_bairro' ] as $chave ) {
 			$def( $lc, $chave, 'string', $texto );
