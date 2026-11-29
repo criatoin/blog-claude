@@ -28,8 +28,35 @@ class TestTipos extends WP_UnitTestCase {
 	}
 
 	public function test_nao_cria_cidade_nova(): void {
-		$this->assertWPError( wp_insert_term( 'Campinas', 'agenda_cidade' ) );
+		$this->assertTrue( taxonomy_exists( 'agenda_cidade' ) );
+		$r = wp_insert_term( 'Campinas', 'agenda_cidade' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_cidade_fixa', $r->get_error_code() );
 		$this->assertEmpty( term_exists( 'campinas', 'agenda_cidade' ) );
+	}
+
+	public function test_instalador_semeia_quatro_cidades_e_libera_flag(): void {
+		\MaisBlog\Agenda\Instalador::ativar();
+		foreach ( \MaisBlog\Agenda\Tipos::CIDADES as $slug => $nome ) {
+			$this->assertNotEmpty( term_exists( $slug, 'agenda_cidade' ), $slug );
+			$this->assertSame( $nome, get_term_by( 'slug', $slug, 'agenda_cidade' )->name );
+		}
+		$this->assertFalse( \MaisBlog\Agenda\Tipos::$instalando );
+	}
+
+	public function test_bloqueio_de_cidade_nao_afeta_categoria(): void {
+		$r = wp_insert_term( 'Teste', 'agenda_categoria' );
+		$this->assertNotWPError( $r );
+	}
+
+	public function test_caps_primitivas_por_papel(): void {
+		$caps = [ 'edit_agenda_itens', 'edit_others_agenda_itens', 'publish_agenda_itens' ];
+		foreach ( $caps as $cap ) {
+			$this->assertFalse( get_role( 'agenda_organizador' )->has_cap( $cap ), $cap );
+			foreach ( [ 'agenda_curador', 'administrator', 'editor' ] as $papel ) {
+				$this->assertTrue( get_role( $papel )->has_cap( $cap ), "$papel $cap" );
+			}
+		}
 	}
 
 	public function test_meta_sanitiza_url(): void {
