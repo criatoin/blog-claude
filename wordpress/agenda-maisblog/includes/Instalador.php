@@ -25,7 +25,7 @@ final class Instalador {
 	public static function ativar(): void {
 		self::criar_tabelas();
 		self::criar_papeis();
-		self::criar_termos();
+		self::criar_termos_protegido();
 		update_option( 'agenda_maisblog_versao', AGENDA_MAISBLOG_VERSAO );
 		flush_rewrite_rules();
 	}
@@ -87,7 +87,20 @@ final class Instalador {
 			$papel = get_role( $slug );
 			if ( $papel ) {
 				$papel->add_cap( 'agenda_curar' );
+				foreach ( Tipos::caps_primitivas() as $cap ) {
+					$papel->add_cap( $cap );
+				}
 			}
+		}
+	}
+
+	/** Semeia termos liberando o bloqueio de cidades só durante a instalação. */
+	private static function criar_termos_protegido(): void {
+		Tipos::$instalando = true;
+		try {
+			self::criar_termos();
+		} finally {
+			Tipos::$instalando = false;
 		}
 	}
 

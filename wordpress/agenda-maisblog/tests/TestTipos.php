@@ -1,0 +1,83 @@
+<?php
+namespace MaisBlog\Agenda\Tests;
+
+use WP_UnitTestCase;
+
+class TestTipos extends WP_UnitTestCase {
+
+	private function evento(): int {
+		return self::factory()->post->create( [ 'post_type' => 'agenda_evento', 'post_status' => 'publish' ] );
+	}
+
+	public function test_post_types_registrados_com_rewrite_agenda(): void {
+		$ev  = get_post_type_object( 'agenda_evento' );
+		$loc = get_post_type_object( 'agenda_local' );
+		$this->assertSame( 'agenda/evento', $ev->rewrite['slug'] );
+		$this->assertSame( 'agenda/local', $loc->rewrite['slug'] );
+		foreach ( [ $ev, $loc ] as $o ) {
+			$this->assertTrue( $o->exclude_from_search );
+			$this->assertFalse( $o->show_in_rest );
+		}
+	}
+
+	public function test_status_rejeitado_nao_publico(): void {
+		$s = get_post_status_object( 'agenda_rejeitado' );
+		$this->assertNotNull( $s );
+		$this->assertFalse( $s->public );
+		$this->assertTrue( $s->exclude_from_search );
+	}
+
+	public function test_nao_cria_cidade_nova(): void {
+		$this->assertWPError( wp_insert_term( 'Campinas', 'agenda_cidade' ) );
+		$this->assertEmpty( term_exists( 'campinas', 'agenda_cidade' ) );
+	}
+
+	public function test_meta_sanitiza_url(): void {
+		$id = $this->evento();
+		update_post_meta( $id, '_agenda_link_ingresso', 'javascript:alert(1)' );
+		$this->assertEmpty( get_post_meta( $id, '_agenda_link_ingresso', true ) );
+		update_post_meta( $id, '_agenda_link_ingresso', 'https://sympla.com.br/x' );
+		$this->assertSame( 'https://sympla.com.br/x', get_post_meta( $id, '_agenda_link_ingresso', true ) );
+	}
+
+	public function test_meta_galeria_max_4_ints(): void {
+		$id = $this->evento();
+		update_post_meta( $id, '_agenda_galeria', [ '1', 2, '3', 4, 5, 6 ] );
+		$this->assertSame( [ 1, 2, 3, 4 ], get_post_meta( $id, '_agenda_galeria', true ) );
+	}
+
+	public function test_meta_classificacao_e_nivel_validos(): void {
+		$id = $this->evento();
+		update_post_meta( $id, '_agenda_classificacao', '12' );
+		$this->assertSame( '12', get_post_meta( $id, '_agenda_classificacao', true ) );
+		update_post_meta( $id, '_agenda_classificacao', '99' );
+		$this->assertSame( 'livre', get_post_meta( $id, '_agenda_classificacao', true ) );
+		update_post_meta( $id, '_agenda_nivel_patrocinio', 'xpto' );
+		$this->assertSame( 'nenhum', get_post_meta( $id, '_agenda_nivel_patrocinio', true ) );
+	}
+
+	public function test_meta_regra_so_aceita_array(): void {
+		$id = $this->evento();
+		update_post_meta( $id, '_agenda_regra', 'texto' );
+		$this->assertEmpty( get_post_meta( $id, '_agenda_regra', true ) );
+		update_post_meta( $id, '_agenda_regra', [ 'tipo' => 'unica' ] );
+		$this->assertSame( [ 'tipo' => 'unica' ], get_post_meta( $id, '_agenda_regra', true ) );
+	}
+
+	public function test_organizador_nao_edita_evento(): void {
+		$id   = $this->evento();
+		$org  = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		$cur  = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
+		wp_set_current_user( $org );
+		$this->assertFalse( current_user_can( 'edit_post', $id ) );
+		wp_set_current_user( $cur );
+		$this->assertTrue( current_user_can( 'edit_post', $id ) );
+		$this->assertTrue( current_user_can( 'upload_files' ) );
+	}
+
+	public function test_patrocinio_nao_esta_em_papel(): void {
+		foreach ( [ 'agenda_curador', 'agenda_organizador' ] as $r ) {
+			$this->assertFalse( get_role( $r )->has_cap( 'agenda_patrocinio' ) );
+		}
+	}
+}
