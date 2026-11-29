@@ -137,6 +137,8 @@ final class Tipos {
 				'public'             => false,
 				'publicly_queryable' => false,
 				'show_ui'            => true,
+				'meta_box_cb'        => false, // categoria só pelo campo próprio do metabox do evento
+				'show_in_quick_edit' => false,
 				'show_in_nav_menus'  => false,
 				'hierarchical'       => false,
 				'show_in_rest'       => false,

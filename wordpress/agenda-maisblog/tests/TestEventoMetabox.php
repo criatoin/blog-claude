@@ -130,6 +130,21 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertCount( 4, Ocorrencias::do_evento( $id ) );
 	}
 
+	public function test_salvar_falho_nao_rebaixa_evento_da_comunidade(): void {
+		$id = $this->evento( true, 'pending' );
+		update_post_meta( $id, '_agenda_origem', 'organizador' );
+		$r = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => '' ] ), $this->curador );
+		$this->assertWPError( $r );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+	}
+
+	public function test_salvar_falho_de_evento_do_curador_fora_do_ar_volta_para_rascunho(): void {
+		$id = $this->evento( true, 'pending' );
+		$r  = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => '' ] ), $this->curador );
+		$this->assertWPError( $r );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+	}
+
 	public function test_cidade_obrigatoria(): void {
 		$id = $this->evento();
 		$r  = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => '' ] ), $this->curador );
@@ -372,6 +387,7 @@ class TestEventoMetabox extends AgendaTestCase {
 
 		$id2 = $this->evento( false, 'draft' );
 		wp_update_post( [ 'ID' => $id2 ] + $futuro );
+		$this->assertFalse( \MaisBlog\Agenda\Guarda::estava_no_ar( $id2 ) ); // Veio de rascunho: registrado pelo filtro, não pelo status atual.
 		$this->preparar_save( $id2, $this->curador, $this->dados() );
 		EventoMetabox::ao_salvar_post( $id2, get_post( $id2 ) );
 		$this->assertSame( 'draft', get_post_status( $id2 ) ); // Sem capa: invalida e volta a rascunho.

@@ -35,6 +35,7 @@ final class Guarda {
 		add_action( 'transition_post_status', [ self::class, 'guardar_transicao' ], 10, 3 );
 		add_filter( 'redirect_post_location', [ self::class, 'sem_mensagem_de_publicado' ], 10, 2 );
 		add_action( 'deleted_post_meta', [ self::class, 'capa_removida' ], 10, 3 );
+		add_action( 'delete_attachment', [ self::class, 'imagem_excluida' ], 10, 1 );
 	}
 
 	/** Executa $fn com as guardas de publicação desligadas (profundidade contada; sempre restaura). */
@@ -80,10 +81,11 @@ final class Guarda {
 		return [ 'origem' => self::origem( $post_id ) ];
 	}
 
+	/** Origem "organizador" é pegajosa: vale se o valor gravado OU o que está chegando disser organizador. */
 	public static function origem( int $post_id, array $postarr = [] ): string {
 		$meta = $postarr['meta_input'] ?? null;
-		if ( is_array( $meta ) && isset( $meta['_agenda_origem'] ) ) {
-			return 'organizador' === $meta['_agenda_origem'] ? 'organizador' : 'curador';
+		if ( is_array( $meta ) && isset( $meta['_agenda_origem'] ) && 'organizador' === $meta['_agenda_origem'] ) {
+			return 'organizador';
 		}
 		return $post_id && 'organizador' === get_post_meta( $post_id, '_agenda_origem', true ) ? 'organizador' : 'curador';
 	}
@@ -116,7 +118,8 @@ final class Guarda {
 		if ( self::em_bypass() ) {
 			return $data;
 		}
-		$antigo = $id ? (string) get_post_field( 'post_status', $id ) : '';
+		// Só conta como "já no ar" um post que JÁ era agenda_evento (outro tipo convertido é evento novo).
+		$antigo = $id && 'agenda_evento' === get_post_field( 'post_type', $id ) ? (string) get_post_field( 'post_status', $id ) : '';
 		$no_ar  = in_array( $antigo, self::ATIVOS, true );
 		$dest   = (string) ( $data['post_status'] ?? '' );
 		if ( $id ) {
@@ -166,16 +169,32 @@ final class Guarda {
 		self::$estado[ $id ]['revertido'] = true;
 		self::$estado[ $id ]['capa']      = (int) get_post_meta( $id, '_thumbnail_id', true );
 		self::$estado[ $id ]['validado']  = get_post_meta( $id, self::VALIDADO, true );
+		self::$estado[ $id ]['termos']    = self::termos_do_evento( $id );
 		if ( $no_ar ) {
 			// Ruling 1: edição inválida de evento no ar não o derruba nem troca o conteúdo.
-			$atual                = get_post( $id );
-			$data['post_title']   = wp_slash( $atual->post_title );
-			$data['post_content'] = wp_slash( $atual->post_content );
-			$data['post_status']  = $atual->post_status;
+			// Todas as colunas de wp_posts que uma edição pode mudar voltam ao valor gravado.
+			$atual = get_post( $id, ARRAY_A );
+			foreach ( $atual as $coluna => $valor ) {
+				if ( array_key_exists( $coluna, $data ) && ! in_array( $coluna, [ 'post_modified', 'post_modified_gmt' ], true ) ) {
+					$data[ $coluna ] = is_string( $valor ) ? wp_slash( $valor ) : $valor;
+				}
+			}
 		} elseif ( 'organizador' !== $origem ) {
 			$data['post_status'] = 'draft';
 		}
 		return $data;
+	}
+
+	/** IDs de termos do evento por taxonomia. */
+	private static function termos_do_evento( int $post_id ): array {
+		$termos = [];
+		foreach ( get_object_taxonomies( 'agenda_evento' ) as $tax ) {
+			$ids = wp_get_object_terms( $post_id, $tax, [ 'fields' => 'ids' ] );
+			if ( is_array( $ids ) ) {
+				$termos[ $tax ] = array_map( 'intval', $ids );
+			}
+		}
+		return $termos;
 	}
 
 	/** Devolve a capa e o carimbo de validação anteriores (o núcleo aplica a capa do POST depois do filtro). */
@@ -183,6 +202,10 @@ final class Guarda {
 		$est = self::$estado[ $post_id ] ?? null;
 		if ( ! $est || ! array_key_exists( 'capa', $est ) ) {
 			return;
+		}
+		// O núcleo grava tax_input (caixa de categoria etc.) depois do filtro: devolve os termos anteriores.
+		foreach ( $est['termos'] ?? [] as $tax => $ids ) {
+			wp_set_object_terms( $post_id, $ids, $tax );
 		}
 		if ( $est['capa'] > 0 ) {
 			update_post_meta( $post_id, '_thumbnail_id', $est['capa'] );
@@ -230,6 +253,20 @@ final class Guarda {
 	public static function capa_removida( $meta_ids, $object_id, $meta_key ): void {
 		if ( '_thumbnail_id' === $meta_key && 'agenda_evento' === get_post_type( (int) $object_id ) ) {
 			delete_post_meta( (int) $object_id, self::VALIDADO );
+		}
+	}
+
+	/**
+	 * Excluir a imagem na Biblioteca de Mídia apaga o _thumbnail_id de todos os posts em massa
+	 * (deleted_post_meta chega com object_id 0): limpa o carimbo dos eventos que usavam a imagem.
+	 */
+	public static function imagem_excluida( $attachment_id ): void {
+		global $wpdb;
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' AND meta_value = %d", (int) $attachment_id ) );
+		foreach ( $ids as $evento ) {
+			if ( 'agenda_evento' === get_post_type( (int) $evento ) ) {
+				delete_post_meta( (int) $evento, self::VALIDADO );
+			}
 		}
 	}
 }

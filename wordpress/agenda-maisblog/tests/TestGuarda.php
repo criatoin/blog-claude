@@ -68,6 +68,22 @@ class TestGuarda extends AgendaTestCase {
 		return $html;
 	}
 
+	/** Registra os status para os quais o post $id transiciona (prova que nada chegou a publish). */
+	private function espiar_transicoes( int $id ): \ArrayObject {
+		$vistos = new \ArrayObject();
+		add_action(
+			'transition_post_status',
+			static function ( $novo, $antigo, $post ) use ( $vistos, $id ) {
+				if ( $post->ID === $id ) {
+					$vistos[] = $novo;
+				}
+			},
+			5,
+			3
+		);
+		return $vistos;
+	}
+
 	private function da_comunidade( string $status = 'pending' ): int {
 		$id = $this->evento( $status );
 		update_post_meta( $id, '_agenda_origem', 'organizador' );
@@ -181,15 +197,53 @@ class TestGuarda extends AgendaTestCase {
 		$this->assertSame( 'pending', get_post_status( $id ) );
 		$this->assertSame( 'R$ 10', get_post_meta( $id, '_agenda_preco', true ) ); // Pago da comunidade: sem a recusa do pago.
 		$this->assertStringNotContainsString( 'Evento pago só pode', $this->avisos( $id ) );
+
+		// Tentar publicar com dados inválidos pelo caminho do curador: continua pendente e nada chega a publish.
+		$vistos = $this->espiar_transicoes( $id );
+		$this->preparar_form( $id, $this->dados( [ 'cidade' => '' ] ) );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertNotContains( 'publish', $vistos->getArrayCopy() );
 	}
 
 	public function test_edicao_invalida_de_evento_no_ar_mantem_no_ar(): void {
-		$id = $this->evento_no_ar();
-		wp_update_post( [ 'ID' => $id, 'post_content' => 'Texto antigo' ] );
+		$id   = $this->evento_no_ar();
+		$cat  = wp_insert_term( 'Cat Alfa', 'agenda_categoria' );
+		$nova = wp_insert_term( 'Cat Beta', 'agenda_categoria' );
+		wp_update_post(
+			[
+				'ID'            => $id,
+				'post_content'  => 'Texto antigo',
+				'post_name'     => 'slug-antigo',
+				'post_date'     => '2020-01-01 10:00:00',
+				'post_date_gmt' => get_gmt_from_date( '2020-01-01 10:00:00' ),
+				'post_excerpt'  => 'Resumo antigo',
+				'menu_order'    => 3,
+			]
+		);
+		wp_set_object_terms( $id, [ (int) $cat['term_id'] ], 'agenda_categoria' );
 		$this->painel();
 		$this->preparar_form( $id, $this->dados( [ 'cidade' => '', 'classificacao' => '18' ] ) );
-		wp_update_post( [ 'ID' => $id, 'post_title' => 'Título novo', 'post_content' => 'Texto novo', 'post_status' => 'publish' ] );
+		wp_update_post(
+			[
+				'ID'            => $id,
+				'post_title'    => 'Título novo',
+				'post_content'  => 'Texto novo',
+				'post_status'   => 'publish',
+				'post_name'     => 'slug-novo',
+				'post_date'     => '2021-05-05 12:00:00',
+				'post_date_gmt' => get_gmt_from_date( '2021-05-05 12:00:00' ),
+				'post_excerpt'  => 'Resumo novo',
+				'menu_order'    => 9,
+				'tax_input'     => [ 'agenda_categoria' => [ (int) $nova['term_id'] ] ],
+			]
+		);
 		$post = get_post( $id );
+		$this->assertSame( 'slug-antigo', $post->post_name );
+		$this->assertSame( '2020-01-01 10:00:00', $post->post_date );
+		$this->assertSame( 'Resumo antigo', $post->post_excerpt );
+		$this->assertSame( 3, (int) $post->menu_order );
+		$this->assertSame( [ (int) $cat['term_id'] ], wp_get_object_terms( $id, 'agenda_categoria', [ 'fields' => 'ids' ] ) );
 		$this->assertSame( 'publish', $post->post_status );
 		$this->assertSame( 'Festival de Jazz', $post->post_title );
 		$this->assertSame( 'Texto antigo', $post->post_content );
@@ -226,11 +280,13 @@ class TestGuarda extends AgendaTestCase {
 	}
 
 	public function test_novo_invalido_pelo_formulario_vira_rascunho_e_nada_e_gravado(): void {
-		$id = $this->evento( 'draft', false );
+		$id     = $this->evento( 'draft', false );
+		$vistos = $this->espiar_transicoes( $id );
 		$this->painel();
 		$this->preparar_form( $id, $this->dados() );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		$this->assertSame( 'draft', get_post_status( $id ) );
+		$this->assertNotContains( 'publish', $vistos->getArrayCopy() );
 		$this->assertStringContainsString( 'Defina a imagem de capa do evento.', $this->avisos( $id ) );
 		$this->assertCount( 0, Ocorrencias::do_evento( $id ) );
 	}
@@ -265,6 +321,40 @@ class TestGuarda extends AgendaTestCase {
 		$this->assertSame( '1', get_post_meta( $post, '_agenda_validado', true ) );
 	}
 
+	public function test_excluir_imagem_da_capa_limpa_validado(): void {
+		$id    = $this->evento_no_ar();
+		$capa  = (int) get_post_meta( $id, '_thumbnail_id', true );
+		$outro = $this->evento_no_ar();
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'draft' ] ); // Fora do ar, mas ainda validado.
+		$this->assertNotEmpty( get_post_meta( $id, '_agenda_validado', true ) );
+		wp_delete_attachment( $capa, true );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_validado', true ) );
+		$this->assertNotEmpty( get_post_meta( $outro, '_agenda_validado', true ) ); // Outro evento, outra capa.
+		$this->painel();
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+	}
+
+	public function test_outro_tipo_convertido_em_evento_nao_pula_a_guarda(): void {
+		$post = self::factory()->post->create( [ 'post_status' => 'publish' ] );
+		$this->painel();
+		wp_update_post( [ 'ID' => $post, 'post_type' => 'agenda_evento' ] );
+		$this->assertSame( 'agenda_evento', get_post_type( $post ) );
+		$this->assertSame( 'draft', get_post_status( $post ) );
+	}
+
+	public function test_origem_organizador_e_pegajosa_nos_dois_sentidos(): void {
+		// Gravada como organizador, dados novos dizem curador: continua organizador.
+		$id = $this->da_comunidade( 'draft' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish', 'meta_input' => [ '_agenda_origem' => 'curador' ] ] );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+
+		// Gravada como curador, dados novos dizem organizador: vira organizador.
+		$outro = $this->evento( 'draft' );
+		wp_update_post( [ 'ID' => $outro, 'post_status' => 'publish', 'meta_input' => [ '_agenda_origem' => 'organizador' ] ] );
+		$this->assertSame( 'pending', get_post_status( $outro ) );
+	}
+
 	public function test_rascunho_pago_da_comunidade_salvo_pelo_curador(): void {
 		$id = $this->da_comunidade( 'draft' );
 		$this->painel();
@@ -284,8 +374,10 @@ class TestGuarda extends AgendaTestCase {
 		$html = ob_get_clean();
 		$this->assertMatchesRegularExpression( '/<option value="' . $pendente . '" selected="selected">Casa do Jazz \(novo — aguardando aprovação\)<\/option>/u', $html );
 
+		// O que o curador envia vem do select renderizado (não do ID conhecido pelo teste).
+		$this->assertSame( 1, preg_match( '/<option value="(\d+)" selected="selected">Casa do Jazz/', $html, $m ) );
 		$this->painel();
-		$this->preparar_form( $id, $this->dados( [ 'local_id' => (string) $pendente ] ) );
+		$this->preparar_form( $id, $this->dados( [ 'local_id' => $m[1] ] ) );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'pending' ] );
 		$this->assertSame( $pendente, (int) get_post_meta( $id, '_agenda_local_id', true ) );
 	}
