@@ -417,13 +417,49 @@ class TestGuarda extends AgendaTestCase {
 		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
 	}
 
-	public function test_lixeira_do_cron_nao_apaga_agenda(): void {
+	public function test_cron_nao_apaga_agenda_mesmo_com_administrador_ou_wp_cli(): void {
 		$id = $this->evento_no_ar();
 		wp_trash_post( $id );
-		wp_set_current_user( 0 );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_filter( 'agenda_maisblog_contexto_wp_cli', '__return_true' );
 		add_filter( 'wp_doing_cron', '__return_true' );
 		$this->assertFalse( wp_delete_post( $id, true ) );
 		$this->assertSame( 'trash', get_post_status( $id ) );
+		// O mesmo usuário e o mesmo contexto WP-CLI, fora do cron, apagam.
+		remove_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
+	}
+
+	public function test_wp_scheduled_delete_nao_apaga_agenda(): void {
+		$id = $this->evento_no_ar();
+		wp_trash_post( $id );
+		update_post_meta( $id, '_wp_trash_meta_time', time() - 90 * DAY_IN_SECONDS );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_filter( 'agenda_maisblog_contexto_wp_cli', '__return_true' );
+		do_action( 'wp_scheduled_delete' );
+		$this->assertSame( 'trash', get_post_status( $id ) );
+	}
+
+	public function test_wp_cli_manual_sem_cron_apaga(): void {
+		$id = $this->evento_no_ar();
+		wp_set_current_user( 0 );
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		add_filter( 'agenda_maisblog_contexto_wp_cli', '__return_true' );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
+	}
+
+	public function test_exclusao_definitiva_pelo_administrador_deixa_registro(): void {
+		$id = $this->evento_no_ar();
+		$adm = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $this->curador );
+		wp_delete_post( $id, true );
+		$this->assertSame( [], array_filter( Log::da_entidade( 'evento', $id ), static fn( $l ) => 'excluido' === $l->acao ) );
+		wp_set_current_user( $adm );
+		wp_delete_post( $id, true );
+		$linhas = array_values( array_filter( Log::da_entidade( 'evento', $id ), static fn( $l ) => 'excluido' === $l->acao ) );
+		$this->assertCount( 1, $linhas );
+		$this->assertSame( $adm, (int) $linhas[0]->ator_user_id );
+		$this->assertSame( [ 'titulo' ], array_keys( $linhas[0]->dados ) );
 	}
 
 	public function test_auto_draft_pode_ser_apagado(): void {
