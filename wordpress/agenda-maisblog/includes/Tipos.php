@@ -114,6 +114,7 @@ final class Tipos {
 				'show_admin_column' => true,
 				'meta_box_cb'       => false, // cidade só pelo campo próprio de cada metabox
 				'show_in_quick_edit' => false,
+				'query_var'         => false, // `agenda_cidade` é a query var da rota pública da lista (Publico)
 				'rewrite'           => [ 'slug' => 'agenda/cidade' ],
 				'capabilities'      => self::caps_termos(),
 			]

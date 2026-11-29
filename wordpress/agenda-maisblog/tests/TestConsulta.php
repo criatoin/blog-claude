@@ -8,6 +8,11 @@ use MaisBlog\Agenda\Ocorrencias;
 
 class TestConsulta extends AgendaTestCase {
 
+	public function set_up(): void {
+		parent::set_up();
+		update_option( 'timezone_string', 'America/Sao_Paulo' ); // o fuso do site em produção
+	}
+
 	private function agora( string $s = '2026-12-01 10:00:00' ): DateTimeImmutable {
 		return new DateTimeImmutable( $s, new DateTimeZone( 'America/Sao_Paulo' ) );
 	}
@@ -192,5 +197,33 @@ class TestConsulta extends AgendaTestCase {
 		$this->assertFalse( Consulta::evento_visivel( Fabrica::evento( [ 'status' => 'trash' ] ) ) );
 		$this->assertFalse( Consulta::evento_visivel( 999999 ) );
 		$this->assertFalse( Consulta::evento_visivel( 0 ) );
+	}
+
+	public function test_evento_com_senha_nao_aparece_e_nao_e_visivel(): void {
+		$id = Fabrica::evento( [ 'regra' => $this->unico( '2026-12-10' ) ] );
+		wp_update_post( [ 'ID' => $id, 'post_password' => 'segredo' ] );
+		$this->assertSame( 0, $this->consulta()['total'] );
+		$this->assertFalse( Consulta::evento_visivel( $id ) );
+	}
+
+	public function test_consulta_filtro_local_nao_vaza_outros(): void {
+		$regra = $this->unico( '2026-12-10' );
+		$a     = Fabrica::evento( [ 'regra' => $regra, 'local' => 'Local A' ] );
+		$b     = Fabrica::evento( [ 'regra' => $regra, 'local' => 'Local B' ] );
+		Fabrica::evento( [ 'regra' => $regra ] );
+		$local_a = (int) get_post_meta( $a, '_agenda_local_id', true );
+		$local_b = (int) get_post_meta( $b, '_agenda_local_id', true );
+
+		$this->assertSame( [ $a ], $this->ids( $this->consulta( [ 'local' => $local_a ] ) ) );
+		$this->assertSame( [ $b ], $this->ids( $this->consulta( [ 'local' => $local_b ] ) ) );
+		$this->assertSame( 0, $this->consulta( [ 'local' => 0 ] )['total'] );
+		$this->assertSame( 0, $this->consulta( [ 'local' => 999999 ] )['total'] );
+	}
+
+	public function test_consulta_agora_em_utc_e_normalizado(): void {
+		Fabrica::evento( [ 'regra' => $this->unico( '2026-12-05', '09:00', '10:00' ) ] );
+		// 02:50 UTC de 05/12 = 23:50 de 04/12 em São Paulo: "hoje" ainda é 04/12.
+		$utc = new DateTimeImmutable( '2026-12-05 02:50:00', new DateTimeZone( 'UTC' ) );
+		$this->assertSame( 0, Consulta::ocorrencias( [ 'periodo' => 'hoje', 'agora' => $utc ] )['total'] );
 	}
 }

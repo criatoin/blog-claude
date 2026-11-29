@@ -14,14 +14,15 @@ final class Consulta {
 
 	/**
 	 * @param array $f Filtros: cidade, categoria (slugs), periodo, de, ate, preco (gratuito|pago),
-	 *                 q, pagina, por_pagina, agora (\DateTimeImmutable no fuso do site).
+	 *                 q, pagina, por_pagina, agora (\DateTimeImmutable; normalizado ao fuso do site),
+	 *                 local (ID de agenda_local: só eventos desse local).
 	 * @return array{itens: array, total: int}
 	 */
 	public static function ocorrencias( array $f ): array {
 		global $wpdb;
 		$vazio = [ 'itens' => [], 'total' => 0 ];
 
-		$agora = ( $f['agora'] ?? null ) instanceof \DateTimeImmutable ? $f['agora'] : new \DateTimeImmutable( 'now', wp_timezone() );
+		$agora = ( $f['agora'] ?? null ) instanceof \DateTimeImmutable ? $f['agora']->setTimezone( wp_timezone() ) : new \DateTimeImmutable( 'now', wp_timezone() );
 		[ $ini, $fim ] = Periodo::intervalo(
 			(string) ( $f['periodo'] ?? 'proximos' ),
 			$agora,
@@ -35,6 +36,7 @@ final class Consulta {
 		$where = [
 			$wpdb->prepare( 'p.post_type = %s', 'agenda_evento' ),
 			$wpdb->prepare( 'p.post_status = %s', 'publish' ),
+			"p.post_password = ''",
 			'o.cancelada = 0',
 			$wpdb->prepare( "NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} mc WHERE mc.post_id = p.ID AND mc.meta_key = %s AND mc.meta_value NOT IN ('', '0'))", '_agenda_cancelado' ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$wpdb->prepare( 'o.fim >= %s AND o.inicio <= %s', $ini, $fim ),
@@ -49,6 +51,14 @@ final class Consulta {
 				return $vazio; // Slug desconhecido ⇒ nada (nunca "ignorar o filtro").
 			}
 			$where[] = $wpdb->prepare( "EXISTS (SELECT 1 FROM {$wpdb->term_relationships} tr WHERE tr.object_id = p.ID AND tr.term_taxonomy_id = %d)", $termo->term_taxonomy_id ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		if ( isset( $f['local'] ) ) {
+			$local_id = (int) $f['local'];
+			if ( $local_id <= 0 ) {
+				return $vazio;
+			}
+			$where[] = $wpdb->prepare( "EXISTS (SELECT 1 FROM {$wpdb->postmeta} ml WHERE ml.post_id = p.ID AND ml.meta_key = %s AND ml.meta_value = %s)", '_agenda_local_id', (string) $local_id ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 
 		if ( isset( $f['preco'] ) && in_array( $f['preco'], [ 'gratuito', 'pago' ], true ) ) {
@@ -89,7 +99,7 @@ final class Consulta {
 	/** Página do evento acessível: publicado (cancelado e encerrado inclusos). */
 	public static function evento_visivel( int $evento_id ): bool {
 		$post = $evento_id > 0 ? get_post( $evento_id ) : null;
-		return $post && 'agenda_evento' === $post->post_type && 'publish' === $post->post_status;
+		return $post && 'agenda_evento' === $post->post_type && 'publish' === $post->post_status && '' === (string) $post->post_password;
 	}
 
 	private static function item( object $l ): array {

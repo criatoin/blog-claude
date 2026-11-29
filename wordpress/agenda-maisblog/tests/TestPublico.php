@@ -1,0 +1,412 @@
+<?php
+namespace MaisBlog\Agenda\Tests;
+
+use DateTimeImmutable;
+use MaisBlog\Agenda\Locais;
+use MaisBlog\Agenda\Publico;
+use MaisBlog\Agenda\Tipos;
+
+class RedirecionamentoCapturado extends \Exception {
+	public function __construct( public string $destino, public int $status ) {
+		parent::__construct( 'redirect' );
+	}
+}
+
+class TestPublico extends AgendaTestCase {
+
+	private DateTimeImmutable $agora;
+
+	public function set_up(): void {
+		parent::set_up();
+		update_option( 'timezone_string', 'America/Sao_Paulo' );
+		$this->set_permalink_structure( '/%postname%/' );
+		Tipos::registrar(); // set_permalink_structure() zera as permastructs dos tipos já registrados
+		Publico::registrar_rotas();
+		flush_rewrite_rules();
+		$this->agora = new DateTimeImmutable( '2026-12-01 10:00:00', wp_timezone() );
+		add_filter(
+			'wp_redirect',
+			static function ( $destino, $status ) {
+				throw new RedirecionamentoCapturado( (string) $destino, (int) $status );
+			},
+			10,
+			2
+		);
+	}
+
+	private function regra( string $data, string $ini = '20:00', string $fim = '23:00' ): array {
+		return [ 'tipo' => 'unico', 'data' => $data, 'hora_inicio' => $ini, 'hora_fim' => $fim ];
+	}
+
+	private function futuro( int $dias ): string {
+		return wp_date( 'Y-m-d', time() + $dias * DAY_IN_SECONDS );
+	}
+
+	private function lista( array $f = [] ): string {
+		return Publico::render_lista( $f + [ 'agora' => $this->agora ] );
+	}
+
+	/** Carrega o post como página singular, mesmo se não publicado (isola o guarda do filtro padrão do WP_Query). */
+	private function abrir_forcado( int $id, string $tipo = 'agenda_evento' ): void {
+		$this->go_to( '/' );
+		$q                       = new \WP_Query();
+		$q->is_single            = true;
+		$q->is_singular          = true;
+		$q->queried_object       = get_post( $id );
+		$q->queried_object_id    = $id;
+		$GLOBALS['wp_query']     = $q;
+		$GLOBALS['wp_the_query'] = $q;
+		$this->assertTrue( is_singular( $tipo ) );
+	}
+
+	// --- Rotas -------------------------------------------------------------
+
+	public function test_rota_cidade(): void {
+		$this->go_to( '/agenda/americana/' );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( 'americana', get_query_var( 'agenda_cidade' ) );
+		$this->assertFalse( is_404() );
+		$this->assertFalse( is_tax() ); // sem colisão com a taxonomia agenda_cidade
+
+		$this->go_to( '/agenda/' );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
+	}
+
+	public function test_cidade_desconhecida_nao_casa_rota(): void {
+		$this->go_to( '/agenda/campinas/' );
+		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_nao_registra_rotas_do_plano_2(): void {
+		foreach ( [ 'entrar', 'enviar', 'meus-eventos' ] as $r ) {
+			$this->go_to( '/agenda/' . $r . '/' );
+			$this->assertSame( '', get_query_var( 'agenda_pagina' ), $r );
+		}
+	}
+
+	public function test_cidade_query_redireciona_301_para_caminho(): void {
+		$this->go_to( '/agenda/?cidade=sumare&preco=gratuito' );
+		$_GET = [ 'cidade' => 'sumare', 'preco' => 'gratuito' ]; // o go_to não preenche $_GET
+		try {
+			Publico::redirecionar_cidade();
+			$this->fail( 'Deveria redirecionar.' );
+		} catch ( RedirecionamentoCapturado $r ) {
+			$this->assertSame( 301, $r->status );
+			$this->assertSame( home_url( '/agenda/sumare/?preco=gratuito' ), $r->destino );
+		}
+	}
+
+	public function test_cidade_query_invalida_nao_redireciona(): void {
+		$this->go_to( '/agenda/?cidade=campinas' );
+		Publico::redirecionar_cidade();
+		$this->assertTrue( true ); // sem exceção, sem redirect.
+	}
+
+	// --- Filtros -----------------------------------------------------------
+
+	public function test_filtros_ignora_arrays_e_lixo(): void {
+		Fabrica::evento( [ 'categoria' => 'musica' ] );
+		$f = Publico::filtros_da_requisicao(
+			[
+				'periodo'   => [ 'x' ],
+				'de'        => [ '2026-01-01' ],
+				'ate'       => new \stdClass(),
+				'categoria' => [ 'musica' ],
+				'preco'     => [ 'gratuito' ],
+				'q'         => [ 'a', 'b' ],
+				'pagina'    => [ '3' ],
+				'cidade'    => [ 'americana' ],
+			],
+			null
+		);
+		$this->assertSame( [ 'pagina' => 1 ], $f );
+
+		$f = Publico::filtros_da_requisicao(
+			[
+				'periodo'   => 'semana',
+				'preco'     => 'pago',
+				'categoria' => 'musica',
+				'q'         => '  ' . str_repeat( 'é', 300 ) . '<script>',
+				'pagina'    => '-5',
+			],
+			'americana'
+		);
+		$this->assertSame( 'semana', $f['periodo'] );
+		$this->assertSame( 'pago', $f['preco'] );
+		$this->assertSame( 'musica', $f['categoria'] );
+		$this->assertSame( 'americana', $f['cidade'] );
+		$this->assertSame( 1, $f['pagina'] );
+		$this->assertLessThanOrEqual( 100, mb_strlen( $f['q'] ) );
+		$this->assertStringNotContainsString( '<', $f['q'] );
+
+		$f = Publico::filtros_da_requisicao( [ 'categoria' => 'nao-existe', 'preco' => 'caro', 'periodo' => 'xyz', 'pagina' => '7abc' ], null );
+		$this->assertArrayNotHasKey( 'categoria', $f );
+		$this->assertArrayNotHasKey( 'preco', $f );
+		$this->assertArrayNotHasKey( 'periodo', $f );
+		$this->assertSame( 7, $f['pagina'] );
+	}
+
+	// --- Lista -------------------------------------------------------------
+
+	public function test_render_lista_mostra_publicado_e_nao_pendente(): void {
+		$regra = $this->regra( '2026-12-10' );
+		Fabrica::evento( [ 'titulo' => 'Show Publicado', 'regra' => $regra, 'cidade' => 'americana' ] );
+		Fabrica::evento( [ 'titulo' => 'Show Pendente', 'status' => 'pending', 'regra' => $regra ] );
+		Fabrica::evento( [ 'titulo' => 'Show Cancelado', 'cancelado' => true, 'regra' => $regra ] );
+
+		$html = $this->lista( [ 'cidade' => 'americana' ] );
+		$this->assertStringContainsString( 'Show Publicado', $html );
+		$this->assertStringNotContainsString( 'Show Pendente', $html );
+		$this->assertStringNotContainsString( 'Show Cancelado', $html );
+		$this->assertStringContainsString( 'aria-current="page"', $html );
+	}
+
+	public function test_render_lista_vazia_mensagem(): void {
+		$html = $this->lista();
+		$this->assertStringContainsString( 'Nenhum evento encontrado para esse filtro.', $html );
+		$this->assertStringContainsString( 'Ver todos os eventos', $html );
+		$this->assertStringContainsString( 'href="' . esc_url( home_url( '/agenda/' ) ) . '"', $html );
+	}
+
+	public function test_render_lista_escapa_titulo_xss(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) ); // unfiltered_html: guarda o título cru
+		Fabrica::evento( [ 'titulo' => '<script>alert(1)</script> "Aspas"', 'regra' => $this->regra( '2026-12-10' ), 'local' => '<img src=x onerror=alert(2)>' ] );
+		wp_set_current_user( 0 );
+		$html = $this->lista( [ 'q' => '<b>x</b>' ] ) . $this->lista();
+		$this->assertStringNotContainsString( '<script>alert(1)', $html );
+		$this->assertStringNotContainsString( '<img src=x', $html );
+		$this->assertStringContainsString( '&lt;script&gt;alert(1)', $html );
+		$this->assertStringNotContainsString( '<b>x</b>', $html );
+	}
+
+	public function test_render_lista_agrupa_por_dia(): void {
+		Fabrica::evento( [ 'titulo' => 'Evento A', 'regra' => $this->regra( '2026-12-04', '19:30', '22:00' ) ] );
+		Fabrica::evento( [ 'titulo' => 'Evento B', 'regra' => $this->regra( '2026-12-04', '21:00', '23:00' ) ] );
+		Fabrica::evento( [ 'titulo' => 'Evento C', 'regra' => $this->regra( '2026-12-05' ) ] );
+
+		$html = $this->lista();
+		$this->assertSame( 2, substr_count( $html, 'class="agenda__dia"' ) );
+		$this->assertStringContainsString( 'sexta, 04 de dezembro', $html );
+		$this->assertStringContainsString( 'sábado, 05 de dezembro', $html );
+		$this->assertStringContainsString( '19:30', $html );
+		$this->assertStringContainsString( 'até 22:00', $html );
+		$this->assertStringContainsString( '2 eventos', $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-12-04', 'ate' => '2026-12-04' ] ) );
+		$this->assertStringContainsString( '1 evento', $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-12-05', 'ate' => '2026-12-05' ] ) );
+	}
+
+	public function test_paginacao_preserva_filtros(): void {
+		$regra = $this->regra( '2026-12-10' );
+		for ( $i = 1; $i <= 3; $i++ ) {
+			Fabrica::evento( [ 'titulo' => "Gratis $i", 'regra' => $regra, 'gratuito' => true ] );
+		}
+		$html = $this->lista( [ 'preco' => 'gratuito', 'por_pagina' => 2 ] );
+		$this->assertStringContainsString( 'rel="next"', $html );
+		$this->assertMatchesRegularExpression( '/rel="next"[^>]*href="[^"]*preco=gratuito[^"]*pagina=2|href="[^"]*preco=gratuito[^"]*pagina=2[^"]*"[^>]*rel="next"/', $html );
+
+		$html2 = $this->lista( [ 'preco' => 'gratuito', 'por_pagina' => 2, 'pagina' => 2 ] );
+		$this->assertStringContainsString( 'rel="prev"', $html2 );
+		$this->assertStringNotContainsString( 'rel="next"', $html2 );
+	}
+
+	public function test_filtros_form_acessivel(): void {
+		$html = $this->lista( [ 'cidade' => 'americana' ] );
+		foreach ( [ 'name="periodo"', 'name="categoria"', 'name="preco"', 'name="q"', '<label' ] as $trecho ) {
+			$this->assertStringContainsString( $trecho, $html );
+		}
+		$this->assertStringContainsString( 'Todas as cidades', $html );
+		$this->assertStringContainsString( 'Sumaré', $html );
+	}
+
+	// --- Evento ------------------------------------------------------------
+
+	private function evento_completo( array $extra = [] ): int {
+		$id    = Fabrica::evento( [ 'titulo' => 'Festival', 'descricao' => "Linha 1 <b>x</b>\n\nLinha 2", 'cidade' => 'americana', 'regra' => $this->regra( $this->futuro( 5 ) ), 'local' => 'Casa Azul' ] + $extra );
+		$local = (int) get_post_meta( $id, '_agenda_local_id', true );
+		update_post_meta( $local, '_agenda_rua', 'Rua das Flores' );
+		update_post_meta( $local, '_agenda_numero', '123' );
+		update_post_meta( $local, '_agenda_bairro', 'Centro' );
+		update_post_meta( $local, '_agenda_cep', '13465-000' );
+		return $id;
+	}
+
+	public function test_link_externo_nofollow_ugc(): void {
+		$id = $this->evento_completo();
+		update_post_meta( $id, '_agenda_instagram', 'https://instagram.com/festival' );
+		update_post_meta( $id, '_agenda_site', 'https://festival.example.com' );
+		update_post_meta( $id, '_agenda_link_ingresso', 'https://ingressos.example.com/x' );
+		$html = Publico::render_evento( $id );
+		$this->assertSame( 4, substr_count( $html, 'rel="nofollow ugc noopener"' ) ); // ingresso, Instagram, site e mapa
+		$this->assertSame( 4, substr_count( $html, 'target="_blank"' ) );
+		$this->assertStringContainsString( 'target="_blank"', $html );
+		$this->assertStringContainsString( 'https://ingressos.example.com/x', $html );
+	}
+
+	public function test_render_evento_sem_link_ingresso_invalido(): void {
+		$id = $this->evento_completo();
+		update_post_meta( $id, '_agenda_link_ingresso', 'javascript:alert(1)' );
+		update_post_meta( $id, '_agenda_site', 'javascript:alert(2)' );
+		$html = Publico::render_evento( $id );
+		$this->assertStringNotContainsString( 'javascript:', $html );
+		$this->assertStringNotContainsString( 'Comprar ingresso', $html );
+	}
+
+	public function test_render_evento_completo(): void {
+		$id = $this->evento_completo();
+		update_post_meta( $id, '_agenda_gratuito', true );
+		update_post_meta( $id, '_agenda_classificacao', '14' );
+		$html = Publico::render_evento( $id );
+		$this->assertStringContainsString( 'Festival', $html );
+		$this->assertStringContainsString( '<p>Linha 1 &lt;b&gt;x&lt;/b&gt;', $html );
+		$this->assertStringContainsString( 'Casa Azul', $html );
+		$this->assertStringContainsString( 'Rua das Flores', $html );
+		$this->assertStringContainsString( 'https://www.google.com/maps/search/?api=1', $html );
+		$this->assertStringContainsString( 'query=Rua%20das%20Flores%2C%20123%20-%20Centro%20-%20Americana', $html );
+		$this->assertStringContainsString( 'Gratuito', $html );
+		$this->assertStringContainsString( '14 anos', $html );
+		$this->assertStringContainsString( home_url( '/agenda/americana/' ), $html );
+	}
+
+	public function test_render_evento_nao_expoe_cep(): void {
+		$id   = $this->evento_completo();
+		$html = Publico::render_evento( $id );
+		$this->assertStringNotContainsString( '13465', $html );
+		$local = (int) get_post_meta( $id, '_agenda_local_id', true );
+		$this->assertStringNotContainsString( '13465', Publico::render_local( $local ) );
+	}
+
+	public function test_render_evento_cancelado_mostra_selo_e_data_riscada(): void {
+		$id   = Fabrica::evento( [ 'titulo' => 'Cancelável', 'cancelado' => true, 'regra' => $this->regra( $this->futuro( 5 ) ) ] );
+		$html = Publico::render_evento( $id );
+		$this->assertStringContainsString( 'Cancelado', $html );
+		$this->assertStringContainsString( 'Cancelada', $html );
+		$this->assertMatchesRegularExpression( '/<(s|del)[ >]/', $html );
+	}
+
+	public function test_render_evento_encerrado_mostra_datas_passadas(): void {
+		$id = Fabrica::evento( [ 'titulo' => 'Antigo', 'regra' => $this->regra( $this->futuro( -10 ) ) ] );
+		update_post_meta( $id, '_agenda_encerrado', true );
+		$html = Publico::render_evento( $id );
+		$this->assertStringContainsString( 'Encerrado', $html );
+		$this->assertStringContainsString( wp_date( 'd/m/Y', time() - 10 * DAY_IN_SECONDS ), $html );
+	}
+
+	// --- Local -------------------------------------------------------------
+
+	public function test_render_local_lista_proximos_eventos_do_local(): void {
+		$a = $this->evento_completo();
+		Fabrica::evento( [ 'titulo' => 'Outro Lugar', 'regra' => $this->regra( $this->futuro( 3 ) ), 'local' => 'Outro Local' ] );
+		$local = (int) get_post_meta( $a, '_agenda_local_id', true );
+		$html  = Publico::render_local( $local );
+		$this->assertStringContainsString( 'Casa Azul', $html );
+		$this->assertStringContainsString( 'Festival', $html );
+		$this->assertStringNotContainsString( 'Outro Lugar', $html );
+		$this->assertStringContainsString( 'Rua das Flores', $html );
+	}
+
+	private function mesclar_locais(): array {
+		$a    = Fabrica::evento( [ 'local' => 'Local Velho' ] );
+		$b    = Fabrica::evento( [ 'local' => 'Local Novo' ] );
+		$de   = (int) get_post_meta( $a, '_agenda_local_id', true );
+		$para = (int) get_post_meta( $b, '_agenda_local_id', true );
+		$slug = get_post_field( 'post_name', $de );
+		$this->assertTrue( Locais::mesclar( $de, $para, self::factory()->user->create( [ 'role' => 'agenda_curador' ] ) ) );
+		return [ $slug, $para ];
+	}
+
+	public function test_local_mesclado_redireciona(): void {
+		[ $slug, $para ] = $this->mesclar_locais();
+		$this->go_to( '/agenda/local/' . $slug . '/' );
+		try {
+			Publico::redirecionar_local_mesclado();
+			$this->fail( 'Deveria redirecionar.' );
+		} catch ( RedirecionamentoCapturado $r ) {
+			$this->assertSame( 301, $r->status );
+			$this->assertSame( get_permalink( $para ), $r->destino );
+		}
+	}
+
+	public function test_local_mesclado_com_destino_nao_publicado_da_404(): void {
+		[ $slug, $para ] = $this->mesclar_locais();
+		wp_update_post( [ 'ID' => $para, 'post_status' => 'draft' ] );
+		$this->go_to( '/agenda/local/' . $slug . '/' );
+		Publico::redirecionar_local_mesclado();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_local_rascunho_404_para_visitante_e_visivel_para_curador(): void {
+		$local = self::factory()->post->create( [ 'post_type' => 'agenda_local', 'post_status' => 'draft', 'post_title' => 'Rascunho' ] );
+		$this->abrir_forcado( $local, 'agenda_local' );
+		Publico::bloquear_nao_publicado();
+		$this->assertTrue( is_404() );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'agenda_curador' ] ) );
+		$this->abrir_forcado( $local, 'agenda_local' );
+		Publico::bloquear_nao_publicado();
+		$this->assertFalse( is_404() );
+	}
+
+	// --- Visibilidade ------------------------------------------------------
+
+	public function test_evento_pendente_404_para_visitante(): void {
+		$id = Fabrica::evento( [ 'status' => 'pending' ] );
+		$this->abrir_forcado( $id );
+		Publico::bloquear_nao_publicado();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_evento_rejeitado_404_para_visitante(): void {
+		$id = Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$this->abrir_forcado( $id );
+		Publico::bloquear_nao_publicado();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_evento_pendente_visivel_para_curador(): void {
+		$id = Fabrica::evento( [ 'status' => 'pending' ] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'agenda_curador' ] ) );
+		$this->abrir_forcado( $id );
+		Publico::bloquear_nao_publicado();
+		$this->assertFalse( is_404() );
+	}
+
+	public function test_evento_com_senha_nao_aparece_na_lista_e_da_404(): void {
+		$id = Fabrica::evento( [ 'titulo' => 'Secreto', 'regra' => $this->regra( '2026-12-10' ) ] );
+		wp_update_post( [ 'ID' => $id, 'post_password' => 'segredo' ] );
+		$this->assertStringNotContainsString( 'Secreto', $this->lista() );
+		$this->abrir_forcado( $id );
+		Publico::bloquear_nao_publicado();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_evento_publicado_visivel_para_visitante(): void {
+		$id = Fabrica::evento();
+		$this->go_to( get_permalink( $id ) );
+		Publico::bloquear_nao_publicado();
+		$this->assertTrue( is_singular( 'agenda_evento' ) );
+		$this->assertFalse( is_404() );
+	}
+
+	// --- Título e template -------------------------------------------------
+
+	public function test_titulo_do_documento(): void {
+		$this->go_to( '/agenda/' );
+		$this->assertSame( 'Agenda — +blog', wp_get_document_title() );
+		$this->go_to( '/agenda/americana/' );
+		$this->assertSame( 'Agenda de Americana — +blog', wp_get_document_title() );
+		$id = Fabrica::evento( [ 'titulo' => 'Meu Show' ] );
+		$this->go_to( get_permalink( $id ) );
+		$this->assertSame( 'Meu Show — Agenda — +blog', wp_get_document_title() );
+	}
+
+	public function test_template_include_usa_templates_do_plugin(): void {
+		$this->go_to( '/agenda/' );
+		$this->assertStringEndsWith( 'templates/agenda.php', Publico::template( 'x.php' ) );
+		$id = Fabrica::evento();
+		$this->go_to( get_permalink( $id ) );
+		$this->assertStringEndsWith( 'templates/evento.php', Publico::template( 'x.php' ) );
+		$this->go_to( '/' );
+		$this->assertSame( 'x.php', Publico::template( 'x.php' ) );
+	}
+}

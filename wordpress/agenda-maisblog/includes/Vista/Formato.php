@@ -1,0 +1,108 @@
+<?php
+namespace MaisBlog\Agenda\Vista;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Helpers de apresentação das telas públicas: datas em pt-BR (independentes do idioma do site),
+ * URLs da agenda, links externos e partials. Tudo que devolve HTML já sai escapado.
+ */
+final class Formato {
+
+	private const DIAS  = [ 'domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado' ];
+	private const MESES = [ 1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro' ];
+
+	/** "sexta, 04 de dezembro" a partir de 'Y-m-d…' (horário local do site, como gravado). */
+	public static function dia_extenso( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		if ( ! $d ) {
+			return '';
+		}
+		return self::DIAS[ (int) $d->format( 'w' ) ] . ', ' . $d->format( 'd' ) . ' de ' . self::MESES[ (int) $d->format( 'n' ) ];
+	}
+
+	/** "sex, 04/12/2026" resumido para a página do evento. */
+	public static function dia_curto( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		return $d ? mb_substr( self::DIAS[ (int) $d->format( 'w' ) ], 0, 3 ) . ', ' . $d->format( 'd/m/Y' ) : '';
+	}
+
+	public static function hora( string $datahora ): string {
+		return substr( $datahora, 11, 5 );
+	}
+
+	/** "20:00" ou "20:00 até 23:00" (o fim só aparece se for no mesmo dia). */
+	public static function horario( string $inicio, string $fim ): string {
+		$txt = self::hora( $inicio );
+		if ( '' !== $fim && substr( $inicio, 0, 10 ) === substr( $fim, 0, 10 ) && self::hora( $fim ) !== $txt ) {
+			$txt .= ' ' . __( 'até', 'agenda-maisblog' ) . ' ' . self::hora( $fim );
+		}
+		return $txt;
+	}
+
+	/** URL pública da lista (opcionalmente por cidade), com os filtros em query string. */
+	public static function url_lista( ?string $cidade, array $args = [] ): string {
+		$caminho = '/agenda/' . ( $cidade ? $cidade . '/' : '' );
+		unset( $args['cidade'] );
+		if ( isset( $args['pagina'] ) && (int) $args['pagina'] <= 1 ) {
+			unset( $args['pagina'] );
+		}
+		foreach ( [ 'agora', 'por_pagina' ] as $interno ) {
+			unset( $args[ $interno ] ); // parâmetros internos, nunca vão para a URL.
+		}
+		$url = home_url( $caminho );
+		return $args ? add_query_arg( array_map( 'strval', $args ), $url ) : $url;
+	}
+
+	/** Só http/https; qualquer outro esquema (javascript:, data:…) vira ''. */
+	public static function url_externa( $url ): string {
+		$url = is_string( $url ) ? trim( $url ) : '';
+		if ( '' === $url || ! preg_match( '#^https?://#i', $url ) ) {
+			return '';
+		}
+		return esc_url_raw( $url, [ 'http', 'https' ] );
+	}
+
+	/** Link externo escapado, com rel/target obrigatórios. '' se a URL for inválida. */
+	public static function link_externo( $url, string $rotulo, string $classe = '' ): string {
+		$url = self::url_externa( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		return sprintf(
+			'<a%s href="%s" rel="nofollow ugc noopener" target="_blank">%s</a>',
+			'' !== $classe ? ' class="' . esc_attr( $classe ) . '"' : '',
+			esc_url( $url ),
+			esc_html( $rotulo )
+		);
+	}
+
+	/** Renderiza templates/parts/<nome>.php com $vars e devolve o HTML. */
+	public static function parte( string $nome, array $vars ): string {
+		$arquivo = AGENDA_MAISBLOG_DIR . 'templates/parts/' . $nome . '.php';
+		if ( ! is_readable( $arquivo ) ) {
+			return '';
+		}
+		ob_start();
+		( static function ( string $arquivo, array $vars ): void {
+			extract( $vars, EXTR_SKIP ); // phpcs:ignore WordPress.PHP.DontExtract.extract_extract
+			include $arquivo;
+		} )( $arquivo, $vars );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Endereço do local: linha de texto (rua, número, complemento, bairro, cidade) e link do mapa.
+	 * Nunca inclui o CEP.
+	 *
+	 * @return array{linha:string, mapa:string}
+	 */
+	public static function endereco( int $local_id, string $cidade ): array {
+		$meta  = static fn( string $k ): string => trim( (string) get_post_meta( $local_id, $k, true ) );
+		$rua   = trim( $meta( '_agenda_rua' ) . ( '' !== $meta( '_agenda_numero' ) ? ', ' . $meta( '_agenda_numero' ) : '' ) );
+		$parte = array_filter( [ $rua, $meta( '_agenda_complemento' ), $meta( '_agenda_bairro' ), $cidade ], static fn( $v ) => '' !== $v );
+		$linha = implode( ' - ', $parte );
+		$mapa  = '' !== $linha ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode( $linha ) : '';
+		return [ 'linha' => $linha, 'mapa' => $mapa ];
+	}
+}
