@@ -31,4 +31,6 @@ spl_autoload_register(
 
 register_activation_hook( __FILE__, [ \MaisBlog\Agenda\Instalador::class, 'ativar_com_tipos' ] );
 
+register_deactivation_hook( __FILE__, [ \MaisBlog\Agenda\Cron::class, 'desagendar' ] );
+
 \MaisBlog\Agenda\Plugin::iniciar();

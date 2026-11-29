@@ -26,6 +26,7 @@ final class Instalador {
 		self::criar_tabelas();
 		self::criar_papeis();
 		self::criar_termos_protegido();
+		Cron::agendar();
 		update_option( 'agenda_maisblog_versao', AGENDA_MAISBLOG_VERSAO );
 		flush_rewrite_rules();
 	}
