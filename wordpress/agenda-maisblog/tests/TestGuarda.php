@@ -4,6 +4,7 @@ namespace MaisBlog\Agenda\Tests;
 use MaisBlog\Agenda\Admin\Avisos;
 use MaisBlog\Agenda\Admin\EventoMetabox;
 use MaisBlog\Agenda\Guarda;
+use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
 
 class TestGuarda extends AgendaTestCase {
@@ -386,5 +387,89 @@ class TestGuarda extends AgendaTestCase {
 		$id = $this->evento();
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	/* ---------- Exclusão lógica (Tarefa 3) ---------- */
+
+	public function test_curador_nao_apaga_definitivamente(): void {
+		$id    = $this->evento_no_ar();
+		$local = $this->local;
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		$this->assertFalse( wp_delete_post( $local, true ) );
+		$this->assertNotNull( get_post( $id ) );
+		$this->assertNotNull( get_post( $local ) );
+		// A lixeira continua disponível e o item lixeirado também não some por "apagar".
+		$this->assertNotFalse( wp_trash_post( $id ) );
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		$this->assertSame( 'trash', get_post_status( $id ) );
+	}
+
+	public function test_administrador_apaga(): void {
+		$id = $this->evento_no_ar();
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
+		$this->assertNull( get_post( $id ) );
+	}
+
+	public function test_filtro_permitir_exclusao_libera(): void {
+		$id = $this->evento_no_ar();
+		add_filter( 'agenda_maisblog_permitir_exclusao', '__return_true' );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
+	}
+
+	public function test_lixeira_do_cron_nao_apaga_agenda(): void {
+		$id = $this->evento_no_ar();
+		wp_trash_post( $id );
+		wp_set_current_user( 0 );
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		$this->assertSame( 'trash', get_post_status( $id ) );
+	}
+
+	public function test_auto_draft_pode_ser_apagado(): void {
+		$id = wp_insert_post( [ 'post_type' => 'agenda_evento', 'post_status' => 'auto-draft', 'post_title' => 'Rascunho automatico' ] );
+		$this->assertGreaterThan( 0, $id );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $id, true ) );
+		$this->assertNull( get_post( $id ) );
+	}
+
+	public function test_outros_tipos_continuam_apagaveis(): void {
+		$outro = self::factory()->post->create();
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $outro, true ) );
+	}
+
+	public function test_xmlrpc_continua_bloqueado_para_admin(): void {
+		$id = $this->evento_no_ar();
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		add_filter( 'agenda_maisblog_contexto_xmlrpc', '__return_true' );
+		$this->assertFalse( wp_delete_post( $id, true ) );
+		$this->assertFalse( wp_trash_post( $id ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	public function test_lixeira_e_restauracao_registram_log(): void {
+		$id    = $this->evento_no_ar();
+		$vezes = new \ArrayObject();
+		add_action(
+			'agenda_maisblog_conteudo_mudou',
+			static function ( $evento_id ) use ( $vezes ) {
+				$vezes[] = (int) $evento_id;
+			}
+		);
+		wp_trash_post( $id );
+		$log = Log::da_entidade( 'evento', $id );
+		$this->assertSame( 'lixeira', $log[0]->acao );
+		$this->assertSame( $this->curador, (int) $log[0]->ator_user_id );
+		$this->assertSame( [ $id ], $vezes->getArrayCopy() );
+		wp_untrash_post( $id );
+		$this->assertSame( 'restaurado', Log::da_entidade( 'evento', $id )[0]->acao );
+		// Local também registra, sem a ação de conteúdo do evento.
+		wp_trash_post( $this->local );
+		$this->assertSame( 'lixeira', Log::da_entidade( 'local', $this->local )[0]->acao );
+		$this->assertSame( [ $id ], $vezes->getArrayCopy() );
+		// Outro tipo não registra nada.
+		$outro = self::factory()->post->create();
+		wp_trash_post( $outro );
+		$this->assertSame( [], Log::da_entidade( 'evento', $outro ) );
 	}
 }

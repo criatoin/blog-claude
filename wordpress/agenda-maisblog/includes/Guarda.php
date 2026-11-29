@@ -36,6 +36,10 @@ final class Guarda {
 		add_filter( 'redirect_post_location', [ self::class, 'sem_mensagem_de_publicado' ], 10, 2 );
 		add_action( 'deleted_post_meta', [ self::class, 'capa_removida' ], 10, 3 );
 		add_action( 'delete_attachment', [ self::class, 'imagem_excluida' ], 10, 1 );
+		// Prioridade 20: depois do bloqueio de XML-RPC (10, EventoMetabox::recusar_exclusao_xmlrpc), que não é desfeito.
+		add_filter( 'pre_delete_post', [ self::class, 'recusar_exclusao' ], 20, 3 );
+		add_action( 'trashed_post', [ self::class, 'registrar_lixeira' ], 10, 1 );
+		add_action( 'untrashed_post', [ self::class, 'registrar_restauracao' ], 10, 1 );
 	}
 
 	/** Executa $fn com as guardas de publicação desligadas (profundidade contada; sempre restaura). */
@@ -268,5 +272,43 @@ final class Guarda {
 				delete_post_meta( (int) $evento, self::VALIDADO );
 			}
 		}
+	}
+
+	/**
+	 * pre_delete_post (prioridade 20): a Agenda só se apaga em definitivo por administrador, WP-CLI
+	 * ou filtro. Curadores e o cron (usuário 0) deixam o item na lixeira (exclusão sempre lógica).
+	 * Quem já decidiu (ex.: bloqueio do XML-RPC, prioridade 10) não é desfeito.
+	 */
+	public static function recusar_exclusao( $apagar, $post, $forcar = false ) {
+		if ( null !== $apagar || ! $post instanceof \WP_Post || ! Tipos::e_tipo_da_agenda( $post->post_type ) || 'auto-draft' === $post->post_status ) {
+			return $apagar;
+		}
+		$liberado = current_user_can( 'manage_options' ) || ( defined( 'WP_CLI' ) && WP_CLI );
+		return apply_filters( 'agenda_maisblog_permitir_exclusao', $liberado, $post ) ? $apagar : false;
+	}
+
+	/** Lixeira do evento ou local: log e, no evento, aviso de que o conteúdo público mudou. */
+	public static function registrar_lixeira( $post_id ): void {
+		$tipo = self::tipo_log( (int) $post_id );
+		if ( '' === $tipo ) {
+			return;
+		}
+		Log::registrar( get_current_user_id(), 'lixeira', $tipo, (int) $post_id, [ 'titulo' => get_the_title( (int) $post_id ) ] );
+		if ( 'evento' === $tipo ) {
+			do_action( 'agenda_maisblog_conteudo_mudou', (int) $post_id );
+		}
+	}
+
+	public static function registrar_restauracao( $post_id ): void {
+		$tipo = self::tipo_log( (int) $post_id );
+		if ( '' !== $tipo ) {
+			Log::registrar( get_current_user_id(), 'restaurado', $tipo, (int) $post_id, [ 'titulo' => get_the_title( (int) $post_id ) ] );
+		}
+	}
+
+	/** 'evento' | 'local' para os tipos da agenda; '' para qualquer outro. */
+	private static function tipo_log( int $post_id ): string {
+		$tipo = get_post_type( $post_id );
+		return 'agenda_evento' === $tipo ? 'evento' : ( 'agenda_local' === $tipo ? 'local' : '' );
 	}
 }

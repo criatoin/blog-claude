@@ -81,6 +81,8 @@ class TestOcorrencias extends AgendaTestCase {
 		$id = Fabrica::evento( [ 'regra' => $this->semanal( '20:00' ) ] );
 		$outro = Fabrica::evento( [ 'regra' => $this->semanal( '20:00' ) ] );
 		$this->assertNotEmpty( Ocorrencias::do_evento( $id ) );
+		// Exclusão definitiva da Agenda é só de administrador (Guarda::recusar_exclusao).
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 		wp_delete_post( $id, true );
 		$this->assertSame( [], Ocorrencias::do_evento( $id ) );
 		$this->assertNotEmpty( Ocorrencias::do_evento( $outro ) );
