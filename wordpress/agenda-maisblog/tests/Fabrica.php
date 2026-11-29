@@ -55,4 +55,11 @@ final class Fabrica {
 		}
 		return $id;
 	}
+
+	/** Grava post_password direto no banco (simula dado legado; o filtro do plugin impede pelo caminho normal). */
+	public static function forcar_senha( int $id, string $senha ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, [ 'post_password' => $senha ], [ 'ID' => $id ] );
+		clean_post_cache( $id );
+	}
 }

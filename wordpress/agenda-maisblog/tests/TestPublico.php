@@ -148,6 +148,14 @@ class TestPublico extends AgendaTestCase {
 		$this->assertSame( 7, $f['pagina'] );
 	}
 
+	public function test_filtros_pagina_limitada_e_unslash_uma_vez(): void {
+		$f = Publico::filtros_da_requisicao( [ 'pagina' => '99999999' ], null );
+		$this->assertSame( 1000, $f['pagina'] );
+		// $_GET chega com barras (magic quotes do WP): "a\\b" cru vira "a\b" com UM unslash.
+		$f = Publico::filtros_da_requisicao( [ 'q' => 'a\\\\b' ], null );
+		$this->assertSame( 'a\\b', $f['q'] );
+	}
+
 	// --- Lista -------------------------------------------------------------
 
 	public function test_render_lista_mostra_publicado_e_nao_pendente(): void {
@@ -373,7 +381,7 @@ class TestPublico extends AgendaTestCase {
 
 	public function test_evento_com_senha_nao_aparece_na_lista_e_da_404(): void {
 		$id = Fabrica::evento( [ 'titulo' => 'Secreto', 'regra' => $this->regra( '2026-12-10' ) ] );
-		wp_update_post( [ 'ID' => $id, 'post_password' => 'segredo' ] );
+		Fabrica::forcar_senha( $id, 'segredo' );
 		$this->assertStringNotContainsString( 'Secreto', $this->lista() );
 		$this->abrir_forcado( $id );
 		Publico::bloquear_nao_publicado();
@@ -408,5 +416,174 @@ class TestPublico extends AgendaTestCase {
 		$this->assertStringEndsWith( 'templates/evento.php', Publico::template( 'x.php' ) );
 		$this->go_to( '/' );
 		$this->assertSame( 'x.php', Publico::template( 'x.php' ) );
+	}
+
+	// --- Rodada de correções 1 ---------------------------------------------
+
+	private function como_admin( callable $fn ) {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$r = $fn();
+		wp_set_current_user( 0 );
+		return $r;
+	}
+
+	/** @return array<string,string> parâmetros da query string de um href (já decodificado do HTML). */
+	private function params( string $href ): array {
+		parse_str( (string) wp_parse_url( html_entity_decode( $href ), PHP_URL_QUERY ), $out );
+		return $out;
+	}
+
+	public function test_titulo_do_documento_escapa_titulo_cru(): void {
+		$id = $this->como_admin( fn() => Fabrica::evento( [ 'titulo' => '</title><script>alert(1)</script>Show & Cia' ] ) );
+		$this->assertStringContainsString( '</title>', get_post_field( 'post_title', $id, 'raw' ) );
+		$this->go_to( get_permalink( $id ) );
+		$titulo = wp_get_document_title();
+		$this->assertStringNotContainsString( '<script', $titulo );
+		$this->assertStringNotContainsString( '</title>', $titulo );
+		$this->assertMatchesRegularExpression( '/Show &(amp|#038); Cia/', $titulo );
+
+		$local = $this->como_admin( fn() => (int) self::factory()->post->create( [ 'post_type' => 'agenda_local', 'post_title' => '<b onclick=x>Local</b></title>' ] ) );
+		$this->go_to( get_permalink( $local ) );
+		$this->assertStringNotContainsString( '<', wp_get_document_title() );
+	}
+
+	public function test_filtros_sobrevivem_a_paginacao_e_abas_de_cidade(): void {
+		$q = 'rock & roll #1 x=y+z';
+		$this->como_admin(
+			function () use ( $q ) {
+				for ( $i = 0; $i < 3; $i++ ) {
+					Fabrica::evento( [ 'titulo' => $q . ' ' . $i, 'regra' => $this->regra( '2026-12-10' ), 'cidade' => 'americana' ] );
+				}
+			}
+		);
+		$html = $this->lista( [ 'q' => $q, 'preco' => 'pago', 'cidade' => 'americana', 'por_pagina' => 2 ] );
+		$this->assertStringContainsString( 'rel="next"', $html );
+
+		preg_match_all( '/<a rel="next" href="([^"]+)"/', $html, $m );
+		$p = $this->params( $m[1][0] );
+		$this->assertSame( $q, $p['q'] );
+		$this->assertEqualsCanonicalizing( [ 'q', 'preco', 'pagina' ], array_keys( $p ) );
+
+		preg_match_all( '/<li><a href="([^"]+)"/', $html, $abas );
+		$this->assertCount( 5, $abas[1] );
+		foreach ( $abas[1] as $href ) {
+			$p = $this->params( $href );
+			$this->assertSame( $q, $p['q'] );
+			$this->assertEqualsCanonicalizing( [ 'q', 'preco' ], array_keys( $p ) );
+		}
+	}
+
+	public function test_redirecionamento_de_cidade_mantem_q_intacto(): void {
+		$this->go_to( '/agenda/' );
+		$_GET = [ 'cidade' => 'sumare', 'q' => 'x&preco=pago #a' ];
+		try {
+			Publico::redirecionar_cidade();
+			$this->fail( 'Deveria redirecionar.' );
+		} catch ( RedirecionamentoCapturado $r ) {
+			$p = $this->params( $r->destino );
+			$this->assertSame( 'x&preco=pago #a', $p['q'] );
+			$this->assertSame( [ 'q' ], array_keys( $p ) );
+		}
+	}
+
+	public function test_lista_nao_e_home_do_blog(): void {
+		$this->go_to( '/agenda/' );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertFalse( is_home() );
+		$this->assertFalse( is_front_page() );
+		$this->assertFalse( is_404() );
+		$classes = get_body_class();
+		$this->assertContains( 'agenda-lista', $classes );
+		$this->assertNotContains( 'home', $classes );
+		$this->assertNotContains( 'blog', $classes );
+
+		$this->go_to( '/agenda/sumare/' );
+		$this->assertContains( 'agenda-cidade-sumare', get_body_class() );
+		$this->assertFalse( is_404() );
+	}
+
+	public function test_senha_e_zerada_ao_salvar_evento_e_local(): void {
+		foreach ( [ 'agenda_evento', 'agenda_local' ] as $tipo ) {
+			$id = wp_insert_post( [ 'post_type' => $tipo, 'post_status' => 'publish', 'post_title' => 'X', 'post_password' => 'segredo' ] );
+			$this->assertSame( '', get_post( $id )->post_password, $tipo );
+			wp_update_post( [ 'ID' => $id, 'post_password' => 'outra' ] );
+			$this->assertSame( '', get_post( $id )->post_password, $tipo );
+		}
+		$normal = self::factory()->post->create( [ 'post_password' => 'ok' ] );
+		$this->assertSame( 'ok', get_post( $normal )->post_password ); // outros tipos não são afetados
+	}
+
+	public function test_listagem_do_tipo_de_post_via_query_string_da_404(): void {
+		Fabrica::evento( [ 'titulo' => 'Listado?' ] );
+		$this->go_to( '/?post_type=agenda_evento' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertTrue( is_404() );
+		$this->assertSame( 0, $GLOBALS['wp_query']->post_count );
+
+		$this->go_to( '/agenda/evento/' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertTrue( is_404() );
+
+		$this->go_to( '/?post_type=agenda_local&feed=rss2' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertTrue( is_404() );
+		$this->assertSame( 0, $GLOBALS['wp_query']->post_count );
+
+		$this->go_to( '/agenda/cidade/americana/' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_busca_com_post_type_agenda_da_404(): void {
+		Fabrica::evento( [ 'titulo' => 'Procurado' ] );
+		$this->go_to( '/?s=Procurado&post_type=agenda_evento' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertTrue( is_404() );
+	}
+
+	public function test_guarda_de_listagem_nao_afeta_lista_nem_evento_nem_blog(): void {
+		$this->go_to( '/agenda/' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertFalse( is_404() );
+		$id = Fabrica::evento();
+		$this->go_to( get_permalink( $id ) );
+		Publico::bloquear_listagem_nativa();
+		$this->assertFalse( is_404() );
+		$this->go_to( '/' );
+		Publico::bloquear_listagem_nativa();
+		$this->assertFalse( is_404() );
+	}
+
+	public function test_sitemap_nao_lista_tipos_da_agenda(): void {
+		$tipos = apply_filters( 'wp_sitemaps_post_types', get_post_types( [ 'public' => true ], 'objects' ) );
+		$this->assertArrayNotHasKey( 'agenda_evento', $tipos );
+		$this->assertArrayNotHasKey( 'agenda_local', $tipos );
+		$this->assertArrayHasKey( 'post', $tipos );
+
+		$provedor = wp_sitemaps_get_server()->registry->get_provider( 'posts' );
+		$sub      = array_keys( $provedor->get_object_subtypes() );
+		$this->assertNotContains( 'agenda_evento', $sub );
+		$this->assertNotContains( 'agenda_local', $sub );
+	}
+
+	public function test_oembed_nao_resolve_evento_nao_visivel(): void {
+		$pub       = Fabrica::evento();
+		$pendente  = Fabrica::evento( [ 'status' => 'pending' ] );
+		$com_senha = Fabrica::evento();
+		Fabrica::forcar_senha( $com_senha, 'x' );
+		$filtrar = static fn( int $id ) => apply_filters( 'oembed_request_post_id', $id, 'http://exemplo' );
+
+		$this->assertSame( $pub, $filtrar( $pub ) );
+		$this->assertSame( 0, $filtrar( $pendente ) );
+		$this->assertSame( 0, $filtrar( $com_senha ) );
+		$this->assertSame( 0, $filtrar( 0 ) );
+
+		[ , $para ] = $this->mesclar_locais();
+		$this->assertSame( $para, $filtrar( $para ) );
+		$mesclado = (int) get_posts( [ 'post_type' => 'agenda_local', 'post_status' => 'draft', 'fields' => 'ids' ] )[0];
+		$this->assertSame( 0, $filtrar( $mesclado ) );
+
+		$post = self::factory()->post->create();
+		$this->assertSame( $post, $filtrar( $post ) );
 	}
 }

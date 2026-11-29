@@ -201,7 +201,7 @@ class TestConsulta extends AgendaTestCase {
 
 	public function test_evento_com_senha_nao_aparece_e_nao_e_visivel(): void {
 		$id = Fabrica::evento( [ 'regra' => $this->unico( '2026-12-10' ) ] );
-		wp_update_post( [ 'ID' => $id, 'post_password' => 'segredo' ] );
+		Fabrica::forcar_senha( $id, 'segredo' );
 		$this->assertSame( 0, $this->consulta()['total'] );
 		$this->assertFalse( Consulta::evento_visivel( $id ) );
 	}

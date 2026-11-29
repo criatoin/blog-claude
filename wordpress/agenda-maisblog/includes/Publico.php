@@ -21,6 +21,13 @@ final class Publico {
 		add_action( 'init', [ self::class, 'registrar_rotas' ], 20 );
 		add_filter( 'query_vars', [ self::class, 'query_vars' ] );
 		add_filter( 'posts_pre_query', [ self::class, 'pular_consulta_principal' ], 10, 2 );
+		add_action( 'parse_query', [ self::class, 'ajustar_flags_da_lista' ] );
+		add_filter( 'pre_handle_404', [ self::class, 'sem_404_na_lista' ], 10, 2 );
+		add_filter( 'body_class', [ self::class, 'classes_do_corpo' ] );
+		add_filter( 'wp_insert_post_data', [ self::class, 'zerar_senha' ] );
+		add_filter( 'wp_sitemaps_post_types', [ self::class, 'fora_do_sitemap' ] );
+		add_filter( 'oembed_request_post_id', [ self::class, 'oembed_so_visivel' ] );
+		add_action( 'template_redirect', [ self::class, 'bloquear_listagem_nativa' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'redirecionar_cidade' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'redirecionar_local_mesclado' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'bloquear_nao_publicado' ], 2 );
@@ -39,6 +46,91 @@ final class Publico {
 
 	public static function query_vars( array $vars ): array {
 		return array_merge( $vars, [ 'agenda_pagina', 'agenda_cidade' ] );
+	}
+
+	/** A rota da lista não é a home do blog: sem is_home/is_front_page, sem classes `home blog`. */
+	public static function ajustar_flags_da_lista( $query ): void {
+		if ( $query instanceof \WP_Query && $query->is_main_query() && 'lista' === $query->get( 'agenda_pagina' ) ) {
+			$query->is_home    = false;
+			$query->is_archive = false;
+			$query->is_page    = false;
+		}
+	}
+
+	public static function sem_404_na_lista( $preempt, $wp_query ) {
+		return ( $wp_query instanceof \WP_Query && 'lista' === $wp_query->get( 'agenda_pagina' ) ) ? true : $preempt;
+	}
+
+	public static function classes_do_corpo( $classes ): array {
+		$classes = (array) $classes;
+		if ( self::e_lista() ) {
+			$classes   = array_values( array_diff( $classes, [ 'home', 'blog' ] ) );
+			$classes[] = 'agenda-lista';
+			$cidade    = (string) get_query_var( 'agenda_cidade' );
+			if ( isset( Tipos::CIDADES[ $cidade ] ) ) {
+				$classes[] = 'agenda-cidade-' . $cidade;
+			}
+		}
+		return $classes;
+	}
+
+	// --- Vazamento pelo núcleo do WP ---------------------------------------
+
+	/**
+	 * Eventos e locais nunca têm senha: a proteção por senha do WP seria um caminho paralelo
+	 * à visibilidade decidida por Consulta. Consulta/evento_visivel mantêm a checagem por segurança.
+	 */
+	public static function zerar_senha( $dados ) {
+		if ( is_array( $dados ) && in_array( $dados['post_type'] ?? '', [ 'agenda_evento', 'agenda_local' ], true ) ) {
+			$dados['post_password'] = '';
+		}
+		return $dados;
+	}
+
+	/** O sitemap do núcleo não filtra por visibilidade; o da agenda virá de Consulta (Plano 3). */
+	public static function fora_do_sitemap( $tipos ) {
+		unset( $tipos['agenda_evento'], $tipos['agenda_local'] );
+		return $tipos;
+	}
+
+	public static function local_visivel( int $id ): bool {
+		$post = $id > 0 ? get_post( $id ) : null;
+		return $post && 'agenda_local' === $post->post_type && 'publish' === $post->post_status && '' === (string) $post->post_password && ! get_post_meta( $id, '_agenda_mesclado_em', true );
+	}
+
+	/** oEmbed só resolve evento/local visível ao público (senão devolveria título e capa). */
+	public static function oembed_so_visivel( $post_id ) {
+		$post = is_numeric( $post_id ) && (int) $post_id > 0 ? get_post( (int) $post_id ) : null;
+		if ( ! $post ) {
+			return $post_id;
+		}
+		if ( 'agenda_evento' === $post->post_type ) {
+			return Consulta::evento_visivel( $post->ID ) ? $post_id : 0;
+		}
+		if ( 'agenda_local' === $post->post_type ) {
+			return self::local_visivel( $post->ID ) ? $post_id : 0;
+		}
+		return $post_id;
+	}
+
+	/** Listagens nativas (arquivo do tipo, ?post_type=, busca, feed, taxonomias) dão 404: só Consulta lista. */
+	public static function bloquear_listagem_nativa(): void {
+		if ( self::e_lista() || is_singular( [ 'agenda_evento', 'agenda_local' ] ) || is_404() ) {
+			return;
+		}
+		$tipos = array_intersect( (array) get_query_var( 'post_type' ), [ 'agenda_evento', 'agenda_local' ] );
+		if ( ! $tipos && ! is_post_type_archive( [ 'agenda_evento', 'agenda_local' ] ) && ! is_tax( [ 'agenda_cidade', 'agenda_categoria' ] ) ) {
+			return;
+		}
+		global $wp_query;
+		$wp_query->set_404();
+		$wp_query->posts         = [];
+		$wp_query->post          = null;
+		$wp_query->post_count    = 0;
+		$wp_query->found_posts   = 0;
+		$wp_query->max_num_pages = 0;
+		status_header( 404 );
+		nocache_headers();
 	}
 
 	private static function e_lista(): bool {
@@ -65,7 +157,7 @@ final class Publico {
 	 */
 	public static function filtros_da_requisicao( array $get, ?string $cidade_do_caminho ): array {
 		$texto = static function ( string $chave ) use ( $get ): string {
-			return isset( $get[ $chave ] ) && is_scalar( $get[ $chave ] ) ? trim( sanitize_text_field( wp_unslash( (string) $get[ $chave ] ) ) ) : '';
+			return isset( $get[ $chave ] ) && is_scalar( $get[ $chave ] ) ? trim( sanitize_text_field( wp_unslash( (string) $get[ $chave ] ) ) ) : ''; // $get chega cru ($_GET, com barras): unslash uma única vez.
 		};
 
 		$f = [];
@@ -92,7 +184,7 @@ final class Publico {
 		if ( '' !== $cidade && isset( Tipos::CIDADES[ $cidade ] ) ) {
 			$f['cidade'] = $cidade;
 		}
-		$f['pagina'] = max( 1, (int) $texto( 'pagina' ) );
+		$f['pagina'] = min( 1000, max( 1, (int) $texto( 'pagina' ) ) );
 		return $f;
 	}
 
@@ -121,7 +213,7 @@ final class Publico {
 		if ( ! isset( Tipos::CIDADES[ $slug ] ) ) {
 			return;
 		}
-		$f = self::filtros_da_requisicao( wp_unslash( $_GET ), $slug ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput
+		$f = self::filtros_da_requisicao( $_GET, $slug ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput
 		wp_safe_redirect( Formato::url_lista( $slug, $f ), 301 );
 		exit;
 	}
@@ -151,8 +243,7 @@ final class Publico {
 			$pode  = Consulta::evento_visivel( $id );
 		} elseif ( is_singular( 'agenda_local' ) ) {
 			$id    = (int) get_queried_object_id();
-			$post  = get_post( $id );
-			$pode  = $post && 'publish' === $post->post_status && '' === (string) $post->post_password && ! get_post_meta( $id, '_agenda_mesclado_em', true );
+			$pode  = self::local_visivel( $id );
 		} else {
 			return;
 		}
@@ -186,21 +277,23 @@ final class Publico {
 		return $arquivo ? AGENDA_MAISBLOG_DIR . 'templates/' . $arquivo : $original;
 	}
 
+	/** `pre_get_document_title` é impresso como veio (sem o esc_html do núcleo): escapa aqui. */
 	public static function titulo( $titulo ) {
 		if ( is_404() ) {
 			return $titulo;
 		}
+		$limpo = static fn( string $t ): string => esc_html( wp_strip_all_tags( $t ) );
 		if ( self::e_lista() ) {
 			$cidade = (string) get_query_var( 'agenda_cidade' );
-			return isset( Tipos::CIDADES[ $cidade ] )
-				? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s — +blog', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] )
-				: __( 'Agenda — +blog', 'agenda-maisblog' );
+			return $limpo(
+				isset( Tipos::CIDADES[ $cidade ] )
+					? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s — +blog', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] )
+					: __( 'Agenda — +blog', 'agenda-maisblog' )
+			);
 		}
-		if ( is_singular( 'agenda_evento' ) ) {
-			return sprintf( /* translators: %s: título do evento */ __( '%s — Agenda — +blog', 'agenda-maisblog' ), get_the_title( get_queried_object_id() ) );
-		}
-		if ( is_singular( 'agenda_local' ) ) {
-			return sprintf( /* translators: %s: nome do local */ __( '%s — Agenda — +blog', 'agenda-maisblog' ), get_the_title( get_queried_object_id() ) );
+		if ( is_singular( [ 'agenda_evento', 'agenda_local' ] ) ) {
+			// translators: %s: título do evento ou nome do local
+			return $limpo( sprintf( __( '%s — Agenda — +blog', 'agenda-maisblog' ), wp_strip_all_tags( get_the_title( get_queried_object_id() ) ) ) );
 		}
 		return $titulo;
 	}
@@ -216,6 +309,6 @@ final class Publico {
 	/** Filtros da requisição atual para os templates (cidade vem do caminho). */
 	public static function filtros_atuais(): array {
 		$cidade = (string) get_query_var( 'agenda_cidade' );
-		return self::filtros_da_requisicao( wp_unslash( $_GET ), '' !== $cidade ? $cidade : null ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput
+		return self::filtros_da_requisicao( $_GET, '' !== $cidade ? $cidade : null ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput
 	}
 }

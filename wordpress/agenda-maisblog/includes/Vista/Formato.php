@@ -50,8 +50,19 @@ final class Formato {
 		foreach ( [ 'agora', 'por_pagina' ] as $interno ) {
 			unset( $args[ $interno ] ); // parâmetros internos, nunca vão para a URL.
 		}
-		$url = home_url( $caminho );
-		return $args ? add_query_arg( array_map( 'strval', $args ), $url ) : $url;
+		return self::url_com_filtros( home_url( $caminho ), $args );
+	}
+
+	/** Anexa filtros à URL codificando chave e valor (add_query_arg não codifica); vazios e não escalares caem. */
+	public static function url_com_filtros( string $base, array $args ): string {
+		$pares = [];
+		foreach ( $args as $chave => $valor ) {
+			if ( ! is_scalar( $valor ) || '' === (string) $valor ) {
+				continue;
+			}
+			$pares[] = rawurlencode( (string) $chave ) . '=' . rawurlencode( (string) $valor );
+		}
+		return $pares ? $base . ( str_contains( $base, '?' ) ? '&' : '?' ) . implode( '&', $pares ) : $base;
 	}
 
 	/** Só http/https; qualquer outro esquema (javascript:, data:…) vira ''. */
