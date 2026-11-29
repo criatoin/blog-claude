@@ -50,4 +50,41 @@
 		document.body.appendChild( form );
 		form.submit();
 	} );
+
+	// Mesclar locais: confirma (nomes vêm de data-attributes) e envia por POST para admin-post.php.
+	document.addEventListener( 'click', function ( ev ) {
+		var botao = ev.target.closest ? ev.target.closest( '.agenda-mesclar' ) : null;
+		if ( ! botao ) {
+			return;
+		}
+		ev.preventDefault();
+		var seletor = document.getElementById( 'agenda-mesclar-destino' );
+		var opcao = seletor && seletor.selectedIndex >= 0 ? seletor.options[ seletor.selectedIndex ] : null;
+		if ( ! opcao || ! opcao.value ) {
+			window.alert( 'Escolha o local de destino.' );
+			return;
+		}
+		var texto = 'Tem certeza que quer mesclar "' + botao.getAttribute( 'data-origem' ) + '" em "' + opcao.getAttribute( 'data-nome' ) + '"? Os eventos serão movidos e este local será desativado.';
+		if ( ! window.confirm( texto ) ) {
+			return;
+		}
+		var campos = {
+			action: 'agenda_mesclar_local',
+			de: botao.getAttribute( 'data-local' ),
+			para: opcao.value,
+			_wpnonce: botao.getAttribute( 'data-nonce' )
+		};
+		var form = document.createElement( 'form' );
+		form.method = 'post';
+		form.action = botao.getAttribute( 'data-url' );
+		Object.keys( campos ).forEach( function ( nome ) {
+			var input = document.createElement( 'input' );
+			input.type = 'hidden';
+			input.name = nome;
+			input.value = campos[ nome ];
+			form.appendChild( input );
+		} );
+		document.body.appendChild( form );
+		form.submit();
+	} );
 }() );

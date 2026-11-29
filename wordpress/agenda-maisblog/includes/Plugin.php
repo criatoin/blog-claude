@@ -11,5 +11,6 @@ final class Plugin {
 		add_action( 'before_delete_post', [ Ocorrencias::class, 'apagar_do_evento' ] );
 		add_filter( 'xmlrpc_allow_post_type_writes', [ Tipos::class, 'bloquear_xmlrpc' ], 10, 2 );
 		Admin\EventoMetabox::iniciar();
+		Admin\LocalMetabox::iniciar();
 	}
 }

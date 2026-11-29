@@ -82,7 +82,7 @@ final class Tipos {
 			'agenda_local',
 			$base + [
 				'label'     => 'Locais',
-				'supports'  => [ 'title', 'thumbnail' ],
+				'supports'  => [ 'title' ],
 				'rewrite'   => [ 'slug' => 'agenda/local', 'with_front' => false ],
 				'menu_icon' => 'dashicons-location',
 			]
