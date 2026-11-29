@@ -86,4 +86,40 @@ class TestOcorrencias extends WP_UnitTestCase {
 		$this->assertSame( [], Ocorrencias::do_evento( $id ) );
 		$this->assertNotEmpty( Ocorrencias::do_evento( $outro ) );
 	}
+
+	public function test_sincronizar_data_invalida_nao_apaga_existentes(): void {
+		$id    = Fabrica::evento( [ 'regra' => $this->semanal( '20:00' ) ] );
+		$antes = Ocorrencias::do_evento( $id );
+		try {
+			Ocorrencias::sincronizar(
+				$id,
+				[
+					[ 'inicio' => '2027-01-01 20:00:00', 'fim' => '2027-01-01 23:00:00' ],
+					[ 'inicio' => '2026-13-45 20:00:00', 'fim' => '2026-13-45 23:00:00' ],
+				]
+			);
+			$this->fail( 'Deveria lançar InvalidArgumentException.' );
+		} catch ( \InvalidArgumentException $e ) {
+			$this->assertNotEmpty( $e->getMessage() );
+		}
+		$this->assertEquals( $antes, Ocorrencias::do_evento( $id ) );
+	}
+
+	public function test_sincronizar_fim_antes_do_inicio_lanca(): void {
+		$id    = Fabrica::evento( [ 'regra' => $this->semanal( '20:00' ) ] );
+		$antes = Ocorrencias::do_evento( $id );
+		$this->expectException( \InvalidArgumentException::class );
+		try {
+			Ocorrencias::sincronizar( $id, [ [ 'inicio' => '2027-01-01 20:00:00', 'fim' => '2027-01-01 19:00:00' ] ] );
+		} finally {
+			$this->assertEquals( $antes, Ocorrencias::do_evento( $id ) );
+		}
+	}
+
+	/** Intencional: lista vazia significa "sem datas" e limpa a série. */
+	public function test_sincronizar_vazio_limpa_a_serie(): void {
+		$id = Fabrica::evento( [ 'regra' => $this->semanal( '20:00' ) ] );
+		Ocorrencias::sincronizar( $id, [] );
+		$this->assertSame( [], Ocorrencias::do_evento( $id ) );
+	}
 }

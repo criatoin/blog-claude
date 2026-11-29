@@ -26,6 +26,13 @@ final class Ocorrencias {
 		global $wpdb;
 		$tabela = Instalador::tabela_ocorrencias();
 
+		// Valida tudo antes de qualquer DELETE: dado inválido não toca nas linhas existentes.
+		foreach ( $datas as $d ) {
+			if ( ! is_array( $d ) || ! self::data_valida( $d['inicio'] ?? null ) || ! self::data_valida( $d['fim'] ?? null ) || $d['fim'] < $d['inicio'] ) {
+				throw new \InvalidArgumentException( 'Data de ocorrência inválida.' );
+			}
+		}
+
 		$cancelados = [];
 		foreach ( self::do_evento( $evento_id ) as $o ) {
 			if ( (int) $o->cancelada ) {
@@ -33,7 +40,9 @@ final class Ocorrencias {
 			}
 		}
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$tabela} WHERE evento_id = %d", $evento_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( false === $wpdb->query( $wpdb->prepare( "DELETE FROM {$tabela} WHERE evento_id = %d", $evento_id ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			throw new \RuntimeException( $wpdb->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
 
 		foreach ( array_chunk( array_values( $datas ), self::LOTE ) as $lote ) {
 			$valores = [];
@@ -41,8 +50,19 @@ final class Ocorrencias {
 				$cancelada = isset( $cancelados[ substr( $d['inicio'], 0, 10 ) ] ) ? 1 : 0;
 				$valores[] = $wpdb->prepare( '(%d, %s, %s, %d)', $evento_id, $d['inicio'], $d['fim'], $cancelada );
 			}
-			$wpdb->query( "INSERT INTO {$tabela} (evento_id, inicio, fim, cancelada) VALUES " . implode( ',', $valores ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( false === $wpdb->query( "INSERT INTO {$tabela} (evento_id, inicio, fim, cancelada) VALUES " . implode( ',', $valores ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				throw new \RuntimeException( $wpdb->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			}
 		}
+	}
+
+	/** Valida estritamente o formato Y-m-d H:i:s (round-trip). */
+	private static function data_valida( $v ): bool {
+		if ( ! is_string( $v ) ) {
+			return false;
+		}
+		$dt = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $v );
+		return false !== $dt && $dt->format( 'Y-m-d H:i:s' ) === $v;
 	}
 
 	/**
