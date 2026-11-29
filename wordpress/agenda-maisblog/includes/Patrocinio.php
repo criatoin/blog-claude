@@ -37,6 +37,7 @@ final class Patrocinio {
 		add_filter( 'pre_months_dropdown_query', [ self::class, 'meses_sem_restritos' ], 10, 2 );
 		add_filter( 'wp_setup_nav_menu_item', [ self::class, 'ocultar_item_de_menu' ] );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_evento' ] );
+		add_action( 'wp_ajax_menu-quick-search', [ self::class, 'menu_item_de_restrito' ], 1 );
 		foreach ( [ 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ] as $gancho ) {
 			add_action( $gancho, [ self::class, 'meta_mudou' ], 10, 3 );
 		}
@@ -87,6 +88,11 @@ final class Patrocinio {
 	/** Ganchos de added/updated/deleted_post_meta: só as chaves-fonte; _agenda_restrito não reentra. */
 	public static function meta_mudou( $a, $objeto_id, $chave ): void {
 		if ( ! in_array( $chave, self::CHAVES_FONTE, true ) ) {
+			return;
+		}
+		if ( 0 === (int) $objeto_id ) {
+			// delete_post_meta_by_key(): os ganchos vêm com objeto 0; refaz tudo.
+			self::reindexar();
 			return;
 		}
 		self::atualizar_restrito( (int) $objeto_id );
@@ -214,16 +220,34 @@ final class Patrocinio {
 	/** Título de evento oculto some no painel (get_the_title em endpoints como o get-post-item do menu). */
 	public static function ocultar_titulo( $titulo, $id = 0 ) {
 		$usuario = get_current_user_id();
-		if ( ! $id || $usuario <= 0 || ! is_admin() || 'agenda_evento' !== get_post_type( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
-			return $titulo;
+		if ( ! $id || $usuario <= 0 || ! is_admin() || 'agenda_evento' !== get_post_type( (int) $id ) || 'publish' === get_post_status( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
+			return $titulo; // publicado: o título já é público (spec 9)
 		}
 		return '';
 	}
 
-	/** Item de menu montado a partir de evento oculto (get-post-item em markup) sai sem título nem link. */
+	/** Estamos numa tela de menus do painel (nav-menus.php ou as ações ajax dela)? */
+	private static function em_tela_de_menu(): bool {
+		if ( 'nav-menus.php' === ( $GLOBALS['pagenow'] ?? '' ) ) {
+			return true;
+		}
+		$acao = isset( $_REQUEST['action'] ) && is_string( $_REQUEST['action'] ) ? $_REQUEST['action'] : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		return wp_doing_ajax() && in_array( $acao, [ 'menu-quick-search', 'add-menu-item' ], true );
+	}
+
+	/**
+	 * Item de menu de evento oculto (get-post-item em markup, adicionar item) sai sem título nem link,
+	 * mas SÓ nas telas de menu do painel, só para quem é da curadoria sem ser dono e só para item de
+	 * post type agenda_evento (item de termo com o mesmo número, site público e demais usuários: intactos).
+	 */
 	public static function ocultar_item_de_menu( $item ) {
 		$usuario = get_current_user_id();
-		if ( ! is_object( $item ) || $usuario <= 0 || empty( $item->object_id ) || 'agenda_evento' !== get_post_type( (int) $item->object_id ) || self::pode_ver( $usuario, (int) $item->object_id ) ) {
+		if (
+			! is_admin() || $usuario <= 0 || ! is_object( $item ) || empty( $item->object_id )
+			|| 'post_type' !== ( $item->type ?? '' ) || 'agenda_evento' !== ( $item->object ?? '' )
+			|| ! user_can( $usuario, 'agenda_curar' ) || ! self::em_tela_de_menu()
+			|| 'agenda_evento' !== get_post_type( (int) $item->object_id ) || self::pode_ver( $usuario, (int) $item->object_id )
+		) {
 			return $item;
 		}
 		foreach ( [ 'title', 'post_title', 'label', 'url', 'attr_title', 'description' ] as $campo ) {
@@ -232,6 +256,32 @@ final class Patrocinio {
 			}
 		}
 		return $item;
+	}
+
+	/**
+	 * Ação ajax menu-quick-search / get-post-item: para evento restrito responde exatamente como o núcleo
+	 * responde para um ID inexistente (roda o próprio código dele com um ID que não existe e devolve o
+	 * ID pedido no lugar). Mantém a checagem de permissão do handler do núcleo.
+	 */
+	public static function menu_item_de_restrito(): void {
+		$tipo = isset( $_POST['type'] ) && is_string( $_POST['type'] ) ? $_POST['type'] : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( 'get-post-item' !== $tipo || ! isset( $_POST['ID'] ) || ! is_scalar( $_POST['ID'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			return;
+		}
+		$id = (int) $_POST['ID']; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( $id <= 0 || 'agenda_evento' !== get_post_type( $id ) || self::pode_ver( get_current_user_id(), $id ) ) {
+			return;
+		}
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			wp_die( -1 );
+		}
+		require_once ABSPATH . 'wp-admin/includes/nav-menu.php';
+		$pedido       = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$pedido['ID'] = self::ID_FANTASMA;
+		ob_start();
+		_wp_ajax_menu_quick_search( $pedido );
+		echo str_replace( self::ID_FANTASMA, (string) $id, (string) ob_get_clean() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		wp_die();
 	}
 
 	/** Meses do filtro da lista de eventos sem os meses que só existem por causa de eventos ocultos. */
@@ -255,13 +305,17 @@ final class Patrocinio {
 	/** Valor que o núcleo nunca encontra: o ID de um restrito é trocado por ele antes do post.php agir. */
 	private const ID_FANTASMA = '9223372036854775807';
 
+	/** Ações do post.php cujo nonce é por ID (update/trash/untrash/delete e a trava de edição). */
+	private const PREFIXOS_NONCE = [ 'update-post_', 'trash-post_', 'untrash-post_', 'delete-post_', 'lock-post_' ];
+
 	/**
 	 * load-post.php: para o não dono, o ID de um evento restrito é trocado (em $_GET, $_POST e $_REQUEST)
 	 * por um ID que não existe. Daí o próprio post.php do núcleo trata o pedido, em TODA ação, exatamente
 	 * como trata um ID inexistente (mesmas mensagens, códigos e redirecionamentos). Não responde nada aqui.
 	 */
 	public static function bloquear_edicao_direta(): void {
-		$usuario = get_current_user_id();
+		$usuario   = get_current_user_id();
+		$originais = [];
 		foreach ( [ [ '_GET', 'post' ], [ '_POST', 'post_ID' ], [ '_REQUEST', 'post' ], [ '_REQUEST', 'post_ID' ] ] as [ $global, $chave ] ) {
 			if ( ! isset( $GLOBALS[ $global ][ $chave ] ) || ! is_scalar( $GLOBALS[ $global ][ $chave ] ) ) {
 				continue;
@@ -269,6 +323,26 @@ final class Patrocinio {
 			$id = (int) $GLOBALS[ $global ][ $chave ];
 			if ( $id > 0 && 'agenda_evento' === get_post_type( $id ) && ! self::pode_ver( $usuario, $id ) ) {
 				$GLOBALS[ $global ][ $chave ] = self::ID_FANTASMA;
+				$originais[]                  = $id;
+			}
+		}
+		if ( ! $originais ) {
+			return;
+		}
+		// Nonce que o curador tinha para o ID real (link guardado de antes da restrição): vira o nonce
+		// válido do ID fantasma, para o núcleo seguir o mesmo caminho de um ID apagado COM nonce válido.
+		// Nonce que não confere com o ID real fica como está (o núcleo dá o mesmo "link expirou").
+		foreach ( [ '_GET', '_POST', '_REQUEST' ] as $global ) {
+			if ( ! isset( $GLOBALS[ $global ]['_wpnonce'] ) || ! is_string( $GLOBALS[ $global ]['_wpnonce'] ) ) {
+				continue;
+			}
+			foreach ( array_unique( $originais ) as $id ) {
+				foreach ( self::PREFIXOS_NONCE as $prefixo ) {
+					if ( wp_verify_nonce( $GLOBALS[ $global ]['_wpnonce'], $prefixo . $id ) ) {
+						$GLOBALS[ $global ]['_wpnonce'] = wp_create_nonce( $prefixo . self::ID_FANTASMA );
+						continue 3;
+					}
+				}
 			}
 		}
 	}

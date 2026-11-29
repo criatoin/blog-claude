@@ -50,7 +50,6 @@ final class Instalador {
 			return;
 		}
 		self::ativar_com_tipos();
-		Patrocinio::reindexar();
 		do_action( 'agenda_maisblog_atualizado' );
 	}
 
@@ -61,6 +60,9 @@ final class Instalador {
 		self::criar_termos_protegido();
 		Cron::agendar();
 		update_option( 'agenda_maisblog_versao', AGENDA_MAISBLOG_VERSAO );
+		// Depois de gravar a versão: a derivada _agenda_restrito de quem veio da 0.1.0 é refeita em toda
+		// ativação (inclusive desativar/reativar, que não passa por verificar_versao). Idempotente.
+		Patrocinio::reindexar();
 		flush_rewrite_rules();
 	}
 

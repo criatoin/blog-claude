@@ -21,6 +21,7 @@ abstract class AgendaTestCase extends WP_UnitTestCase {
 	/** Evita vazamento de estado global (tela do admin, superglobais) entre testes e classes. */
 	public function tear_down(): void {
 		set_current_screen( 'front' );
+		wp_set_current_user( 0 );
 		$_GET     = [];
 		$_POST    = [];
 		$_REQUEST = [];

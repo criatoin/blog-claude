@@ -24,6 +24,8 @@ class TestPatrocinio extends AgendaTestCase {
 	public function tear_down(): void {
 		get_role( 'editor' )->remove_cap( 'agenda_patrocinio' );
 		remove_all_filters( 'wp_redirect' );
+		unset( $GLOBALS['pagenow'] );
+		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
 
@@ -367,19 +369,13 @@ class TestPatrocinio extends AgendaTestCase {
 		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		wp_set_current_user( $admin );
 		set_current_screen( 'admin-ajax' );
+		$GLOBALS['pagenow'] = 'nav-menus.php';
 		ob_start();
 		_wp_ajax_menu_quick_search( $pedido );
 		$saida = (string) ob_get_clean();
 		$this->assertStringContainsString( 'Festival Aberto', $saida );
 		$this->assertStringNotContainsString( 'Festival Segredo', $saida );
 
-		// get-post-item (json e markup) responde como item sem título.
-		foreach ( [ 'json', 'markup' ] as $formato ) {
-			ob_start();
-			_wp_ajax_menu_quick_search( [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'ID' => $r, 'response-format' => $formato ] );
-			$saida = (string) ob_get_clean();
-			$this->assertStringNotContainsString( 'Festival Segredo', $saida, $formato );
-		}
 		ob_start();
 		_wp_ajax_menu_quick_search( [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'ID' => $n, 'response-format' => 'json' ] );
 		$this->assertStringContainsString( 'Festival Aberto', (string) ob_get_clean() );
@@ -540,9 +536,9 @@ class TestPatrocinio extends AgendaTestCase {
 
 	/* ---- post.php: o núcleo passa a tratar o restrito como ID que não existe ---- */
 
-	private function aplicar_forma( string $forma, int $id, int $outro ): void {
+	private function aplicar_forma( string $forma, int $id, int $outro, bool $nonce_ok = true ): void {
 		$_GET = $_POST = $_REQUEST = [];
-		$nonce = static fn( string $acao ) => wp_create_nonce( $acao . $id );
+		$nonce = static fn( string $acao ) => $nonce_ok ? wp_create_nonce( $acao . $id ) : 'nonce-invalido';
 		switch ( $forma ) {
 			case 'edit':
 				$_GET = [ 'post' => (string) $id, 'action' => 'edit' ];
@@ -577,13 +573,16 @@ class TestPatrocinio extends AgendaTestCase {
 	}
 
 	/** O que o post.php do núcleo enxergaria: existência do ID e a relação entre os campos. */
-	private function enxergado(): array {
-		$visto = static function ( array $v ): array {
+	private function enxergado( string $forma = '' ): array {
+		$prefixos = [ 'trash' => 'trash-post_', 'untrash' => 'untrash-post_', 'delete' => 'delete-post_', 'editpost' => 'update-post_' ];
+		$id_visto = (int) ( $_GET['post'] ?? $_POST['post_ID'] ?? 0 );
+		$visto    = static function ( array $v ) use ( $prefixos, $forma, $id_visto ): array {
 			foreach ( $v as $k => $valor ) {
 				if ( in_array( $k, [ 'post', 'post_ID' ], true ) ) {
 					$v[ $k ] = get_post( (int) $valor ) ? 'EXISTE' : 'NAO_EXISTE';
 				} elseif ( '_wpnonce' === $k ) {
-					$v[ $k ] = 'nonce';
+					// O que o núcleo concluirá do nonce para o ID que ele enxerga: não mascara.
+					$v[ $k ] = isset( $prefixos[ $forma ] ) && wp_verify_nonce( (string) $valor, $prefixos[ $forma ] . $id_visto ) ? 'nonce-valido-para-o-id' : 'nonce-invalido-para-o-id';
 				}
 			}
 			return $v;
@@ -604,24 +603,31 @@ class TestPatrocinio extends AgendaTestCase {
 		$falta  = 987654321;
 		$this->assertNull( get_post( $falta ) );
 		wp_set_current_user( $this->curador );
-		foreach ( [ 'edit', 'sem_acao', 'acao_desconhecida', 'trash', 'untrash', 'delete', 'deletepost', 'preview', 'editpost', 'incompativel' ] as $forma ) {
-			$this->aplicar_forma( $forma, $falta, $normal );
-			Patrocinio::bloquear_edicao_direta();
-			$esperado = $this->enxergado();
+		foreach ( [ true, false ] as $nonce_ok ) {
+			foreach ( [ 'edit', 'sem_acao', 'acao_desconhecida', 'trash', 'untrash', 'delete', 'deletepost', 'preview', 'editpost', 'incompativel' ] as $forma ) {
+				$rotulo = $forma . ( $nonce_ok ? ' (nonce valido)' : ' (nonce invalido)' );
+				$this->aplicar_forma( $forma, $falta, $normal, $nonce_ok );
+				Patrocinio::bloquear_edicao_direta();
+				$esperado = $this->enxergado( $forma );
 
-			$this->aplicar_forma( $forma, $r, $normal );
-			$antes = [ $_GET, $_POST ];
-			Patrocinio::bloquear_edicao_direta();
-			$this->assertSame( $esperado, $this->enxergado(), $forma );
-			if ( isset( $antes[0]['post'] ) ) {
-				$this->assertNotSame( (string) $r, (string) $_GET['post'], $forma );
-				$this->assertSame( (string) $_GET['post'], (string) $_REQUEST['post'], $forma );
-			}
-			if ( isset( $antes[1]['post_ID'] ) ) {
-				$this->assertNotSame( (string) $r, (string) $_POST['post_ID'], $forma );
-				$this->assertSame( (string) $_POST['post_ID'], (string) $_REQUEST['post_ID'], $forma );
+				$this->aplicar_forma( $forma, $r, $normal, $nonce_ok );
+				$antes = [ $_GET, $_POST ];
+				Patrocinio::bloquear_edicao_direta();
+				$this->assertSame( $esperado, $this->enxergado( $forma ), $rotulo );
+				if ( isset( $antes[0]['post'] ) ) {
+					$this->assertNotSame( (string) $r, (string) $_GET['post'], $rotulo );
+					$this->assertSame( (string) $_GET['post'], (string) $_REQUEST['post'], $rotulo );
+				}
+				if ( isset( $antes[1]['post_ID'] ) ) {
+					$this->assertNotSame( (string) $r, (string) $_POST['post_ID'], $rotulo );
+					$this->assertSame( (string) $_POST['post_ID'], (string) $_REQUEST['post_ID'], $rotulo );
+				}
 			}
 		}
+		// Sanidade do próprio teste: com nonce válido o núcleo veria nonce válido nas ações que o exigem.
+		$this->aplicar_forma( 'trash', $r, $normal );
+		Patrocinio::bloquear_edicao_direta();
+		$this->assertSame( 'nonce-valido-para-o-id', $this->enxergado( 'trash' )['get']['_wpnonce'] );
 	}
 
 	public function test_post_php_nao_mexe_em_evento_normal_nem_para_o_dono(): void {
@@ -649,6 +655,162 @@ class TestPatrocinio extends AgendaTestCase {
 		wp_set_current_user( $this->curador );
 		$this->aplicar_forma( 'edit', $r, 0 );
 		$this->assertNull( $this->capturar_die( [ Patrocinio::class, 'bloquear_edicao_direta' ] ) );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Rodada de correção 2                                                */
+	/* ------------------------------------------------------------------ */
+
+	/** Cria um item de menu e devolve o ID do post nav_menu_item (o que o núcleo passa a wp_setup_nav_menu_item). */
+	private function item_de_menu( string $tipo, string $objeto, int $objeto_id, string $titulo = 'Item' ): int {
+		$menu = wp_create_nav_menu( 'Menu ' . wp_generate_password( 6, false ) );
+		return (int) wp_update_nav_menu_item(
+			$menu,
+			0,
+			[
+				'menu-item-title'     => $titulo,
+				'menu-item-type'      => $tipo,
+				'menu-item-object'    => $objeto,
+				'menu-item-object-id' => $objeto_id,
+				'menu-item-status'    => 'publish',
+			]
+		);
+	}
+
+	private function montar( int $item_id ): object {
+		return wp_setup_nav_menu_item( get_post( $item_id ) );
+	}
+
+	public function test_menu_publico_de_organizador_ou_assinante_mantem_item_de_evento_publicado(): void {
+		$r = $this->restrito( 'publish' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Evento Patrocinado Publico' ] );
+		$item = $this->item_de_menu( 'post_type', 'agenda_evento', $r, 'Evento Patrocinado Publico' );
+		foreach ( [ 'subscriber', 'agenda_organizador', 'agenda_curador' ] as $papel ) {
+			wp_set_current_user( self::factory()->user->create( [ 'role' => $papel ] ) );
+			set_current_screen( 'front' );
+			$visto = $this->montar( $item );
+			$this->assertSame( 'Evento Patrocinado Publico', $visto->title, $papel );
+			$this->assertNotSame( '', $visto->url, $papel );
+			// Mesmo dentro do painel, fora das telas de menu nada é mexido.
+			set_current_screen( 'edit-agenda_evento' );
+			$visto = $this->montar( $item );
+			$this->assertSame( 'Evento Patrocinado Publico', $visto->title, $papel . ' (painel)' );
+		}
+	}
+
+	public function test_item_de_taxonomia_com_id_igual_ao_de_evento_oculto_nao_e_mexido(): void {
+		$r      = $this->restrito( 'pending' );
+		$termo  = wp_insert_term( 'Termo Qualquer', 'category' );
+		$item   = $this->item_de_menu( 'taxonomy', 'category', (int) $termo['term_id'], 'Termo Qualquer' );
+		update_post_meta( $item, '_menu_item_object_id', (string) $r ); // mesmo número do ID do evento oculto
+		wp_set_current_user( $this->curador );
+		set_current_screen( 'nav-menus' );
+		$GLOBALS['pagenow'] = 'nav-menus.php';
+		try {
+			$visto = $this->montar( $item );
+			$this->assertSame( (string) $r, (string) $visto->object_id );
+			// Igual ao que o núcleo monta sem o filtro do plugin.
+			remove_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			$sem_filtro = $this->montar( $item );
+			add_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			$this->assertEquals( $sem_filtro, $visto );
+		} finally {
+			unset( $GLOBALS['pagenow'] );
+		}
+	}
+
+	public function test_item_de_evento_oculto_some_so_nas_telas_de_menu_do_painel_para_curador(): void {
+		$r = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Evento Oculto Menu' ] );
+		$item = $this->item_de_menu( 'post_type', 'agenda_evento', $r, 'Evento Oculto Menu' );
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		set_current_screen( 'nav-menus' );
+		$GLOBALS['pagenow'] = 'nav-menus.php';
+		try {
+			wp_set_current_user( $admin );
+			$oculto = $this->montar( $item );
+			$this->assertStringNotContainsString( 'Evento Oculto Menu', $oculto->title );
+			$this->assertSame( '', $oculto->url );
+			wp_set_current_user( $this->dono );
+			$this->assertSame( 'Evento Oculto Menu', $this->montar( $item )->title );
+			// Quem não é da curadoria nem chega aqui; e não é mexido.
+			wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+			$com = $this->montar( $item );
+			remove_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			$sem = $this->montar( $item );
+			add_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'ocultar_item_de_menu' ] );
+			$this->assertEquals( $sem, $com );
+		} finally {
+			unset( $GLOBALS['pagenow'] );
+		}
+	}
+
+	/** Chama o handler ajax real do menu (wp_ajax_menu-quick-search) como $user e devolve a saída. */
+	private function menu_ajax( int $user, array $post ): string {
+		wp_set_current_user( $user );
+		$_POST = $_REQUEST = $post + [ 'action' => 'menu-quick-search' ];
+		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
+		// O admin-ajax.php real liga o handler do núcleo; os testes não carregam esse arquivo.
+		add_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search' );
+		try {
+			[ $saida ] = $this->ajax_como( static fn() => do_action( 'wp_ajax_menu-quick-search' ) );
+		} finally {
+			remove_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search' );
+		}
+		return $saida;
+	}
+
+	public function test_get_post_item_de_restrito_responde_como_id_inexistente(): void {
+		$r      = $this->restrito( 'pending' );
+		$falta  = 987654321;
+		$admin  = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		foreach ( [ 'json', 'markup' ] as $formato ) {
+			$base = [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'response-format' => $formato ];
+			$a    = $this->menu_ajax( $admin, $base + [ 'ID' => $r ] );
+			$b    = $this->menu_ajax( $admin, $base + [ 'ID' => $falta ] );
+			$this->assertSame( str_replace( (string) $falta, '#', $b ), str_replace( (string) $r, '#', $a ), $formato );
+			$this->assertStringNotContainsString( 'agenda_evento', 'json' === $formato ? $a : '' );
+		}
+		// O dono continua vendo o item de verdade.
+		$a = $this->menu_ajax( $this->dono, [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'response-format' => 'json', 'ID' => $r ] );
+		$this->assertStringContainsString( 'agenda_evento', $a );
+		// Sem a cap do menu, a resposta é a do núcleo (-1), igual para qualquer ID.
+		$sem = $this->menu_ajax( $this->curador, [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'response-format' => 'json', 'ID' => $r ] );
+		$this->assertSame( $this->menu_ajax( $this->curador, [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'response-format' => 'json', 'ID' => $falta ] ), $sem );
+	}
+
+	public function test_reativar_com_versao_antiga_reindexa_e_cura_a_lista(): void {
+		$aberto = $this->normal( 'pending', 'Festival Aberto' );
+		$preso  = $this->restrito( 'pending' );
+		global $wpdb;
+		// Estado real de quem veio da 0.1.0: derivada vazia (o false antigo) ou ausente.
+		$wpdb->update( $wpdb->postmeta, [ 'meta_value' => '' ], [ 'post_id' => $aberto, 'meta_key' => '_agenda_restrito' ] );
+		wp_cache_flush();
+		delete_post_meta( $preso, '_agenda_restrito' );
+		update_option( 'agenda_maisblog_versao', '0.1.0' );
+		wp_set_current_user( $this->curador );
+		$this->assertNotContains( $aberto, $this->principal( [] ) );
+
+		\MaisBlog\Agenda\Instalador::ativar_com_tipos();
+
+		$this->assertSame( AGENDA_MAISBLOG_VERSAO, get_option( 'agenda_maisblog_versao' ) );
+		wp_set_current_user( $this->curador );
+		$ids = $this->principal( [] );
+		$this->assertContains( $aberto, $ids );
+		$this->assertNotContains( $preso, $ids );
+	}
+
+	public function test_apagar_a_meta_por_chave_reindexa(): void {
+		$id = $this->restrito( 'pending' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+		delete_post_meta_by_key( '_agenda_pediu_patrocinio' );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+		// Outra chave não reindexa.
+		update_post_meta( $id, '_agenda_pediu_patrocinio', true );
+		delete_post_meta( $id, '_agenda_restrito' );
+		update_post_meta( $id, '_agenda_preco', 'x' );
+		delete_post_meta_by_key( '_agenda_preco' );
+		$this->assertSame( [], get_post_meta( $id, '_agenda_restrito', false ) );
 	}
 
 	public function test_hooks_ligados_no_plugin(): void {
