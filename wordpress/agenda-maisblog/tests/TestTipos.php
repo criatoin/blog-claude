@@ -106,4 +106,27 @@ class TestTipos extends AgendaTestCase {
 			$this->assertFalse( get_role( $r )->has_cap( 'agenda_patrocinio' ) );
 		}
 	}
+
+	public function test_meta_nao_e_gravavel_por_canais_externos(): void {
+		// O WP_UnitTestCase desregistra todas as meta keys ao fim de cada teste; registra de novo.
+		\MaisBlog\Agenda\Tipos::registrar();
+		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
+		wp_set_current_user( $curador );
+		$id    = Fabrica::evento();
+		$local = Fabrica::evento( [ 'local' => 'Bar X' ] );
+		$local = (int) get_post_meta( $local, '_agenda_local_id', true );
+		$chaves = 0;
+		foreach ( [ 'agenda_evento' => $id, 'agenda_local' => $local ] as $tipo => $post_id ) {
+			foreach ( array_keys( get_registered_meta_keys( 'post', $tipo ) ) as $chave ) {
+				if ( 0 !== strpos( $chave, '_agenda_' ) ) {
+					continue;
+				}
+				++$chaves;
+				foreach ( [ 'edit_post_meta', 'add_post_meta', 'delete_post_meta' ] as $cap ) {
+					$this->assertFalse( current_user_can( $cap, $post_id, $chave ), "$cap $chave" );
+				}
+			}
+		}
+		$this->assertGreaterThan( 20, $chaves );
+	}
 }

@@ -18,6 +18,11 @@ final class Tipos {
 	/** true enquanto o Instalador semeia as cidades fixas. */
 	public static bool $instalando = false;
 
+	/** Filtro de xmlrpc_allow_post_type_writes: a Agenda não aceita escrita externa. */
+	public static function bloquear_xmlrpc( $permitido, $tipo ) {
+		return in_array( $tipo, [ 'agenda_evento', 'agenda_local' ], true ) ? false : $permitido;
+	}
+
 	/** Filtro de pre_insert_term: cidades são fixas, só o instalador pode criá-las. */
 	public static function bloquear_cidade_nova( $termo, $taxonomia ) {
 		if ( 'agenda_cidade' !== $taxonomia || self::$instalando ) {
@@ -151,7 +156,7 @@ final class Tipos {
 					'type'              => $tipo_meta,
 					'show_in_rest'      => false,
 					'sanitize_callback' => $sanitize,
-					'auth_callback'     => static fn() => current_user_can( 'agenda_curar' ),
+					'auth_callback'     => '__return_false', // Nenhum canal externo (XML-RPC, REST, campos personalizados) grava; o PHP do plugin usa update_post_meta().
 				]
 			);
 		};

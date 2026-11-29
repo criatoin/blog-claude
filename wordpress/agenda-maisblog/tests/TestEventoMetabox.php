@@ -447,4 +447,21 @@ class TestEventoMetabox extends AgendaTestCase {
 			}
 		}
 	}
+
+	public function test_guard_atua_em_contexto_xmlrpc(): void {
+		$id = $this->rascunho();
+		wp_set_current_user( $this->curador );
+		add_filter( 'agenda_maisblog_contexto_externo', '__return_true' );
+		$this->assertTrue( EventoMetabox::contexto_externo() );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		remove_filter( 'agenda_maisblog_contexto_externo', '__return_true' );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+		$this->assertFalse( EventoMetabox::contexto_externo() );
+	}
+
+	public function test_xmlrpc_writes_desativados(): void {
+		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'agenda_evento' ) );
+		$this->assertFalse( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'agenda_local' ) );
+		$this->assertTrue( apply_filters( 'xmlrpc_allow_post_type_writes', true, 'post' ) );
+	}
 }

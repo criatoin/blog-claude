@@ -299,6 +299,12 @@ final class EventoMetabox {
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10, 2 );
 	}
 
+	/** Painel, cron, XML-RPC ou REST: contextos em que a guarda de publicação vale. */
+	public static function contexto_externo(): bool {
+		$externo = is_admin() || wp_doing_cron() || ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST );
+		return (bool) apply_filters( 'agenda_maisblog_contexto_externo', $externo );
+	}
+
 	/** O POST atual é o formulário completo deste evento (nonce válido, curador)? Então save_post valida depois. */
 	private static function e_formulario_do_evento( int $post_id ): bool {
 		$nonce = isset( $_POST[ self::NONCE_CAMPO ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::NONCE_CAMPO ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -314,7 +320,7 @@ final class EventoMetabox {
 		if ( 'agenda_evento' !== $post->post_type || ! in_array( $novo, $ativos, true ) || in_array( $antigo, $ativos, true ) ) {
 			return;
 		}
-		if ( ! ( is_admin() || wp_doing_cron() ) || get_post_meta( $post->ID, self::VALIDADO, true ) || self::e_formulario_do_evento( (int) $post->ID ) ) {
+		if ( ! self::contexto_externo() || get_post_meta( $post->ID, self::VALIDADO, true ) || self::e_formulario_do_evento( (int) $post->ID ) ) {
 			return;
 		}
 		self::atualizar_post( [ 'ID' => $post->ID, 'post_status' => 'draft' ] );
