@@ -16,6 +16,7 @@ final class Plugin {
 		Publico::iniciar();
 		add_action( 'admin_notices', [ Admin\Avisos::class, 'mostrar' ] );
 		Guarda::iniciar();
+		Patrocinio::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();
 	}

@@ -115,6 +115,7 @@ final class EventoDados {
 			wp_set_object_terms( $post_id, [ $campos['categoria'] ], 'agenda_categoria' );
 		}
 		self::tocar( $post_id );
+		Patrocinio::atualizar_restrito( $post_id );
 	}
 
 	/** Campos comparados no log de edição. */

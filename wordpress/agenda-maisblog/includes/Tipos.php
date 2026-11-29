@@ -209,6 +209,7 @@ final class Tipos {
 		$def( $ev, '_agenda_enviado_por_contato', 'string', $texto );
 		$def( $ev, '_agenda_pediu_patrocinio', 'boolean', $bool );
 		$def( $ev, '_agenda_nivel_patrocinio', 'string', $enum( [ 'nenhum', 'patrocinado', 'destaque_cidade', 'destaque_regional' ], 'nenhum' ) );
+		$def( $ev, '_agenda_restrito', 'boolean', $bool ); // derivada de Patrocinio::restrito()
 		$def( $ev, '_agenda_patrocinio_ate', 'string', $data );
 		$def( $ev, '_agenda_patrocinio_obs', 'string', $area );
 		$def( $ev, '_agenda_motivo_rejeicao', 'string', $area );
