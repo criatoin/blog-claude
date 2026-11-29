@@ -38,6 +38,8 @@ final class Patrocinio {
 		add_filter( 'wp_setup_nav_menu_item', [ self::class, 'ocultar_item_de_menu' ] );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_evento' ] );
 		add_action( 'wp_ajax_menu-quick-search', [ self::class, 'menu_item_de_restrito' ], 1 );
+		add_filter( 'wp_insert_post_data', [ self::class, 'proteger_item_salvo' ], 10, 2 );
+		add_filter( 'update_post_metadata', [ self::class, 'proteger_meta_do_item' ], 10, 3 );
 		foreach ( [ 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ] as $gancho ) {
 			add_action( $gancho, [ self::class, 'meta_mudou' ], 10, 3 );
 		}
@@ -70,12 +72,31 @@ final class Patrocinio {
 	 */
 	public static function reindexar(): int {
 		global $wpdb;
-		$ids = (array) $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'agenda_evento'" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		foreach ( $ids as $id ) {
-			self::atualizar_restrito( (int) $id );
-		}
-		return count( $ids );
+		$lote  = max( 1, (int) apply_filters( 'agenda_maisblog_reindexar_lote', self::LOTE_REINDEXAR ) );
+		$total = 0;
+		$ultimo = 0;
+		do {
+			$ids = array_map(
+				'intval',
+				(array) $wpdb->get_col(
+					$wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'agenda_evento' AND ID > %d ORDER BY ID ASC LIMIT %d", $ultimo, $lote )
+				)
+			);
+			if ( ! $ids ) {
+				break;
+			}
+			_prime_post_caches( $ids, false, true );
+			foreach ( $ids as $id ) {
+				self::atualizar_restrito( $id );
+			}
+			$total += count( $ids );
+			$ultimo = (int) end( $ids );
+		} while ( count( $ids ) === $lote );
+		return $total;
 	}
+
+	/** Eventos por rodada da reindexação (filtro agenda_maisblog_reindexar_lote). */
+	private const LOTE_REINDEXAR = 200;
 
 	/** Grava a derivada _agenda_restrito ('1' restrito, '0' livre; ausente = desconhecido = oculto). */
 	public static function atualizar_restrito( int $evento_id ): void {
@@ -226,6 +247,42 @@ final class Patrocinio {
 		return '';
 	}
 
+	/** O item de menu aponta para um evento que o usuário atual não pode ver? */
+	private static function item_aponta_para_oculto( int $item_id ): bool {
+		if ( $item_id <= 0 || 'nav_menu_item' !== get_post_type( $item_id ) ) {
+			return false;
+		}
+		$evento = (int) get_post_meta( $item_id, '_menu_item_object_id', true );
+		return 'agenda_evento' === get_post_meta( $item_id, '_menu_item_object', true )
+			&& $evento > 0 && 'agenda_evento' === get_post_type( $evento ) && ! self::pode_ver( get_current_user_id(), $evento );
+	}
+
+	/**
+	 * Salvar o menu (nav-menus.php) como não dono: o formulário posta os campos que escondemos em branco;
+	 * o que já estava gravado (rótulo, dica, descrição) é mantido byte a byte.
+	 */
+	public static function proteger_item_salvo( $dados, $postarr ) {
+		if ( ! is_array( $dados ) || 'nav_menu_item' !== ( $dados['post_type'] ?? '' ) || empty( $postarr['ID'] ) || ! self::item_aponta_para_oculto( (int) $postarr['ID'] ) ) {
+			return $dados;
+		}
+		$atual = get_post( (int) $postarr['ID'] );
+		if ( ! $atual ) {
+			return $dados;
+		}
+		$dados['post_title']   = wp_slash( $atual->post_title );
+		$dados['post_excerpt'] = wp_slash( $atual->post_excerpt );
+		$dados['post_content'] = wp_slash( $atual->post_content );
+		return $dados;
+	}
+
+	/** Idem para as metas do item que o formulário também devolve (classes, xfn, alvo, url). */
+	public static function proteger_meta_do_item( $verificacao, $objeto_id, $chave ) {
+		if ( null !== $verificacao || ! in_array( $chave, [ '_menu_item_classes', '_menu_item_xfn', '_menu_item_target', '_menu_item_url' ], true ) ) {
+			return $verificacao;
+		}
+		return self::item_aponta_para_oculto( (int) $objeto_id ) ? true : $verificacao;
+	}
+
 	/** Estamos numa tela de menus do painel (nav-menus.php ou as ações ajax dela)? */
 	private static function em_tela_de_menu(): bool {
 		if ( 'nav-menus.php' === ( $GLOBALS['pagenow'] ?? '' ) ) {
@@ -250,11 +307,16 @@ final class Patrocinio {
 		) {
 			return $item;
 		}
-		foreach ( [ 'title', 'post_title', 'label', 'url', 'attr_title', 'description' ] as $campo ) {
+		// Aparência que o núcleo dá a um item cujo objeto não existe (mesmo rótulo, sem link, inválido).
+		foreach ( [ 'post_title', 'label', 'url', 'attr_title', 'description' ] as $campo ) {
 			if ( isset( $item->$campo ) ) {
 				$item->$campo = '';
 			}
 		}
+		$tipo              = get_post_type_object( 'agenda_evento' );
+		$item->title       = sprintf( __( '#%d (no title)' ), (int) $item->object_id ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		$item->type_label  = $tipo ? $tipo->labels->singular_name : 'agenda_evento';
+		$item->_invalid    = true;
 		return $item;
 	}
 
@@ -269,7 +331,9 @@ final class Patrocinio {
 			return;
 		}
 		$id = (int) $_POST['ID']; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		if ( $id <= 0 || 'agenda_evento' !== get_post_type( $id ) || self::pode_ver( get_current_user_id(), $id ) ) {
+		$tipo_objeto = isset( $_POST['object_type'] ) && is_string( $_POST['object_type'] ) ? $_POST['object_type'] : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		// O núcleo só olha o ID neste ramo quando object_type é um post type; item de taxonomia fica com ele.
+		if ( ! post_type_exists( $tipo_objeto ) || $id <= 0 || 'agenda_evento' !== get_post_type( $id ) || self::pode_ver( get_current_user_id(), $id ) ) {
 			return;
 		}
 		if ( ! current_user_can( 'edit_theme_options' ) ) {

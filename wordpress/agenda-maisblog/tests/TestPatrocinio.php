@@ -11,11 +11,15 @@ use MaisBlog\Agenda\Recorrencia;
 class TestPatrocinio extends AgendaTestCase {
 
 
+	/** @var string|null */
+	private $pagenow_original = null;
+
 	private int $curador;
 	private int $dono;
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->pagenow_original = $GLOBALS['pagenow'] ?? null;
 		$this->curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
 		$this->dono    = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		( new \WP_User( $this->dono ) )->add_cap( 'agenda_patrocinio' );
@@ -24,7 +28,11 @@ class TestPatrocinio extends AgendaTestCase {
 	public function tear_down(): void {
 		get_role( 'editor' )->remove_cap( 'agenda_patrocinio' );
 		remove_all_filters( 'wp_redirect' );
-		unset( $GLOBALS['pagenow'] );
+		if ( null === $this->pagenow_original ) {
+			unset( $GLOBALS['pagenow'] );
+		} else {
+			$GLOBALS['pagenow'] = $this->pagenow_original;
+		}
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -555,10 +563,10 @@ class TestPatrocinio extends AgendaTestCase {
 				$_GET = [ 'post' => (string) $id, 'action' => $forma, '_wpnonce' => $nonce( $forma . '-post_' ) ];
 				break;
 			case 'deletepost':
-				$_POST = [ 'post_ID' => (string) $id, 'action' => 'deletepost' ];
+				$_POST = [ 'post_ID' => (string) $id, 'action' => 'deletepost', '_wpnonce' => $nonce( 'delete-post_' ) ];
 				break;
 			case 'preview':
-				$_GET = [ 'post' => (string) $id, 'action' => 'preview', 'wp-preview' => 'dopreview' ];
+				$_GET = [ 'post' => (string) $id, 'action' => 'preview', 'wp-preview' => 'dopreview', '_wpnonce' => $nonce( 'update-post_' ) ];
 				break;
 			case 'editpost':
 				$_POST = [ 'post_ID' => (string) $id, 'action' => 'editpost', '_wpnonce' => $nonce( 'update-post_' ) ];
@@ -574,7 +582,7 @@ class TestPatrocinio extends AgendaTestCase {
 
 	/** O que o post.php do núcleo enxergaria: existência do ID e a relação entre os campos. */
 	private function enxergado( string $forma = '' ): array {
-		$prefixos = [ 'trash' => 'trash-post_', 'untrash' => 'untrash-post_', 'delete' => 'delete-post_', 'editpost' => 'update-post_' ];
+		$prefixos = [ 'trash' => 'trash-post_', 'untrash' => 'untrash-post_', 'delete' => 'delete-post_', 'deletepost' => 'delete-post_', 'preview' => 'update-post_', 'editpost' => 'update-post_' ];
 		$id_visto = (int) ( $_GET['post'] ?? $_POST['post_ID'] ?? 0 );
 		$visto    = static function ( array $v ) use ( $prefixos, $forma, $id_visto ): array {
 			foreach ( $v as $k => $valor ) {
@@ -751,11 +759,11 @@ class TestPatrocinio extends AgendaTestCase {
 		$_POST = $_REQUEST = $post + [ 'action' => 'menu-quick-search' ];
 		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
 		// O admin-ajax.php real liga o handler do núcleo; os testes não carregam esse arquivo.
-		add_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search' );
+		add_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search', 1 ); // prioridade real do admin-ajax.php
 		try {
 			[ $saida ] = $this->ajax_como( static fn() => do_action( 'wp_ajax_menu-quick-search' ) );
 		} finally {
-			remove_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search' );
+			remove_action( 'wp_ajax_menu-quick-search', 'wp_ajax_menu_quick_search', 1 );
 		}
 		return $saida;
 	}
@@ -768,7 +776,9 @@ class TestPatrocinio extends AgendaTestCase {
 			$base = [ 'type' => 'get-post-item', 'object_type' => 'agenda_evento', 'response-format' => $formato ];
 			$a    = $this->menu_ajax( $admin, $base + [ 'ID' => $r ] );
 			$b    = $this->menu_ajax( $admin, $base + [ 'ID' => $falta ] );
-			$this->assertSame( str_replace( (string) $falta, '#', $b ), str_replace( (string) $r, '#', $a ), $formato );
+			// Só o ID pedido muda entre as duas respostas; troca por palavra inteira.
+			$norm = static fn( string $texto, int $id ) => (string) preg_replace( '/(?<!\d)' . $id . '(?!\d)/', '#', $texto );
+			$this->assertSame( $norm( $b, $falta ), $norm( $a, $r ), $formato );
 			$this->assertStringNotContainsString( 'agenda_evento', 'json' === $formato ? $a : '' );
 		}
 		// O dono continua vendo o item de verdade.
@@ -811,6 +821,215 @@ class TestPatrocinio extends AgendaTestCase {
 		update_post_meta( $id, '_agenda_preco', 'x' );
 		delete_post_meta_by_key( '_agenda_preco' );
 		$this->assertSame( [], get_post_meta( $id, '_agenda_restrito', false ) );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Rodada de correção 3                                                */
+	/* ------------------------------------------------------------------ */
+
+	/** Cria o item de menu de um evento com todos os campos de rótulo preenchidos pelo "dono". */
+	private function item_completo( int $evento_id ): array {
+		$menu = wp_create_nav_menu( 'Menu ' . wp_generate_password( 6, false ) );
+		$item = (int) wp_update_nav_menu_item(
+			$menu,
+			0,
+			[
+				'menu-item-title'       => 'Rotulo do Dono',
+				'menu-item-attr-title'  => 'Dica do Dono',
+				'menu-item-description' => 'Descricao do Dono',
+				'menu-item-classes'     => 'classe-a classe-b',
+				'menu-item-xfn'         => 'nofollow',
+				'menu-item-target'      => '_blank',
+				'menu-item-type'        => 'post_type',
+				'menu-item-object'      => 'agenda_evento',
+				'menu-item-object-id'   => $evento_id,
+				'menu-item-status'      => 'publish',
+			]
+		);
+		return [ $menu, $item ];
+	}
+
+	private function guardado( int $item ): array {
+		clean_post_cache( $item );
+		wp_cache_flush();
+		$p = get_post( $item );
+		return [
+			'titulo'    => $p->post_title,
+			'excerpt'   => $p->post_excerpt,
+			'conteudo'  => $p->post_content,
+			'classes'   => get_post_meta( $item, '_menu_item_classes', true ),
+			'xfn'       => get_post_meta( $item, '_menu_item_xfn', true ),
+			'target'    => get_post_meta( $item, '_menu_item_target', true ),
+			'url'       => get_post_meta( $item, '_menu_item_url', true ),
+			'objeto'    => get_post_meta( $item, '_menu_item_object_id', true ),
+		];
+	}
+
+	/** Os valores que o formulário de nav-menus.php posta de volta depois do plugin ter blanqueado a tela. */
+	private function postado_em_branco( int $evento_id ): array {
+		return [
+			'menu-item-title'       => '',
+			'menu-item-attr-title'  => '',
+			'menu-item-description' => '',
+			'menu-item-classes'     => '',
+			'menu-item-xfn'         => '',
+			'menu-item-target'      => '',
+			'menu-item-url'         => '',
+			'menu-item-type'        => 'post_type',
+			'menu-item-object'      => 'agenda_evento',
+			'menu-item-object-id'   => $evento_id,
+			'menu-item-status'      => 'publish',
+		];
+	}
+
+	public function test_salvar_menu_por_nao_dono_nao_apaga_os_campos_do_item_restrito(): void {
+		$r = $this->restrito( 'pending' );
+		wp_set_current_user( $this->dono );
+		[ $menu, $item ] = $this->item_completo( $r );
+		$antes = $this->guardado( $item );
+		$this->assertSame( 'Rotulo do Dono', $antes['titulo'] );
+		$this->assertSame( 'Descricao do Dono', $antes['conteudo'] );
+		$this->assertSame( 'Dica do Dono', $antes['excerpt'] );
+		$this->assertSame( [ 'classe-a', 'classe-b' ], $antes['classes'] );
+
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $admin );
+		$this->assertNotFalse( user_can( $admin, 'edit_theme_options' ) );
+		$resultado = wp_update_nav_menu_item( $menu, $item, $this->postado_em_branco( $r ) );
+		$this->assertSame( $item, $resultado );
+		$this->assertSame( $antes, $this->guardado( $item ) );
+
+		// O dono continua podendo alterar.
+		wp_set_current_user( $this->dono );
+		wp_update_nav_menu_item( $menu, $item, [ 'menu-item-title' => 'Novo Rotulo', 'menu-item-classes' => 'nova' ] + $this->postado_em_branco( $r ) );
+		$depois = $this->guardado( $item );
+		$this->assertSame( 'Novo Rotulo', $depois['titulo'] );
+		$this->assertSame( [ 'nova' ], $depois['classes'] );
+	}
+
+	public function test_salvar_menu_de_item_de_evento_livre_por_nao_dono_segue_normal(): void {
+		$n = $this->normal( 'publish' );
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $admin );
+		[ $menu, $item ] = $this->item_completo( $n );
+		wp_update_nav_menu_item( $menu, $item, [ 'menu-item-title' => 'Outro', 'menu-item-classes' => 'z' ] + $this->postado_em_branco( $n ) );
+		$g = $this->guardado( $item );
+		$this->assertSame( 'Outro', $g['titulo'] );
+		$this->assertSame( [ 'z' ], $g['classes'] );
+	}
+
+	public function test_get_post_item_com_object_type_de_taxonomia_nao_e_interceptado(): void {
+		global $wpdb;
+		$r      = $this->restrito( 'pending' );
+		$admin  = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		// Termo REAL com o mesmo número do ID do evento restrito (a colisão do achado).
+		$wpdb->insert( $wpdb->terms, [ 'term_id' => $r, 'name' => 'Termo Colisao', 'slug' => 'termo-colisao-' . $r ] );
+		$wpdb->insert( $wpdb->term_taxonomy, [ 'term_id' => $r, 'taxonomy' => 'category', 'description' => '', 'parent' => 0, 'count' => 0 ] );
+		clean_term_cache( $r, 'category' );
+		$this->assertSame( 'Termo Colisao', get_term( $r, 'category' )->name );
+		$pedido = [ 'type' => 'get-post-item', 'object_type' => 'category', 'response-format' => 'json', 'ID' => $r ];
+		$com    = $this->menu_ajax( $admin, $pedido );
+		remove_action( 'wp_ajax_menu-quick-search', [ Patrocinio::class, 'menu_item_de_restrito' ], 1 );
+		$sem = $this->menu_ajax( $admin, $pedido );
+		add_action( 'wp_ajax_menu-quick-search', [ Patrocinio::class, 'menu_item_de_restrito' ], 1 );
+		$this->assertSame( $sem, $com, 'taxonomia com ID igual ao do evento: caminho do núcleo intacto' );
+		$this->assertStringContainsString( 'Termo Colisao', $com, 'o termo real continua sendo respondido' );
+	}
+
+	public function test_get_post_item_com_outro_tipo_de_post_e_restrito_responde_como_inexistente(): void {
+		$r     = $this->restrito( 'pending' );
+		$falta = 987654321;
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$base  = [ 'type' => 'get-post-item', 'object_type' => 'page', 'response-format' => 'json' ];
+		$a     = json_decode( $this->menu_ajax( $admin, $base + [ 'ID' => $r ] ), true );
+		$b     = json_decode( $this->menu_ajax( $admin, $base + [ 'ID' => $falta ] ), true );
+		unset( $a['ID'], $b['ID'] );
+		$this->assertSame( $b, $a );
+		$this->assertFalse( $a['post_type'] );
+	}
+
+	public function test_adicionar_item_de_menu_de_restrito_e_igual_ao_de_objeto_inexistente(): void {
+		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
+		$r     = $this->restrito( 'pending' );
+		$falta = 987654321;
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		$menu  = wp_create_nav_menu( 'Menu Add ' . wp_generate_password( 4, false ) );
+
+		wp_set_current_user( $admin );
+		$_POST = $_REQUEST = [
+			'action'                     => 'add-menu-item',
+			'menu'                       => $menu,
+			'menu-settings-column-nonce' => wp_create_nonce( 'add-menu_item' ),
+			'menu-item'                  => [ -1 => [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $r, 'menu-item-title' => '' ] ],
+		];
+		// Restrito: pelo handler real do núcleo.
+		[ $saida_r ] = $this->ajax_como( 'wp_ajax_add_menu_item' );
+		$itens       = get_posts( [ 'post_type' => 'nav_menu_item', 'post_status' => 'any', 'numberposts' => 1, 'orderby' => 'ID', 'order' => 'DESC' ] );
+		// Inexistente: o handler do núcleo dá aviso de PHP com objeto ausente, então grava-se o item como ele grava.
+		$id_f = (int) wp_update_nav_menu_item( 0, 0, [ 'menu-item-type' => 'post_type', 'menu-item-object' => 'agenda_evento', 'menu-item-object-id' => $falta, 'menu-item-title' => '' ] );
+		$GLOBALS['pagenow'] = 'nav-menus.php';
+		$item_r = $this->montar( (int) $itens[0]->ID );
+		$item_f = $this->montar( $id_f );
+
+		$this->assertNotSame( '', $saida_r );
+		$this->assertStringNotContainsString( 'Pending', $saida_r );
+		$this->assertStringNotContainsString( 'Festival Patrocinado', $saida_r );
+		$this->assertTrue( ! empty( $item_f->_invalid ) );
+		$this->assertTrue( ! empty( $item_r->_invalid ), 'restrito marcado inválido como o inexistente' );
+		$this->assertSame( $item_f->type_label, $item_r->type_label );
+		$this->assertSame( $item_f->url, $item_r->url );
+		$this->assertSame( sprintf( '#%d (no title)', $falta ), $item_f->title );
+		$this->assertSame( sprintf( '#%d (no title)', $r ), $item_r->title );
+		$this->assertSame( $item_f->attr_title, $item_r->attr_title );
+		$this->assertSame( $item_f->description, $item_r->description );
+		// Item existente de restrito já gravado antes: mesma aparência na tela de menus.
+		$this->assertSame( '', $item_r->url );
+	}
+
+	public function test_reindexar_processa_em_lotes_ate_o_fim(): void {
+		$ids = [];
+		for ( $i = 0; $i < 8; $i++ ) {
+			$ids[] = 0 === $i % 2 ? $this->restrito( 'pending' ) : $this->normal( 'pending' );
+		}
+		foreach ( $ids as $id ) {
+			delete_post_meta( $id, '_agenda_restrito' );
+		}
+		$lotes = [];
+		$f     = static function () {
+			return 3;
+		};
+		add_filter( 'agenda_maisblog_reindexar_lote', $f );
+		add_filter(
+			'query',
+			static function ( $sql ) use ( &$lotes ) {
+				if ( str_contains( $sql, "post_type = 'agenda_evento'" ) && str_contains( $sql, 'LIMIT' ) ) {
+					$lotes[] = $sql;
+				}
+				return $sql;
+			}
+		);
+		$this->assertGreaterThanOrEqual( 8, Patrocinio::reindexar() );
+		remove_filter( 'agenda_maisblog_reindexar_lote', $f );
+		$this->assertGreaterThanOrEqual( 3, count( $lotes ), 'mais de uma rodada de consulta' );
+		foreach ( $ids as $i => $id ) {
+			$this->assertSame( 0 === $i % 2 ? '1' : '0', get_post_meta( $id, '_agenda_restrito', true ), 'evento ' . $i );
+		}
+	}
+
+	public function test_ativar_so_grava_a_versao_depois_de_reindexar(): void {
+		update_option( 'agenda_maisblog_versao', '0.1.0' );
+		$visto = null;
+		add_filter(
+			'agenda_maisblog_reindexar_lote',
+			static function ( $n ) use ( &$visto ) {
+				$visto = get_option( 'agenda_maisblog_versao' );
+				return $n;
+			}
+		);
+		$this->normal( 'pending' );
+		\MaisBlog\Agenda\Instalador::ativar();
+		$this->assertSame( '0.1.0', $visto, 'a versão ainda era a antiga durante a reindexação' );
+		$this->assertSame( AGENDA_MAISBLOG_VERSAO, get_option( 'agenda_maisblog_versao' ) );
 	}
 
 	public function test_hooks_ligados_no_plugin(): void {
