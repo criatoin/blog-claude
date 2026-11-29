@@ -40,8 +40,8 @@ class TestEventoMetabox extends AgendaTestCase {
 		];
 	}
 
-	private function evento( bool $capa = true ): int {
-		$id = Fabrica::evento( [ 'titulo' => 'Festival de Jazz' ] );
+	private function evento( bool $capa = true, string $status = 'publish' ): int {
+		$id = Fabrica::evento( [ 'titulo' => 'Festival de Jazz', 'status' => $status ] );
 		if ( $capa ) {
 			$anexo = self::factory()->attachment->create( [ 'post_mime_type' => 'image/jpeg', 'post_parent' => $id ] );
 			update_post_meta( $id, '_thumbnail_id', $anexo );
@@ -68,7 +68,7 @@ class TestEventoMetabox extends AgendaTestCase {
 	}
 
 	public function test_curador_nao_cadastra_pago(): void {
-		$id = $this->evento();
+		$id = $this->evento( true, 'draft' );
 		$r  = EventoMetabox::salvar( $id, $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 20' ] ), $this->curador );
 		$this->assertWPError( $r );
 		$this->assertSame( 'agenda_pago_sem_permissao', $r->get_error_code() );
@@ -87,7 +87,7 @@ class TestEventoMetabox extends AgendaTestCase {
 	}
 
 	public function test_regra_invalida_retorna_erro(): void {
-		$id = $this->evento();
+		$id = $this->evento( true, 'draft' );
 		$r  = EventoMetabox::salvar( $id, $this->dados( [ 'regra' => $this->regra( [ 'ate' => '2028-01-31' ] ) ] ), $this->curador );
 		$this->assertWPError( $r );
 		$this->assertSame( 'A repetição pode durar no máximo 12 meses.', $r->get_error_message() );
@@ -113,11 +113,21 @@ class TestEventoMetabox extends AgendaTestCase {
 	}
 
 	public function test_sem_capa_retorna_erro(): void {
-		$id = $this->evento( false );
+		$id = $this->evento( false, 'draft' );
 		$r  = EventoMetabox::salvar( $id, $this->dados(), $this->curador );
 		$this->assertWPError( $r );
 		$this->assertSame( 'agenda_sem_capa', $r->get_error_code() );
 		$this->assertSame( 'draft', get_post_status( $id ) );
+	}
+
+	public function test_erro_em_evento_no_ar_mantem_publicado_e_metas(): void {
+		$id = $this->evento();
+		$this->assertTrue( EventoMetabox::salvar( $id, $this->dados(), $this->curador ) );
+		$r = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => '', 'classificacao' => '18' ] ), $this->curador );
+		$this->assertWPError( $r );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertSame( 'livre', get_post_meta( $id, '_agenda_classificacao', true ) );
+		$this->assertCount( 4, Ocorrencias::do_evento( $id ) );
 	}
 
 	public function test_cidade_obrigatoria(): void {
@@ -246,7 +256,7 @@ class TestEventoMetabox extends AgendaTestCase {
 	}
 
 	public function test_save_pelo_hook_erro_vira_aviso(): void {
-		$id = $this->evento();
+		$id = $this->evento( true, 'draft' );
 		$this->preparar_save( $id, $this->curador, $this->dados( [ 'gratuito' => '0' ] ) );
 		EventoMetabox::ao_salvar_post( $id, get_post( $id ) );
 		$this->assertSame( 'draft', get_post_status( $id ) );
@@ -360,7 +370,7 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertCount( 4, Ocorrencias::do_evento( $id ) );
 		$this->assertNotEmpty( get_post_meta( $id, '_agenda_validado', true ) );
 
-		$id2 = $this->evento( false );
+		$id2 = $this->evento( false, 'draft' );
 		wp_update_post( [ 'ID' => $id2 ] + $futuro );
 		$this->preparar_save( $id2, $this->curador, $this->dados() );
 		EventoMetabox::ao_salvar_post( $id2, get_post( $id2 ) );

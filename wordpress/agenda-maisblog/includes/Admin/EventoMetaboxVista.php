@@ -21,6 +21,7 @@ final class EventoMetaboxVista {
 		$atual_c = is_array( $atual_c ) && $atual_c ? (string) $atual_c[0] : '';
 		$atual_k = is_array( $atual_k ) && $atual_k ? (string) $atual_k[0] : '';
 		$locais  = get_posts( [ 'post_type' => 'agenda_local', 'post_status' => 'publish', 'numberposts' => -1, 'orderby' => 'title', 'order' => 'ASC' ] );
+		$atual_l = (int) $meta( '_agenda_local_id' );
 		$gratuito = '' === (string) get_post_meta( $id, '_agenda_gratuito', true ) && 'auto-draft' === $post->post_status ? true : (bool) $meta( '_agenda_gratuito' );
 		$regra   = $meta( '_agenda_regra' );
 
@@ -51,8 +52,20 @@ final class EventoMetaboxVista {
 				<select id="agenda-local" name="agenda[local_id]">
 					<option value="0"><?php esc_html_e( 'Escolha…', 'agenda-maisblog' ); ?></option>
 					<?php foreach ( $locais as $l ) : ?>
-						<option value="<?php echo esc_attr( (string) $l->ID ); ?>" <?php selected( (int) $meta( '_agenda_local_id' ), $l->ID ); ?>><?php echo esc_html( $l->post_title ); ?></option>
+						<option value="<?php echo esc_attr( (string) $l->ID ); ?>" <?php selected( $atual_l, $l->ID ); ?>><?php echo esc_html( $l->post_title ); ?></option>
 					<?php endforeach; ?>
+					<?php
+					// O local atual do evento aparece sempre (um local novo ainda pendente não está na lista de publicados).
+					$ja_listado = in_array( $atual_l, wp_list_pluck( $locais, 'ID' ), true );
+					$local_novo = $atual_l && ! $ja_listado ? get_post( $atual_l ) : null;
+					if ( $local_novo && 'agenda_local' === $local_novo->post_type && 'trash' !== $local_novo->post_status ) :
+						?>
+						<?php
+						/* translators: %s: nome do local */
+						$rotulo = 'publish' === $local_novo->post_status ? $local_novo->post_title : sprintf( __( '%s (novo — aguardando aprovação)', 'agenda-maisblog' ), $local_novo->post_title );
+						?>
+						<option value="<?php echo esc_attr( (string) $local_novo->ID ); ?>" selected="selected"><?php echo esc_html( $rotulo ); ?></option>
+					<?php endif; ?>
 				</select>
 			</p>
 

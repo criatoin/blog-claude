@@ -1,0 +1,235 @@
+<?php
+namespace MaisBlog\Agenda;
+
+use MaisBlog\Agenda\Admin\Avisos;
+use MaisBlog\Agenda\Admin\EventoMetabox;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Guarda de publicação do evento. Atua ANTES da gravação (wp_insert_post_data), para que
+ * nenhum evento chegue a "publish/future" sem validação e para que uma edição inválida de
+ * um evento no ar não o derrube. A rede de segurança em transition_post_status cobre
+ * wp_publish_post(), que não passa pelo filtro.
+ *
+ * Único caminho do plugin para publicar um evento da comunidade: publicando_validado().
+ */
+final class Guarda {
+
+	private const ATIVOS   = [ 'publish', 'future' ];
+	private const VALIDADO = '_agenda_validado';
+
+	/** Profundidade do bypass (publicando_validado). */
+	private static int $bypass = 0;
+
+	/**
+	 * Estado por post nesta requisição: no_ar (bool), erro (WP_Error), capa (int),
+	 * validado (mixed), revertido (bool).
+	 *
+	 * @var array<int, array>
+	 */
+	private static array $estado = [];
+
+	public static function iniciar(): void {
+		add_filter( 'wp_insert_post_data', [ self::class, 'filtrar_dados' ], 20, 4 );
+		add_action( 'transition_post_status', [ self::class, 'guardar_transicao' ], 10, 3 );
+		add_filter( 'redirect_post_location', [ self::class, 'sem_mensagem_de_publicado' ], 10, 2 );
+		add_action( 'deleted_post_meta', [ self::class, 'capa_removida' ], 10, 3 );
+	}
+
+	/** Executa $fn com as guardas de publicação desligadas (profundidade contada; sempre restaura). */
+	public static function publicando_validado( callable $fn ) {
+		++self::$bypass;
+		try {
+			return $fn();
+		} finally {
+			--self::$bypass;
+		}
+	}
+
+	public static function em_bypass(): bool {
+		return self::$bypass > 0;
+	}
+
+	/** O POST atual é o formulário completo deste evento (nonce válido, curador)? Então save_post valida depois. */
+	public static function e_formulario_do_evento( int $post_id ): bool {
+		$nonce = isset( $_POST[ EventoMetabox::NONCE_CAMPO ] ) ? sanitize_text_field( wp_unslash( $_POST[ EventoMetabox::NONCE_CAMPO ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return '' !== $nonce && wp_verify_nonce( $nonce, EventoMetabox::NONCE_ACAO . '_' . $post_id ) && current_user_can( 'agenda_curar' ) && current_user_can( 'edit_post', $post_id );
+	}
+
+	public static function erro_previo( int $post_id ): ?\WP_Error {
+		$erro = self::$estado[ $post_id ]['erro'] ?? null;
+		return $erro instanceof \WP_Error ? $erro : null;
+	}
+
+	/** A guarda mudou o status (ou restaurou o conteúdo) nesta requisição? */
+	public static function foi_revertido( int $post_id ): bool {
+		return ! empty( self::$estado[ $post_id ]['revertido'] );
+	}
+
+	/** O evento já estava no ar antes da gravação em curso? Sem registro da guarda, vale o status atual. */
+	public static function estava_no_ar( int $post_id ): bool {
+		if ( isset( self::$estado[ $post_id ]['no_ar'] ) ) {
+			return (bool) self::$estado[ $post_id ]['no_ar'];
+		}
+		return in_array( get_post_status( $post_id ), self::ATIVOS, true );
+	}
+
+	/** Contexto de validação conforme a origem gravada (organizador: a regra do pago não vale). */
+	public static function contexto_validacao( int $post_id ): array {
+		return [ 'origem' => self::origem( $post_id ) ];
+	}
+
+	public static function origem( int $post_id, array $postarr = [] ): string {
+		$meta = $postarr['meta_input'] ?? null;
+		if ( is_array( $meta ) && isset( $meta['_agenda_origem'] ) ) {
+			return 'organizador' === $meta['_agenda_origem'] ? 'organizador' : 'curador';
+		}
+		return $post_id && 'organizador' === get_post_meta( $post_id, '_agenda_origem', true ) ? 'organizador' : 'curador';
+	}
+
+	private static function aviso( int $post_id, string $msg ): void {
+		$user = get_current_user_id();
+		if ( $user ) {
+			Avisos::adicionar( $user, $post_id, $msg );
+		}
+	}
+
+	private static function msg_formulario(): string {
+		return __( 'Este evento precisa ser salvo e validado pelo formulário completo antes de ser publicado.', 'agenda-maisblog' );
+	}
+
+	private static function msg_fila(): string {
+		return __( 'Eventos enviados pela comunidade são aprovados pela Fila.', 'agenda-maisblog' );
+	}
+
+	/**
+	 * wp_insert_post_data (prioridade 20): decide o status ANTES de gravar.
+	 * $data chega com barras (slashed), como no núcleo.
+	 */
+	public static function filtrar_dados( $data, $postarr, $bruto = [], $update = false ) {
+		if ( ! is_array( $data ) || ! is_array( $postarr ) || 'agenda_evento' !== ( $data['post_type'] ?? '' ) ) {
+			return $data;
+		}
+		$id = (int) ( $postarr['ID'] ?? 0 );
+		unset( self::$estado[ $id ] );
+		if ( self::em_bypass() ) {
+			return $data;
+		}
+		$antigo = $id ? (string) get_post_field( 'post_status', $id ) : '';
+		$no_ar  = in_array( $antigo, self::ATIVOS, true );
+		$dest   = (string) ( $data['post_status'] ?? '' );
+		if ( $id ) {
+			self::$estado[ $id ] = [ 'no_ar' => $no_ar ];
+		}
+		if ( ! in_array( $dest, self::ATIVOS, true ) ) {
+			return $data;
+		}
+		$origem = self::origem( $id, $postarr );
+
+		// Regra 2: a comunidade só publica pela Fila.
+		if ( ! $no_ar && 'organizador' === $origem ) {
+			$data['post_status'] = 'pending';
+			if ( $id ) {
+				self::$estado[ $id ]['revertido'] = true;
+			}
+			self::aviso( $id, self::msg_fila() );
+			return $data;
+		}
+
+		$formulario = $id && self::e_formulario_do_evento( $id );
+
+		// Regra 3: painel/cron/REST sem validação.
+		if ( ! $no_ar && 'organizador' !== $origem && EventoMetabox::contexto_externo() && ! ( $id && get_post_meta( $id, self::VALIDADO, true ) ) && ! $formulario ) {
+			$data['post_status'] = 'draft';
+			if ( $id ) {
+				self::$estado[ $id ]['revertido'] = true;
+			}
+			self::aviso( $id, self::msg_formulario() );
+			return $data;
+		}
+
+		// Regra 4: formulário completo, pré-valida antes de gravar.
+		if ( ! $formulario ) {
+			return $data;
+		}
+		$dados = isset( $_POST['agenda'] ) && is_array( $_POST['agenda'] ) ? wp_unslash( $_POST['agenda'] ) : []; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$ctx   = [ 'origem' => $origem ];
+		if ( isset( $postarr['_thumbnail_id'] ) && is_numeric( $postarr['_thumbnail_id'] ) ) {
+			$ctx['capa_id'] = (int) $postarr['_thumbnail_id'];
+		}
+		$erro = EventoDados::validar( $id, EventoDados::normalizar( $dados ), get_current_user_id(), $ctx );
+		if ( ! is_wp_error( $erro ) ) {
+			return $data;
+		}
+		self::$estado[ $id ]['erro']      = $erro;
+		self::$estado[ $id ]['revertido'] = true;
+		self::$estado[ $id ]['capa']      = (int) get_post_meta( $id, '_thumbnail_id', true );
+		self::$estado[ $id ]['validado']  = get_post_meta( $id, self::VALIDADO, true );
+		if ( $no_ar ) {
+			// Ruling 1: edição inválida de evento no ar não o derruba nem troca o conteúdo.
+			$atual                = get_post( $id );
+			$data['post_title']   = wp_slash( $atual->post_title );
+			$data['post_content'] = wp_slash( $atual->post_content );
+			$data['post_status']  = $atual->post_status;
+		} elseif ( 'organizador' !== $origem ) {
+			$data['post_status'] = 'draft';
+		}
+		return $data;
+	}
+
+	/** Devolve a capa e o carimbo de validação anteriores (o núcleo aplica a capa do POST depois do filtro). */
+	public static function restaurar_capa( int $post_id ): void {
+		$est = self::$estado[ $post_id ] ?? null;
+		if ( ! $est || ! array_key_exists( 'capa', $est ) ) {
+			return;
+		}
+		if ( $est['capa'] > 0 ) {
+			update_post_meta( $post_id, '_thumbnail_id', $est['capa'] );
+		} else {
+			delete_post_meta( $post_id, '_thumbnail_id' );
+		}
+		if ( '' !== $est['validado'] && null !== $est['validado'] && false !== $est['validado'] ) {
+			update_post_meta( $post_id, self::VALIDADO, $est['validado'] );
+		}
+	}
+
+	/**
+	 * Rede de segurança para wp_publish_post() e transições que não passam por
+	 * wp_insert_post_data. Mesmas regras 2 e 3.
+	 */
+	public static function guardar_transicao( string $novo, string $antigo, \WP_Post $post ): void {
+		if ( 'agenda_evento' !== $post->post_type || ! in_array( $novo, self::ATIVOS, true ) || in_array( $antigo, self::ATIVOS, true ) || self::em_bypass() ) {
+			return;
+		}
+		$id = (int) $post->ID;
+		if ( 'organizador' === self::origem( $id ) ) {
+			EventoMetabox::atualizar_post( [ 'ID' => $id, 'post_status' => 'pending' ] );
+			self::$estado[ $id ]['revertido'] = true;
+			self::aviso( $id, self::msg_fila() );
+			return;
+		}
+		if ( ! EventoMetabox::contexto_externo() || get_post_meta( $id, self::VALIDADO, true ) || self::e_formulario_do_evento( $id ) ) {
+			return;
+		}
+		EventoMetabox::atualizar_post( [ 'ID' => $id, 'post_status' => 'draft' ] );
+		self::$estado[ $id ]['revertido'] = true;
+		self::aviso( $id, self::msg_formulario() );
+	}
+
+	/** Sem "Evento publicado" quando a guarda reverteu ou recusou a gravação. */
+	public static function sem_mensagem_de_publicado( $location, $post_id ) {
+		$post_id = (int) $post_id;
+		if ( is_string( $location ) && ( self::foi_revertido( $post_id ) || self::erro_previo( $post_id ) ) ) {
+			return remove_query_arg( 'message', $location );
+		}
+		return $location;
+	}
+
+	/** Sem capa não há "validado": o evento precisa passar de novo pelo formulário. */
+	public static function capa_removida( $meta_ids, $object_id, $meta_key ): void {
+		if ( '_thumbnail_id' === $meta_key && 'agenda_evento' === get_post_type( (int) $object_id ) ) {
+			delete_post_meta( (int) $object_id, self::VALIDADO );
+		}
+	}
+}

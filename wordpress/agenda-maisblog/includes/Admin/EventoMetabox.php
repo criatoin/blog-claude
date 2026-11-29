@@ -2,6 +2,7 @@
 namespace MaisBlog\Agenda\Admin;
 
 use MaisBlog\Agenda\EventoDados;
+use MaisBlog\Agenda\Guarda;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
 use MaisBlog\Agenda\Recorrencia;
@@ -31,7 +32,6 @@ final class EventoMetabox {
 		add_action( 'admin_post_agenda_cancelar_serie', [ self::class, 'tratar_cancelar_serie' ] );
 		add_filter( 'use_block_editor_for_post_type', [ self::class, 'sem_editor_de_blocos' ], 10, 2 );
 		add_filter( 'wp_editor_settings', [ self::class, 'editor_texto_puro' ], 10, 2 );
-		add_action( 'transition_post_status', [ self::class, 'guardar_transicao' ], 10, 3 );
 		add_filter( 'wp_insert_post_empty_content', [ self::class, 'recusar_escrita_xmlrpc' ], 10, 2 );
 		add_filter( 'pre_delete_post', [ self::class, 'recusar_exclusao_xmlrpc' ], 10, 2 );
 		add_filter( 'pre_trash_post', [ self::class, 'recusar_exclusao_xmlrpc' ], 10, 2 );
@@ -90,12 +90,25 @@ final class EventoMetabox {
 		}
 		$dados = isset( $_POST['agenda'] ) && is_array( $_POST['agenda'] ) ? wp_unslash( $_POST['agenda'] ) : []; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
-		$ator = get_current_user_id();
+		$ator    = get_current_user_id();
+		$no_ar   = Guarda::estava_no_ar( $post_id );
+		$previo  = Guarda::erro_previo( $post_id );
+		if ( $previo ) {
+			// A guarda recusou antes de gravar: só o aviso; o evento no ar continua como estava.
+			if ( $no_ar ) {
+				Guarda::restaurar_capa( $post_id );
+			} else {
+				delete_post_meta( $post_id, self::VALIDADO );
+			}
+			Avisos::adicionar( $ator, $post_id, $previo->get_error_message() );
+			return;
+		}
 		if ( ! in_array( $post->post_status, [ 'publish', 'future' ], true ) ) {
-			// Rascunho: guarda os campos sem validar tudo, mas nunca um evento pago sem permissão.
+			// Rascunho/pendente: guarda os campos sem validar tudo, mas nunca um evento pago sem permissão
+			// (a regra do pago não vale para eventos da comunidade).
 			delete_post_meta( $post_id, self::VALIDADO );
 			$campos = EventoDados::normalizar( $dados );
-			if ( ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) ) {
+			if ( ! $campos['gratuito'] && ! user_can( $ator, 'agenda_patrocinio' ) && 'organizador' !== Guarda::origem( $post_id ) ) {
 				Avisos::adicionar( $ator, $post_id, EventoDados::msg_pago() );
 				return;
 			}
@@ -105,7 +118,6 @@ final class EventoMetabox {
 
 		$resultado = self::salvar( $post_id, $dados, $ator );
 		if ( is_wp_error( $resultado ) ) {
-			self::voltar_para_rascunho( $post_id );
 			Avisos::adicionar( $ator, $post_id, $resultado->get_error_message() );
 		}
 	}
@@ -127,10 +139,9 @@ final class EventoMetabox {
 		}
 		$campos = EventoDados::normalizar( $dados );
 
-		$erro = EventoDados::validar( $post_id, $campos, $ator );
+		$erro = EventoDados::validar( $post_id, $campos, $ator, Guarda::contexto_validacao( $post_id ) );
 		if ( is_wp_error( $erro ) ) {
-			delete_post_meta( $post_id, self::VALIDADO );
-			self::voltar_para_rascunho( $post_id );
+			self::falhou( $post_id );
 			return $erro;
 		}
 
@@ -138,8 +149,7 @@ final class EventoMetabox {
 			$datas = Recorrencia::gerar( $campos['regra'], wp_timezone() );
 			Ocorrencias::sincronizar( $post_id, $datas );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
-			delete_post_meta( $post_id, self::VALIDADO );
-			self::voltar_para_rascunho( $post_id );
+			self::falhou( $post_id );
 			return new \WP_Error( 'agenda_ocorrencias', $e->getMessage() );
 		}
 
@@ -177,7 +187,7 @@ final class EventoMetabox {
 	}
 
 	/** Atualiza o post sem disparar de novo o nosso próprio gancho. */
-	private static function atualizar_post( array $args ): void {
+	public static function atualizar_post( array $args ): void {
 		remove_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10 );
 		wp_update_post( $args );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10, 2 );
@@ -205,31 +215,6 @@ final class EventoMetabox {
 		return (bool) apply_filters( 'agenda_maisblog_contexto_externo', $externo );
 	}
 
-	/** O POST atual é o formulário completo deste evento (nonce válido, curador)? Então save_post valida depois. */
-	private static function e_formulario_do_evento( int $post_id ): bool {
-		$nonce = isset( $_POST[ self::NONCE_CAMPO ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::NONCE_CAMPO ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		return '' !== $nonce && wp_verify_nonce( $nonce, self::NONCE_ACAO . '_' . $post_id ) && current_user_can( 'agenda_curar' ) && current_user_can( 'edit_post', $post_id );
-	}
-
-	/**
-	 * Rede de segurança: no painel ou no cron, nenhum evento chega a publish/future sem ter
-	 * passado por salvar(). (Programático e WP-CLI ficam de fora de propósito.)
-	 */
-	public static function guardar_transicao( string $novo, string $antigo, \WP_Post $post ): void {
-		$ativos = [ 'publish', 'future' ];
-		if ( 'agenda_evento' !== $post->post_type || ! in_array( $novo, $ativos, true ) || in_array( $antigo, $ativos, true ) ) {
-			return;
-		}
-		if ( ! self::contexto_externo() || get_post_meta( $post->ID, self::VALIDADO, true ) || self::e_formulario_do_evento( (int) $post->ID ) ) {
-			return;
-		}
-		self::atualizar_post( [ 'ID' => $post->ID, 'post_status' => 'draft' ] );
-		$user = get_current_user_id();
-		if ( $user ) {
-			Avisos::adicionar( $user, (int) $post->ID, __( 'Este evento precisa ser salvo e validado pelo formulário completo antes de ser publicado.', 'agenda-maisblog' ) );
-		}
-	}
-
 	public static function sem_edicao_rapida( array $acoes, $post ): array {
 		if ( $post instanceof \WP_Post && 'agenda_evento' === $post->post_type ) {
 			unset( $acoes['inline hide-if-no-js'] );
@@ -242,7 +227,20 @@ final class EventoMetabox {
 		return $acoes;
 	}
 
+	/** Falha de validação em salvar(): evento que já estava no ar continua no ar; os demais voltam a rascunho. */
+	private static function falhou( int $post_id ): void {
+		if ( Guarda::estava_no_ar( $post_id ) ) {
+			return;
+		}
+		delete_post_meta( $post_id, self::VALIDADO );
+		self::voltar_para_rascunho( $post_id );
+	}
+
+	/** Eventos da comunidade nunca vão para rascunho pelo painel (só a Fila decide). */
 	private static function voltar_para_rascunho( int $post_id ): void {
+		if ( 'organizador' === Guarda::origem( $post_id ) ) {
+			return;
+		}
 		if ( in_array( get_post_status( $post_id ), [ 'publish', 'future', 'pending' ], true ) ) {
 			self::atualizar_post( [ 'ID' => $post_id, 'post_status' => 'draft' ] );
 		}
