@@ -335,6 +335,66 @@ class TestLocais extends AgendaTestCase {
 		$this->assertSame( '', get_post_meta( $id, '_agenda_rua', true ) );
 	}
 
+	/* --------------------- log, guarda e taxonomia -------------------- */
+
+	public function test_salvar_local_loga_editado_apenas_campos_alterados(): void {
+		$id = $this->local( 'Log Local' );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'americana', 'rua' => 'Rua A', 'bairro' => 'Centro' ] );
+		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'americana', 'rua' => 'Rua B', 'bairro' => 'Centro' ] );
+		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$log = Log::da_entidade( 'local', $id );
+		$this->assertSame( 'editado', $log[0]->acao );
+		$this->assertSame( [ 'rua' => 'Rua A' ], $log[0]->dados['antes'] );
+		$this->assertSame( [ 'rua' => 'Rua B' ], $log[0]->dados['depois'] );
+		$this->assertSame( $this->curador, (int) $log[0]->ator_user_id );
+	}
+
+	public function test_salvar_local_sem_mudanca_nao_loga(): void {
+		$id = $this->local( 'Sem Mudanca' );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'americana', 'rua' => 'Rua A' ] );
+		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$antes = count( Log::da_entidade( 'local', $id ) );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'americana', 'rua' => 'Rua A' ] );
+		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
+		$this->assertCount( $antes, Log::da_entidade( 'local', $id ) );
+	}
+
+	private function contexto_externo(): void {
+		add_filter( 'agenda_maisblog_contexto_externo', '__return_true' );
+		wp_set_current_user( $this->curador );
+	}
+
+	public function test_guarda_publicacao_local_sem_cidade_volta_para_rascunho(): void {
+		$this->contexto_externo();
+		$id = $this->local( 'Sem Cidade Guarda', 'draft' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+		$this->assertStringContainsString( 'cidade', $this->avisos( $id ) );
+	}
+
+	public function test_guarda_publicacao_local_com_cidade_permite(): void {
+		$this->contexto_externo();
+		$id = $this->local( 'Com Cidade Guarda', 'draft' );
+		wp_set_object_terms( $id, 'sumare', 'agenda_cidade' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	public function test_guarda_local_com_duas_cidades_volta_para_rascunho(): void {
+		$this->contexto_externo();
+		$id = $this->local( 'Duas Cidades', 'draft' );
+		wp_set_object_terms( $id, [ 'sumare', 'americana' ], 'agenda_cidade' );
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
+		$this->assertSame( 'draft', get_post_status( $id ) );
+	}
+
+	public function test_taxonomia_cidade_sem_ui_do_core(): void {
+		$tax = get_taxonomy( 'agenda_cidade' );
+		$this->assertFalse( $tax->meta_box_cb );
+		$this->assertFalse( $tax->show_in_quick_edit );
+	}
+
 	/* ----------------------------- metabox --------------------------- */
 
 	public function test_metabox_local_renderiza_sem_avisos(): void {

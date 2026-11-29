@@ -112,6 +112,8 @@ final class Tipos {
 				'hierarchical'      => false,
 				'show_in_rest'      => false,
 				'show_admin_column' => true,
+				'meta_box_cb'       => false, // cidade só pelo campo próprio de cada metabox
+				'show_in_quick_edit' => false,
 				'rewrite'           => [ 'slug' => 'agenda/cidade' ],
 				'capabilities'      => self::caps_termos(),
 			]
