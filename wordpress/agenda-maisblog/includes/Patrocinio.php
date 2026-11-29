@@ -241,7 +241,7 @@ final class Patrocinio {
 	/** Título de evento oculto some no painel (get_the_title em endpoints como o get-post-item do menu). */
 	public static function ocultar_titulo( $titulo, $id = 0 ) {
 		$usuario = get_current_user_id();
-		if ( ! $id || $usuario <= 0 || ! is_admin() || 'agenda_evento' !== get_post_type( (int) $id ) || 'publish' === get_post_status( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
+		if ( ! $id || $usuario <= 0 || 'agenda_evento' !== get_post_type( (int) $id ) || 'publish' === get_post_status( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
 			return $titulo; // publicado: o título já é público (spec 9)
 		}
 		return '';
@@ -291,6 +291,7 @@ final class Patrocinio {
 	}
 
 	/**
+	 * O tipo vem do post APONTADO (get_post_type), nunca de menu-item-object: o núcleo não confere esse rótulo.
 	 * wp_setup_nav_menu_item, em TODO contexto (site, painel, REST, ajax): item de menu que aponta para
 	 * evento que o usuário atual não pode ler (restrito não publicado para não dono, rascunho para o
 	 * visitante...) fica com a aparência que o núcleo dá a um item cujo objeto não existe: inválido (o site
@@ -301,7 +302,7 @@ final class Patrocinio {
 	public static function tratar_item_de_menu( $item ) {
 		if (
 			! is_object( $item ) || empty( $item->object_id )
-			|| 'post_type' !== ( $item->type ?? '' ) || 'agenda_evento' !== ( $item->object ?? '' )
+			|| 'post_type' !== ( $item->type ?? '' )
 		) {
 			return $item;
 		}

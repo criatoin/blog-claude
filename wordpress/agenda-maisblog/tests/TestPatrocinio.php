@@ -1138,6 +1138,55 @@ class TestPatrocinio extends AgendaTestCase {
 		$this->assertSame( (string) $n, (string) get_post_meta( $item, '_menu_item_object_id', true ) );
 	}
 
+	public function test_item_com_objeto_de_outro_tipo_apontando_para_evento_oculto_nao_vaza(): void {
+		$r = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Titulo Mascarado Segredo' ] );
+		$menu = wp_create_nav_menu( 'Menu Mascara ' . wp_generate_password( 4, false ) );
+		wp_update_nav_menu_item(
+			$menu,
+			0,
+			[
+				'menu-item-title'     => '',
+				'menu-item-type'      => 'post_type',
+				'menu-item-object'    => 'page', // rótulo de tipo errado: o núcleo não confere
+				'menu-item-object-id' => $r,
+				'menu-item-status'    => 'publish',
+			]
+		);
+		foreach ( [ 0, $this->curador ] as $user ) {
+			wp_set_current_user( $user );
+			set_current_screen( 'front' );
+			$this->assertCount( 0, (array) wp_get_nav_menu_items( $menu ), 'usuario ' . $user );
+			$html = (string) wp_nav_menu( [ 'menu' => $menu, 'echo' => false, 'container' => false ] );
+			$this->assertStringNotContainsString( 'Titulo Mascarado Segredo', $html, 'usuario ' . $user );
+		}
+		wp_set_current_user( $this->dono );
+		$itens = (array) wp_get_nav_menu_items( $menu );
+		$this->assertCount( 1, $itens );
+		$this->assertStringContainsString( 'Titulo Mascarado Segredo', (string) wp_nav_menu( [ 'menu' => $menu, 'echo' => false, 'container' => false ] ) );
+	}
+
+	public function test_titulo_de_evento_oculto_some_em_qualquer_contexto_para_usuario_logado(): void {
+		$r = $this->restrito( 'pending' );
+		wp_update_post( [ 'ID' => $r, 'post_title' => 'Titulo Customizer Segredo' ] );
+		$p = $this->restrito( 'publish' );
+		wp_update_post( [ 'ID' => $p, 'post_title' => 'Titulo Publicado Visivel' ] );
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		set_current_screen( 'front' );
+		$this->assertFalse( is_admin() );
+		wp_set_current_user( $admin );
+		$this->assertSame( '', apply_filters( 'the_title', 'Titulo Customizer Segredo', $r ) );
+		$this->assertSame( 'Titulo Publicado Visivel', apply_filters( 'the_title', 'Titulo Publicado Visivel', $p ) );
+		wp_set_current_user( 0 );
+		$this->assertSame( 'Titulo Customizer Segredo', apply_filters( 'the_title', 'Titulo Customizer Segredo', $r ) );
+		wp_set_current_user( $this->dono );
+		$this->assertSame( 'Titulo Customizer Segredo', apply_filters( 'the_title', 'Titulo Customizer Segredo', $r ) );
+		// Curador num evento livre (pode ler): intacto.
+		$n = $this->normal( 'pending', 'Titulo Livre Pendente' );
+		wp_set_current_user( $this->curador );
+		$this->assertSame( 'Titulo Livre Pendente', apply_filters( 'the_title', 'Titulo Livre Pendente', $n ) );
+	}
+
 	public function test_hooks_ligados_no_plugin(): void {
 		$this->assertNotFalse( has_filter( 'map_meta_cap', [ Patrocinio::class, 'mapear' ] ) );
 		$this->assertNotFalse( has_action( 'pre_get_posts', [ Patrocinio::class, 'filtrar_lista_do_painel' ] ) );
