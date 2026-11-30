@@ -85,6 +85,13 @@ class TestGuarda extends AgendaTestCase {
 		return $vistos;
 	}
 
+	/** B3: evento pago da comunidade é só do dono; quem o edita nesses testes é o dono (curador comum não pode). */
+	private function como_dono(): void {
+		$dono = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		( new \WP_User( $dono ) )->add_cap( 'agenda_patrocinio' );
+		wp_set_current_user( $dono );
+	}
+
 	private function da_comunidade( string $status = 'pending' ): int {
 		$id = $this->evento( $status );
 		update_post_meta( $id, '_agenda_origem', 'organizador' );
@@ -192,6 +199,7 @@ class TestGuarda extends AgendaTestCase {
 
 	public function test_pendente_da_comunidade_salvo_com_erro_continua_pendente(): void {
 		$id = $this->da_comunidade();
+		$this->como_dono();
 		$this->painel();
 		$this->preparar_form( $id, $this->dados( [ 'cidade' => '', 'gratuito' => '0', 'preco' => 'R$ 10' ] ) );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'pending' ] );
@@ -356,8 +364,9 @@ class TestGuarda extends AgendaTestCase {
 		$this->assertSame( 'pending', get_post_status( $outro ) );
 	}
 
-	public function test_rascunho_pago_da_comunidade_salvo_pelo_curador(): void {
+	public function test_rascunho_pago_da_comunidade_salvo_pelo_dono(): void {
 		$id = $this->da_comunidade( 'draft' );
+		$this->como_dono();
 		$this->painel();
 		$this->preparar_form( $id, $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 30' ] ) );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'draft' ] );

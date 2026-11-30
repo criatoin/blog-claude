@@ -912,7 +912,11 @@ class TestPatrocinio extends AgendaTestCase {
 
 	public function test_get_post_item_com_object_type_de_taxonomia_nao_e_interceptado(): void {
 		global $wpdb;
-		$r      = $this->restrito( 'pending' );
+		// ID livre nas DUAS tabelas (posts e terms): o teste passa sozinho ou na suíte inteira.
+		$livre  = 1000 + max( (int) $wpdb->get_var( "SELECT MAX(ID) FROM {$wpdb->posts}" ), (int) $wpdb->get_var( "SELECT MAX(term_id) FROM {$wpdb->terms}" ) );
+		$r      = (int) wp_insert_post( [ 'import_id' => $livre, 'post_type' => 'agenda_evento', 'post_status' => 'pending', 'post_title' => 'Festival Patrocinado' ] );
+		$this->assertSame( $livre, $r );
+		update_post_meta( $r, '_agenda_pediu_patrocinio', true );
 		$admin  = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		// Termo REAL com o mesmo número do ID do evento restrito (a colisão do achado).
 		$wpdb->insert( $wpdb->terms, [ 'term_id' => $r, 'name' => 'Termo Colisao', 'slug' => 'termo-colisao-' . $r ] );
@@ -1195,5 +1199,105 @@ class TestPatrocinio extends AgendaTestCase {
 		$this->assertNotFalse( has_filter( 'the_title', [ Patrocinio::class, 'ocultar_titulo' ] ) );
 		$this->assertNotFalse( has_filter( 'pre_months_dropdown_query', [ Patrocinio::class, 'meses_sem_restritos' ] ) );
 		$this->assertNotFalse( has_filter( 'wp_setup_nav_menu_item', [ Patrocinio::class, 'tratar_item_de_menu' ] ) );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Task 7: autor vê o título; B3 (pago de organizador é só do dono)    */
+	/* ------------------------------------------------------------------ */
+
+	private function de_organizador( bool $gratuito, string $status = 'pending', ?int $autor = null ): int {
+		$autor = $autor ?? self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		$id    = wp_insert_post(
+			[
+				'post_type'   => 'agenda_evento',
+				'post_status' => $status,
+				'post_title'  => 'Show do Organizador',
+				'post_author' => $autor,
+				'meta_input'  => [ '_agenda_origem' => 'organizador', '_agenda_gratuito' => $gratuito ],
+			]
+		);
+		return (int) $id;
+	}
+
+	public function test_autor_ve_o_titulo_do_proprio_restrito_pendente(): void {
+		$autor = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		$id    = wp_insert_post( [ 'post_type' => 'agenda_evento', 'post_status' => 'pending', 'post_title' => 'Meu Patrocinado', 'post_author' => $autor ] );
+		update_post_meta( $id, '_agenda_pediu_patrocinio', true );
+		wp_set_current_user( $autor );
+		$this->assertSame( 'Meu Patrocinado', get_the_title( $id ) );
+		wp_set_current_user( $this->curador );
+		$this->assertSame( '', get_the_title( $id ), 'outro curador continua vendo vazio' );
+		$outro = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		wp_set_current_user( $outro );
+		$this->assertSame( '', get_the_title( $id ), 'outro organizador também' );
+	}
+
+	public function test_pago_de_organizador_e_restrito_sem_pedido_de_patrocinio(): void {
+		$id = $this->de_organizador( false );
+		$this->assertTrue( Patrocinio::restrito( $id ) );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+		$this->assertFalse( Patrocinio::pode_ver( $this->curador, $id ) );
+		$this->assertTrue( Patrocinio::pode_ver( $this->dono, $id ) );
+		wp_set_current_user( $this->curador );
+		$this->assertFalse( current_user_can( 'edit_post', $id ) );
+		$this->assertNotContains( $id, $this->principal( [] ) );
+		wp_set_current_user( $this->dono );
+		$this->assertContains( $id, $this->principal( [] ) );
+	}
+
+	public function test_gratuito_de_organizador_nao_e_restrito(): void {
+		$id = $this->de_organizador( true );
+		$this->assertFalse( Patrocinio::restrito( $id ) );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+		wp_set_current_user( $this->curador );
+		$this->assertContains( $id, $this->principal( [] ) );
+	}
+
+	public function test_pago_cadastrado_por_curador_nao_muda(): void {
+		$id = Fabrica::evento( [ 'titulo' => 'Pago do Curador', 'gratuito' => false ] );
+		$this->assertFalse( Patrocinio::restrito( $id ), 'sem origem organizador a regra antiga vale' );
+		update_post_meta( $id, '_agenda_origem', 'curador' );
+		$this->assertFalse( Patrocinio::restrito( $id ) );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+	}
+
+	public function test_mudar_gratuito_recalcula_restrito(): void {
+		$id = $this->de_organizador( false );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+		update_post_meta( $id, '_agenda_gratuito', true );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ), 'pago -> gratuito' );
+		update_post_meta( $id, '_agenda_gratuito', false );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ), 'gratuito -> pago' );
+		delete_post_meta( $id, '_agenda_gratuito' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ), 'sem a meta conta como pago' );
+		add_post_meta( $id, '_agenda_gratuito', true );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ), 'added_post_meta' );
+	}
+
+	public function test_mudar_a_origem_recalcula_restrito(): void {
+		$id = Fabrica::evento( [ 'gratuito' => false ] );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+		update_post_meta( $id, '_agenda_origem', 'organizador' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+		delete_post_meta( $id, '_agenda_origem' );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+	}
+
+	public function test_apagar_gratuito_ou_origem_por_chave_reindexa(): void {
+		$id = $this->de_organizador( true );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+		delete_post_meta_by_key( '_agenda_gratuito' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+		delete_post_meta_by_key( '_agenda_origem' );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+	}
+
+	public function test_reindexar_cobre_a_regra_b3(): void {
+		global $wpdb;
+		$id = $this->de_organizador( false );
+		$wpdb->delete( $wpdb->postmeta, [ 'post_id' => $id, 'meta_key' => '_agenda_restrito' ] );
+		wp_cache_flush();
+		Patrocinio::reindexar();
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
 	}
 }

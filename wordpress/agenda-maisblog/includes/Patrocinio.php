@@ -15,7 +15,7 @@ final class Patrocinio {
 	public const META_RESTRITO = '_agenda_restrito';
 
 	/** Metas que mudam a decisão de restrição. */
-	private const CHAVES_FONTE = [ '_agenda_pediu_patrocinio', '_agenda_nivel_patrocinio', EventoDados::META_EDICAO ];
+	private const CHAVES_FONTE = [ '_agenda_pediu_patrocinio', '_agenda_nivel_patrocinio', EventoDados::META_EDICAO, '_agenda_gratuito', '_agenda_origem' ];
 
 	/** Caps de meta que a restrição bloqueia (meta-caps do núcleo e os nomes do tipo). */
 	private const CAPS_BLOQUEADAS = [
@@ -46,10 +46,14 @@ final class Patrocinio {
 	}
 
 	/**
-	 * O evento pediu ou tem patrocínio (inclusive em edição pendente)?
-	 * Ponto único da decisão B3: mudar a regra do que é restrito é mexer só aqui.
+	 * O evento pediu ou tem patrocínio (inclusive em edição pendente)? Ou é PAGO e veio de um organizador
+	 * (B3, decisão do dono: só ele aprova evento pago da comunidade; sem a meta de gratuito conta como pago).
+	 * Ponto único da decisão: mudar a regra do que é restrito é mexer só aqui.
 	 */
 	public static function restrito( int $evento_id ): bool {
+		if ( 'organizador' === get_post_meta( $evento_id, '_agenda_origem', true ) && '1' !== (string) get_post_meta( $evento_id, '_agenda_gratuito', true ) ) {
+			return true;
+		}
 		if ( get_post_meta( $evento_id, '_agenda_pediu_patrocinio', true ) ) {
 			return true;
 		}
@@ -238,10 +242,13 @@ final class Patrocinio {
 		return $novo;
 	}
 
-	/** Título de evento oculto some no painel (get_the_title em endpoints como o get-post-item do menu). */
+	/**
+	 * Título de evento oculto some no painel (get_the_title em endpoints como o get-post-item do menu).
+	 * O AUTOR do evento continua vendo o título do próprio envio.
+	 */
 	public static function ocultar_titulo( $titulo, $id = 0 ) {
 		$usuario = get_current_user_id();
-		if ( ! $id || $usuario <= 0 || 'agenda_evento' !== get_post_type( (int) $id ) || 'publish' === get_post_status( (int) $id ) || self::pode_ver( $usuario, (int) $id ) ) {
+		if ( ! $id || $usuario <= 0 || 'agenda_evento' !== get_post_type( (int) $id ) || 'publish' === get_post_status( (int) $id ) || self::pode_ver( $usuario, (int) $id ) || (int) get_post_field( 'post_author', (int) $id ) === $usuario ) {
 			return $titulo; // publicado: o título já é público (spec 9)
 		}
 		return '';
