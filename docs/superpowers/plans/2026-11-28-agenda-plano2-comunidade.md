@@ -179,6 +179,10 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
+> **Notas da revisão da Task 6 (30/11) para as Tasks 8a, 8b, 11 e 15:** (1) `Acesso::pedir_codigo/entrar` devem recusar `Organizador::bloqueado` e chamar `Organizador::criar_novo` **dentro de `Trava`** (corrida check-then-insert; o WP não tem índice único de e-mail); classificar a equipe com `Organizador::e_conta_da_equipe` (já normaliza espaços/caixa); ao bloquear, considerar `WP_Session_Tokens::destroy_all`. (2) `MeusEventos::cancelar`/`pedir_alteracao` devem recusar bloqueados. (3) Task 8b/11 decidem se `enviar`/`meus-eventos` exigem `e_so_organizador || e_conta_da_equipe` (hoje o portão é "logado + perfil completo": um assinante comum que complete o perfil entraria). (4) Organizador não edita a própria conta (cap `edit_user` negada + senhas de aplicação desligadas — Task 6, rodada 1).
+
+---
+
 ### Task 9: Upload seguro de imagens
 
 **Files:**
