@@ -14,6 +14,8 @@ final class Plugin {
 		add_action( 'init', [ Cron::class, 'garantir_agendamento' ] );
 		add_action( 'init', [ Instalador::class, 'verificar_versao' ], 30 );
 		Publico::iniciar();
+		Comunidade\Paginas::iniciar();
+		Comunidade\Organizador::iniciar();
 		add_action( 'admin_notices', [ Admin\Avisos::class, 'mostrar' ] );
 		Guarda::iniciar();
 		Patrocinio::iniciar();

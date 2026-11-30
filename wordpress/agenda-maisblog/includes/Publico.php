@@ -11,7 +11,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Telas públicas: rotas, guardas de visibilidade, templates e título.
  * A renderização fica em Vista\*; toda leitura de eventos passa por Consulta.
- * NÃO registra /agenda/entrar, /agenda/enviar, /agenda/meus-eventos (reservadas ao Plano 2).
+ * Também registra as três páginas da comunidade (/agenda/entrar|enviar|meus-eventos); o conteúdo e a
+ * proteção delas ficam em Comunidade\Paginas.
  */
 final class Publico {
 
@@ -19,6 +20,11 @@ final class Publico {
 
 	/** Regra da lista geral (chave de rewrite, como o WP a guarda e a reporta em $wp->matched_rule). */
 	public const REGRA_LISTA = '^agenda/?$';
+
+	/** Regra das páginas da comunidade (login, envio, meus eventos). */
+	public const REGRA_COMUNIDADE = '^agenda/(entrar|enviar|meus-eventos)/?$';
+
+	public const PAGINAS_COMUNIDADE = [ 'entrar', 'enviar', 'meus-eventos' ];
 
 	public static function iniciar(): void {
 		add_action( 'init', [ self::class, 'registrar_rotas' ], 20 );
@@ -51,6 +57,7 @@ final class Publico {
 	public static function registrar_rotas(): void {
 		add_rewrite_rule( self::REGRA_LISTA, 'index.php?agenda_pagina=lista', 'top' );
 		add_rewrite_rule( self::regra_cidade(), 'index.php?agenda_pagina=lista&agenda_cidade=$matches[1]', 'top' );
+		add_rewrite_rule( self::REGRA_COMUNIDADE, 'index.php?agenda_pagina=$matches[1]', 'top' );
 	}
 
 	/**
@@ -69,6 +76,8 @@ final class Publico {
 		unset( $vars['agenda_pagina'], $vars['agenda_cidade'] );
 		if ( self::REGRA_LISTA === $regra ) {
 			$vars['agenda_pagina'] = 'lista';
+		} elseif ( self::REGRA_COMUNIDADE === $regra && preg_match( '#^agenda/(entrar|enviar|meus-eventos)/?$#', (string) ( $wp->request ?? '' ), $m ) ) {
+			$vars['agenda_pagina'] = $m[1];
 		} elseif ( self::regra_cidade() === $regra && preg_match( '#^agenda/([^/]+)/?$#', (string) ( $wp->request ?? '' ), $m ) && isset( Tipos::CIDADES[ $m[1] ] ) ) {
 			$vars['agenda_pagina'] = 'lista';
 			$vars['agenda_cidade'] = $m[1];
@@ -80,9 +89,9 @@ final class Publico {
 		return array_merge( $vars, [ 'agenda_pagina', 'agenda_cidade' ] );
 	}
 
-	/** A rota da lista não é a home do blog: sem is_home/is_front_page, sem classes `home blog`. */
+	/** As rotas da agenda (lista e comunidade) não são a home do blog: sem is_home/is_front_page, sem classes `home blog`. */
 	public static function ajustar_flags_da_lista( $query ): void {
-		if ( $query instanceof \WP_Query && $query->is_main_query() && 'lista' === $query->get( 'agenda_pagina' ) ) {
+		if ( $query instanceof \WP_Query && $query->is_main_query() && self::e_pagina_agenda( $query ) ) {
 			$query->is_home    = false;
 			$query->is_archive = false;
 			$query->is_page    = false;
@@ -90,7 +99,7 @@ final class Publico {
 	}
 
 	public static function sem_404_na_lista( $preempt, $wp_query ) {
-		return ( $wp_query instanceof \WP_Query && 'lista' === $wp_query->get( 'agenda_pagina' ) ) ? true : $preempt;
+		return ( $wp_query instanceof \WP_Query && self::e_pagina_agenda( $wp_query ) ) ? true : $preempt;
 	}
 
 	public static function classes_do_corpo( $classes ): array {
@@ -169,9 +178,15 @@ final class Publico {
 		return 'lista' === get_query_var( 'agenda_pagina' );
 	}
 
-	/** A lista não usa a consulta principal do WP (só Consulta): evita rodar um SQL inútil de posts. */
+	/** Alguma rota própria da agenda (a lista ou uma página da comunidade)? Sem argumento, usa a consulta global. */
+	public static function e_pagina_agenda( ?\WP_Query $q = null ): bool {
+		$pagina = $q ? $q->get( 'agenda_pagina' ) : get_query_var( 'agenda_pagina' );
+		return is_string( $pagina ) && ( 'lista' === $pagina || in_array( $pagina, self::PAGINAS_COMUNIDADE, true ) );
+	}
+
+	/** As rotas da agenda não usam a consulta principal do WP (só Consulta): evita rodar um SQL inútil de posts. */
 	public static function pular_consulta_principal( $posts, $query ) {
-		if ( $query instanceof \WP_Query && $query->is_main_query() && 'lista' === $query->get( 'agenda_pagina' ) ) {
+		if ( $query instanceof \WP_Query && $query->is_main_query() && self::e_pagina_agenda( $query ) ) {
 			$query->found_posts   = 0;
 			$query->max_num_pages = 0;
 			return [];
@@ -291,7 +306,7 @@ final class Publico {
 	// --- Template, título, CSS ---------------------------------------------
 
 	private static function e_tela_publica(): bool {
-		return ! is_404() && ( self::e_lista() || is_singular( 'agenda_evento' ) || is_singular( 'agenda_local' ) );
+		return ! is_404() && ( self::e_pagina_agenda() || is_singular( 'agenda_evento' ) || is_singular( 'agenda_local' ) );
 	}
 
 	public static function template( $original ) {
@@ -301,6 +316,8 @@ final class Publico {
 		$arquivo = null;
 		if ( self::e_lista() ) {
 			$arquivo = 'agenda.php';
+		} elseif ( self::e_pagina_agenda() ) {
+			$arquivo = 'comunidade.php';
 		} elseif ( is_singular( 'agenda_evento' ) ) {
 			$arquivo = 'evento.php';
 		} elseif ( is_singular( 'agenda_local' ) ) {
@@ -322,6 +339,16 @@ final class Publico {
 					? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s — +blog', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] )
 					: __( 'Agenda — +blog', 'agenda-maisblog' )
 			);
+		}
+		$pagina = (string) get_query_var( 'agenda_pagina' );
+		if ( in_array( $pagina, self::PAGINAS_COMUNIDADE, true ) ) {
+			$nomes = [
+				'entrar'       => __( 'Entrar', 'agenda-maisblog' ),
+				'enviar'       => __( 'Enviar evento', 'agenda-maisblog' ),
+				'meus-eventos' => __( 'Meus eventos', 'agenda-maisblog' ),
+			];
+			// translators: %s: nome da página (Entrar, Enviar evento, Meus eventos)
+			return $limpo( sprintf( __( '%s — Agenda — +blog', 'agenda-maisblog' ), $nomes[ $pagina ] ) );
 		}
 		if ( is_singular( [ 'agenda_evento', 'agenda_local' ] ) ) {
 			// translators: %s: título do evento ou nome do local

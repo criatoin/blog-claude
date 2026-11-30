@@ -79,13 +79,6 @@ class TestPublico extends AgendaTestCase {
 		$this->assertTrue( is_404() );
 	}
 
-	public function test_nao_registra_rotas_do_plano_2(): void {
-		foreach ( [ 'entrar', 'enviar', 'meus-eventos' ] as $r ) {
-			$this->go_to( '/agenda/' . $r . '/' );
-			$this->assertSame( '', get_query_var( 'agenda_pagina' ), $r );
-		}
-	}
-
 	public function test_cidade_query_redireciona_301_para_caminho(): void {
 		$this->go_to( '/agenda/?cidade=sumare&preco=gratuito' );
 		$_GET = [ 'cidade' => 'sumare', 'preco' => 'gratuito' ]; // o go_to não preenche $_GET

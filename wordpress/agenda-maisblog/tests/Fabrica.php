@@ -56,6 +56,42 @@ final class Fabrica {
 		return $id;
 	}
 
+	/**
+	 * Cria um usuário só-organizador. Com $perfil=true já vem com o perfil completo (nome, WhatsApp, cidade,
+	 * "você é", aceite do aviso); $meta sobrescreve/acrescenta user meta (valor null apaga a chave).
+	 *
+	 * @param array $meta   User meta extra.
+	 * @param bool  $perfil Perfil completo?
+	 */
+	public static function organizador( array $meta = [], bool $perfil = true ): int {
+		$sufixo = strtolower( wp_generate_password( 8, false, false ) );
+		$id     = wp_insert_user(
+			[
+				'user_login' => 'orgteste' . $sufixo,
+				'user_email' => 'orgteste' . $sufixo . '@example.org',
+				'user_pass'  => wp_generate_password( 24 ),
+				'role'       => 'agenda_organizador',
+			]
+		);
+		if ( $perfil ) {
+			$meta += [
+				'first_name'            => 'Organizadora Teste',
+				'agenda_whatsapp'       => '19999998888',
+				'agenda_cidade'         => 'americana',
+				'agenda_voce_e'         => 'produtor',
+				'agenda_privacidade_em' => '2026-11-30 12:00:00',
+			];
+		}
+		foreach ( $meta as $chave => $valor ) {
+			if ( null === $valor ) {
+				delete_user_meta( $id, $chave );
+			} else {
+				update_user_meta( $id, $chave, $valor );
+			}
+		}
+		return (int) $id;
+	}
+
 	/** Grava post_password direto no banco (simula dado legado; o filtro do plugin impede pelo caminho normal). */
 	public static function forcar_senha( int $id, string $senha ): void {
 		global $wpdb;
