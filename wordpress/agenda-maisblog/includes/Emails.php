@@ -31,12 +31,20 @@ final class Emails {
 			'paragrafos' => array_values( array_map( 'strval', (array) ( $conteudo['paragrafos'] ?? [] ) ) ),
 			'linhas'     => (array) ( $conteudo['linhas'] ?? [] ),
 			'imagem'     => (string) ( $conteudo['imagem'] ?? '' ),
-			'botao'      => is_array( $conteudo['botao'] ?? null ) ? $conteudo['botao'] : null,
+			'botao'      => self::botao( $conteudo['botao'] ?? null ),
 			'site'       => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 		];
 		$html = self::renderizar( $vars );
 		// O Content-Type vai só neste envio (cabeçalho), nunca por filtro global.
 		return (bool) wp_mail( $para, $assunto, $html, [ 'Content-Type: text/html; charset=UTF-8' ] );
+	}
+
+	/** Botão só com texto E url preenchidos; senão nenhum (evita chave indefinida no layout). */
+	private static function botao( $botao ): ?array {
+		if ( ! is_array( $botao ) || ! isset( $botao['texto'], $botao['url'] ) || '' === trim( (string) $botao['texto'] ) || '' === trim( (string) $botao['url'] ) ) {
+			return null;
+		}
+		return [ 'texto' => (string) $botao['texto'], 'url' => (string) $botao['url'] ];
 	}
 
 	private static function renderizar( array $vars ): string {
@@ -190,12 +198,23 @@ final class Emails {
 	/**
 	 * Lembrete consolidado de pendentes.
 	 *
+	 * Só entram os eventos que o destinatário pode ver (restrito só para o dono; destinatário que não é
+	 * usuário recebe apenas os não restritos). Sem nenhum item visível, nada é enviado.
+	 *
 	 * @param int[] $itens IDs dos eventos pendentes (o título vem do post).
 	 */
 	public static function lembrete( string $para, array $itens ): bool {
-		$linhas = [];
-		foreach ( array_values( $itens ) as $i => $id ) {
-			$linhas[ (string) ( $i + 1 ) ] = self::titulo( (int) $id );
+		$usuario = get_user_by( 'email', strtolower( trim( $para ) ) );
+		$linhas  = [];
+		foreach ( $itens as $id ) {
+			$id = (int) $id;
+			if ( 'agenda_evento' !== get_post_type( $id ) || ( $usuario ? ! Patrocinio::pode_ver( (int) $usuario->ID, $id ) : Patrocinio::restrito( $id ) ) ) {
+				continue;
+			}
+			$linhas[ (string) ( count( $linhas ) + 1 ) ] = self::titulo( $id );
+		}
+		if ( ! $linhas ) {
+			return false;
 		}
 		return self::enviar(
 			$para,

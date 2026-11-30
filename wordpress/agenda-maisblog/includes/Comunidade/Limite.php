@@ -15,13 +15,43 @@ final class Limite {
 		return 'agenda_lim_' . substr( hash( 'sha256', $chave ), 0, 32 );
 	}
 
-	/** @return array{n:int,ate:int} Contador vigente (zerado se a janela passou). */
+	/**
+	 * Contador vigente (zerado se a janela passou), lido SEMPRE fresco: o cache de opções do PHP (e um
+	 * cache de objetos persistente) pode estar velho e faria duas requisições paralelas gravarem n+1 cada.
+	 *
+	 * @return array{n:int,ate:int}
+	 */
 	private static function ler( string $chave ): array {
-		$v = get_transient( self::transiente( $chave ) );
+		global $wpdb;
+		$nome = self::transiente( $chave );
+		if ( wp_using_ext_object_cache() ) {
+			$v = wp_cache_get( $nome, 'transient', true );
+		} else {
+			$bruto = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", '_transient_' . $nome ) );
+			$v     = null === $bruto ? false : maybe_unserialize( $bruto );
+		}
 		if ( is_array( $v ) && isset( $v['n'], $v['ate'] ) && (int) $v['ate'] > time() ) {
 			return [ 'n' => (int) $v['n'], 'ate' => (int) $v['ate'] ];
 		}
 		return [ 'n' => 0, 'ate' => 0 ];
+	}
+
+	/** Grava o contador (mesmo formato de um transiente do núcleo, para a limpeza de expirados) e limpa os caches de opções. */
+	private static function gravar( string $chave, int $n, int $ate ): void {
+		global $wpdb;
+		$nome  = self::transiente( $chave );
+		$valor = [ 'n' => $n, 'ate' => $ate ];
+		if ( wp_using_ext_object_cache() ) {
+			wp_cache_set( $nome, $valor, 'transient', max( 1, $ate - time() ) );
+			return;
+		}
+		$linhas = [ '_transient_' . $nome => maybe_serialize( $valor ), '_transient_timeout_' . $nome => (string) $ate ];
+		foreach ( $linhas as $opcao => $conteudo ) {
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", $opcao, $conteudo ) );
+			wp_cache_delete( $opcao, 'options' );
+		}
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
 	}
 
 	/** Gasta uma unidade. false = limite atingido (ou trava ocupada): nada é gasto. */
@@ -34,7 +64,7 @@ final class Limite {
 					return false;
 				}
 				$ate = $atual['ate'] > 0 ? $atual['ate'] : time() + max( 1, $janela_s );
-				set_transient( self::transiente( $chave ), [ 'n' => $atual['n'] + 1, 'ate' => $ate ], max( 1, $ate - time() ) );
+				self::gravar( $chave, $atual['n'] + 1, $ate );
 				return true;
 			}
 		);

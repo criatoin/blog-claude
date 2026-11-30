@@ -35,9 +35,8 @@ final class Fabrica {
 		if ( ! empty( $args['categoria'] ) ) {
 			wp_set_object_terms( $id, $args['categoria'], 'agenda_categoria' );
 		}
-		if ( isset( $args['gratuito'] ) ) {
-			update_post_meta( $id, '_agenda_gratuito', (bool) $args['gratuito'] );
-		}
+		// Explícito (gratuito por padrão): a meta ausente conta como PAGO e os testes não dependem desse acidente.
+		update_post_meta( $id, '_agenda_gratuito', (bool) ( $args['gratuito'] ?? true ) );
 		if ( isset( $args['cancelado'] ) ) {
 			update_post_meta( $id, '_agenda_cancelado', (bool) $args['cancelado'] );
 		}

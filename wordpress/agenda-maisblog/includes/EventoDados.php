@@ -57,15 +57,16 @@ final class EventoDados {
 	/**
 	 * Valida os campos normalizados.
 	 *
-	 * $ctx: origem ('curador' padrão | 'organizador': a regra do pago não se aplica),
+	 * $ctx: origem ('curador' padrão | 'organizador'), envio (true ESTRITO: só o código da própria
+	 * submissão do organizador, Task 11, passa isso; dispensa a regra do pago. Nunca vem de requisição.
+	 * Sem ele, curador sem agenda_patrocinio não torna pago nem evento da comunidade (B3)),
 	 * capa_id (ausente = capa do post; -1 ou 0 = sem capa), local_pendente_de (user id:
 	 * aceita local pendente cujo autor é esse usuário).
 	 *
 	 * @return true|\WP_Error
 	 */
 	public static function validar( int $post_id, array $campos, int $ator, array $ctx = [] ) {
-		$origem = $ctx['origem'] ?? 'curador';
-		if ( 'organizador' !== $origem && ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) ) {
+		if ( true !== ( $ctx['envio'] ?? false ) && ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) ) {
 			return new \WP_Error( 'agenda_pago_sem_permissao', self::msg_pago() );
 		}
 		$cidade = $campos['cidade'];

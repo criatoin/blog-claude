@@ -80,6 +80,20 @@ class TestTrava extends AgendaTestCase {
 		$this->assertFalse( $chamou, 'sem a trava a função não roda' );
 	}
 
+	public function test_filtro_so_nega_nunca_concede(): void {
+		$c    = $this->outra_conexao();
+		$nome = $c->real_escape_string( Trava::nome( 'z2' ) );
+		$c->query( "SELECT GET_LOCK('{$nome}', 0)" );
+		add_filter( 'agenda_maisblog_trava_obtida', '__return_true' );
+		$chamou = false;
+		$r      = Trava::executar( 'z2', static function () use ( &$chamou ) {
+			$chamou = true;
+		} );
+		$this->assertWPError( $r );
+		$this->assertFalse( $chamou, 'o filtro não concede a trava que o banco negou' );
+		$c->query( "SELECT RELEASE_LOCK('{$nome}')" );
+	}
+
 	public function test_trava_ocupada_de_verdade_em_outra_conexao(): void {
 		$c    = $this->outra_conexao();
 		$nome = $c->real_escape_string( Trava::nome( 'y' ) );
@@ -120,6 +134,38 @@ class TestTrava extends AgendaTestCase {
 		remove_all_filters( 'agenda_maisblog_trava_obtida' );
 		$this->assertTrue( Limite::disponivel( 'w', 1 ), 'nada foi contado' );
 		$this->assertTrue( Limite::consumir( 'w', 1, 60 ) );
+	}
+
+	/** Simula OUTRA requisição: grava o contador direto no banco, sem passar pelo cache de opções desta. */
+	private function outra_requisicao_grava( string $chave, int $n, int $janela_s ): void {
+		global $wpdb;
+		$nome = 'agenda_lim_' . substr( hash( 'sha256', $chave ), 0, 32 );
+		$ate  = time() + $janela_s;
+		foreach ( [ '_transient_' . $nome => maybe_serialize( [ 'n' => $n, 'ate' => $ate ] ), '_transient_timeout_' . $nome => (string) $ate ] as $opcao => $valor ) {
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", $opcao, $valor ) );
+		}
+	}
+
+	public function test_consumir_le_o_contador_fresco_mesmo_com_cache_velho(): void {
+		if ( wp_using_ext_object_cache() ) {
+			$this->markTestSkipped( 'Cenário do cache de opções do próprio PHP.' );
+		}
+		$this->assertTrue( Limite::consumir( 'fresco', 4, 60 ) );
+		$this->assertTrue( Limite::consumir( 'fresco', 4, 60 ) );
+		$this->assertTrue( Limite::consumir( 'fresco', 4, 60 ) ); // n = 3, e o cache desta requisição sabe disso
+		$this->assertTrue( Limite::disponivel( 'fresco', 4 ) );    // "verifica antes": enche o cache
+		$this->outra_requisicao_grava( 'fresco', 4, 60 );          // outra requisição chegou ao máximo
+		$this->assertFalse( Limite::consumir( 'fresco', 4, 60 ), 'lê o valor do banco dentro da trava, não o cache velho' );
+		$this->assertFalse( Limite::disponivel( 'fresco', 4 ) );
+	}
+
+	public function test_consumir_enxerga_contador_criado_por_outra_requisicao_apos_ausente_em_cache(): void {
+		if ( wp_using_ext_object_cache() ) {
+			$this->markTestSkipped( 'Cenário do cache de opções do próprio PHP.' );
+		}
+		$this->assertTrue( Limite::disponivel( 'novo', 1 ) ); // cacheia "ausente" (notoptions)
+		$this->outra_requisicao_grava( 'novo', 1, 60 );
+		$this->assertFalse( Limite::consumir( 'novo', 1, 60 ) );
 	}
 
 	public function test_chave_de_ip_nao_contem_o_ip(): void {

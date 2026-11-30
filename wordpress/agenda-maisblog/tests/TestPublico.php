@@ -445,7 +445,7 @@ class TestPublico extends AgendaTestCase {
 		$this->como_admin(
 			function () use ( $q ) {
 				for ( $i = 0; $i < 3; $i++ ) {
-					Fabrica::evento( [ 'titulo' => $q . ' ' . $i, 'regra' => $this->regra( '2026-12-10' ), 'cidade' => 'americana' ] );
+					Fabrica::evento( [ 'titulo' => $q . ' ' . $i, 'regra' => $this->regra( '2026-12-10' ), 'cidade' => 'americana', 'gratuito' => false ] );
 				}
 			}
 		);

@@ -106,10 +106,10 @@ final class EventoMetabox {
 		}
 		if ( ! in_array( $post->post_status, [ 'publish', 'future' ], true ) ) {
 			// Rascunho/pendente: guarda os campos sem validar tudo, mas nunca um evento pago sem permissão
-			// (a regra do pago não vale para eventos da comunidade).
+			// (vale também para eventos da comunidade: só o dono os torna pagos, B3).
 			delete_post_meta( $post_id, self::VALIDADO );
 			$campos = EventoDados::normalizar( $dados );
-			if ( ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) && 'organizador' !== Guarda::origem( $post_id ) ) {
+			if ( ! $campos['gratuito'] && ! Patrocinio::e_dono( $ator ) ) {
 				Avisos::adicionar( $ator, $post_id, EventoDados::msg_pago() );
 				return;
 			}

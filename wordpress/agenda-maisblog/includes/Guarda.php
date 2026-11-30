@@ -81,7 +81,7 @@ final class Guarda {
 		return in_array( get_post_status( $post_id ), self::ATIVOS, true );
 	}
 
-	/** Contexto de validação conforme a origem gravada (organizador: a regra do pago não vale). */
+	/** Contexto de validação conforme a origem gravada (sem 'envio': a regra do pago vale para o curador). */
 	public static function contexto_validacao( int $post_id ): array {
 		return [ 'origem' => self::origem( $post_id ) ];
 	}

@@ -321,7 +321,7 @@ class TestEventoMetabox extends AgendaTestCase {
 		update_post_meta( $id, '_agenda_validado', 1 );
 		$this->preparar_save( $id, $this->curador, $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 50' ] ) );
 		EventoMetabox::ao_salvar_post( $id, get_post( $id ) );
-		$this->assertSame( '', get_post_meta( $id, '_agenda_gratuito', true ) );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_gratuito', true ), 'continua gratuito (valor da Fabrica): o pago não foi gravado' );
 		$this->assertSame( '', get_post_meta( $id, '_agenda_preco', true ) );
 		$this->assertSame( '', get_post_meta( $id, '_agenda_validado', true ) );
 		$this->assertSame( 'draft', get_post_status( $id ) );

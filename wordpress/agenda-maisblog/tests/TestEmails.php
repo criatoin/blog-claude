@@ -193,14 +193,38 @@ class TestEmails extends AgendaTestCase {
 		$this->assertSame( [ 'dono@example.org' ], $this->destinos() );
 	}
 
-	public function test_lembrete_lista_titulos_e_abre_a_fila(): void {
+	public function test_lembrete_omite_restrito_para_nao_dono_e_lista_para_o_dono(): void {
 		[ $a ] = $this->evento( true, 'Pendente Restrito' );
 		[ $b ] = $this->evento( false, 'Pendente <b>Comum</b>' );
 		$this->assertTrue( Emails::lembrete( 'curador1@example.org', [ $a, $b ] ) );
 		$msg = $this->emails()[0]['message'];
-		$this->assertStringContainsString( 'Pendente Restrito', $msg );
+		$this->assertStringNotContainsString( 'Pendente Restrito', $msg );
 		$this->assertStringContainsString( 'Pendente &lt;b&gt;Comum&lt;/b&gt;', $msg );
 		$this->assertStringContainsString( esc_url( Links::pendentes() ), $msg );
+
+		$this->capturar_emails();
+		$this->assertTrue( Emails::lembrete( 'dono@example.org', [ $a, $b ] ) );
+		$this->assertStringContainsString( 'Pendente Restrito', $this->emails()[0]['message'] );
+		$this->assertStringContainsString( 'Pendente &lt;b&gt;Comum&lt;/b&gt;', $this->emails()[0]['message'] );
+
+		$this->capturar_emails();
+		$this->assertTrue( Emails::lembrete( 'desconhecido@example.org', [ $a, $b ] ) );
+		$this->assertStringNotContainsString( 'Pendente Restrito', $this->emails()[0]['message'], 'sem usuário: só os não restritos' );
+	}
+
+	public function test_lembrete_sem_itens_visiveis_nao_envia(): void {
+		[ $a ] = $this->evento( true, 'Pendente Restrito' );
+		$this->assertFalse( Emails::lembrete( 'curador1@example.org', [ $a ] ) );
+		$this->assertFalse( Emails::lembrete( 'dono@example.org', [] ) );
+		$this->assertSame( [], $this->emails() );
+	}
+
+	public function test_botao_incompleto_e_descartado_sem_aviso(): void {
+		$this->assertTrue( Emails::enviar( 'a@example.org', 'x', [ 'titulo' => 't', 'botao' => [ 'texto' => 'Sem url' ] ] ) );
+		$this->assertTrue( Emails::enviar( 'a@example.org', 'x', [ 'titulo' => 't', 'botao' => [ 'url' => 'https://example.org/' ] ] ) );
+		foreach ( $this->emails() as $e ) {
+			$this->assertStringNotContainsString( '<a href', $e['message'] );
+		}
 	}
 
 	public function test_content_type_nao_vaza(): void {

@@ -46,10 +46,11 @@ class TestEventoDados extends AgendaTestCase {
 		$this->assertSame( 'agenda_pago_sem_permissao', $r->get_error_code() );
 	}
 
-	public function test_validar_pago_origem_organizador_ok(): void {
+	public function test_validar_pago_com_contexto_envio_ok(): void {
 		$id = $this->evento_com_capa();
-		$r  = EventoDados::validar( $id, EventoDados::normalizar( $this->dados( [ 'gratuito' => '0' ] ) ), $this->curador, [ 'origem' => 'organizador' ] );
+		$r  = EventoDados::validar( $id, EventoDados::normalizar( $this->dados( [ 'gratuito' => '0' ] ) ), $this->curador, [ 'origem' => 'organizador', 'envio' => true ] );
 		$this->assertTrue( $r );
+		$this->assertWPError( EventoDados::validar( $id, EventoDados::normalizar( $this->dados( [ 'gratuito' => '0' ] ) ), $this->curador, [ 'origem' => 'organizador' ] ), 'origem sozinha não dispensa o pago (B3)' );
 	}
 
 	public function test_validar_aceita_local_pendente_do_mesmo_autor(): void {

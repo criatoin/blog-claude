@@ -53,7 +53,7 @@ class TestConsulta extends AgendaTestCase {
 		$regra = $this->unico( '2026-12-10' );
 		$a     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'americana', 'categoria' => 'musica', 'gratuito' => true ] );
 		$b     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'sumare', 'categoria' => 'teatro', 'gratuito' => false ] );
-		$c     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'americana', 'categoria' => 'teatro' ] );
+		$c     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'americana', 'categoria' => 'teatro', 'gratuito' => false ] );
 
 		$this->assertEqualsCanonicalizing( [ $a, $c ], $this->ids( $this->consulta( [ 'cidade' => 'americana' ] ) ) );
 		$this->assertSame( [ $b ], $this->ids( $this->consulta( [ 'cidade' => 'sumare' ] ) ) );

@@ -3,6 +3,7 @@ namespace MaisBlog\Agenda\Tests;
 
 use MaisBlog\Agenda\Admin\Avisos;
 use MaisBlog\Agenda\Admin\EventoMetabox;
+use MaisBlog\Agenda\EventoDados;
 use MaisBlog\Agenda\Guarda;
 use MaisBlog\Agenda\Log;
 use MaisBlog\Agenda\Ocorrencias;
@@ -204,7 +205,7 @@ class TestGuarda extends AgendaTestCase {
 		$this->preparar_form( $id, $this->dados( [ 'cidade' => '', 'gratuito' => '0', 'preco' => 'R$ 10' ] ) );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'pending' ] );
 		$this->assertSame( 'pending', get_post_status( $id ) );
-		$this->assertSame( 'R$ 10', get_post_meta( $id, '_agenda_preco', true ) ); // Pago da comunidade: sem a recusa do pago.
+		$this->assertSame( 'R$ 10', get_post_meta( $id, '_agenda_preco', true ) ); // Dono salvando evento pago da comunidade (B3): aceito; curador comum não consegue (testes abaixo).
 		$this->assertStringNotContainsString( 'Evento pago só pode', $this->avisos( $id ) );
 
 		// Tentar publicar com dados inválidos pelo caminho do curador: continua pendente e nada chega a publish.
@@ -516,5 +517,52 @@ class TestGuarda extends AgendaTestCase {
 		$outro = self::factory()->post->create();
 		wp_trash_post( $outro );
 		$this->assertSame( [], Log::da_entidade( 'evento', $outro ) );
+	}
+
+	/* ---------- B3: curador não torna pago um evento da comunidade ---------- */
+
+	private function tentar_pagar_como_curador( int $id, string $status ): void {
+		$this->painel();
+		$this->preparar_form( $id, $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 50' ] ) );
+		wp_update_post( [ 'ID' => $id, 'post_status' => $status ] );
+	}
+
+	public function test_curador_nao_torna_pago_evento_publicado_da_comunidade(): void {
+		$id = $this->evento_no_ar();
+		update_post_meta( $id, '_agenda_origem', 'organizador' );
+		$this->tentar_pagar_como_curador( $id, 'publish' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_gratuito', true ) );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_preco', true ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
+		$this->assertStringContainsString( 'Evento pago só pode', $this->avisos( $id ) );
+	}
+
+	public function test_curador_nao_torna_pago_evento_pendente_da_comunidade(): void {
+		$id = $this->da_comunidade( 'pending' );
+		$this->tentar_pagar_como_curador( $id, 'pending' );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_gratuito', true ) );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertStringContainsString( 'Evento pago só pode', $this->avisos( $id ) );
+	}
+
+	public function test_dono_torna_pago_evento_publicado_da_comunidade(): void {
+		$id = $this->evento_no_ar();
+		update_post_meta( $id, '_agenda_origem', 'organizador' );
+		$this->como_dono();
+		$this->tentar_pagar_como_curador( $id, 'publish' );
+		$this->assertSame( '', get_post_meta( $id, '_agenda_gratuito', true ) );
+		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
+	}
+
+	public function test_validar_so_dispensa_o_pago_com_o_contexto_envio(): void {
+		$id    = $this->da_comunidade( 'pending' );
+		$campos = EventoDados::normalizar( $this->dados( [ 'gratuito' => '0', 'preco' => 'R$ 50' ] ) );
+		$this->assertTrue( EventoDados::validar( $id, $campos, $this->curador, [ 'origem' => 'organizador', 'envio' => true ] ) );
+		foreach ( [ [ 'origem' => 'organizador' ], [ 'origem' => 'organizador', 'envio' => 'true' ], [ 'origem' => 'organizador', 'envio' => 1 ], [] ] as $ctx ) {
+			$r = EventoDados::validar( $id, $campos, $this->curador, $ctx );
+			$this->assertWPError( $r );
+			$this->assertSame( 'agenda_pago_sem_permissao', $r->get_error_code() );
+		}
 	}
 }
