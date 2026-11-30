@@ -23,7 +23,7 @@ final class Links {
 	public static function meus_eventos( array $args = [] ): string {
 		$url   = home_url( '/agenda/meus-eventos/' );
 		$certo = array_filter( $args, 'is_scalar' );
-		return $certo ? add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $certo ) ), $url ) : $url;
+		return $certo ? add_query_arg( self::codificar( $certo ), $url ) : $url;
 	}
 
 	/** Fila de pendentes: a lista nativa do painel. */
@@ -42,6 +42,15 @@ final class Links {
 	public static function volta_segura( string $volta ): string {
 		$relativa = self::normalizar_volta( $volta );
 		return null === $relativa ? self::meus_eventos() : home_url( $relativa );
+	}
+
+	/** Chaves e valores escalares codificados (add_query_arg não codifica). */
+	private static function codificar( array $args ): array {
+		$saida = [];
+		foreach ( $args as $chave => $valor ) {
+			$saida[ rawurlencode( (string) $chave ) ] = rawurlencode( (string) $valor );
+		}
+		return $saida;
 	}
 
 	/** Caminho (relativo à home) + query de uma volta permitida, ou null. Fragmento é descartado. */
@@ -81,7 +90,7 @@ final class Links {
 			wp_parse_str( $query, $args );
 			$certos = array_filter( $args, 'is_scalar' );
 			if ( $certos ) {
-				$relativa = add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $certos ) ), $relativa );
+				$relativa = add_query_arg( self::codificar( $certos ), $relativa );
 			}
 		}
 		return $relativa;

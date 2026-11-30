@@ -181,7 +181,13 @@ final class Publico {
 	/** Alguma rota própria da agenda (a lista ou uma página da comunidade)? Sem argumento, usa a consulta global. */
 	public static function e_pagina_agenda( ?\WP_Query $q = null ): bool {
 		$pagina = $q ? $q->get( 'agenda_pagina' ) : get_query_var( 'agenda_pagina' );
-		return is_string( $pagina ) && ( 'lista' === $pagina || in_array( $pagina, self::PAGINAS_COMUNIDADE, true ) );
+		return 'lista' === $pagina || '' !== self::pagina_comunidade( $q );
+	}
+
+	/** Página da comunidade da consulta (entrar/enviar/meus-eventos) ou ''. Única checagem da lista branca. */
+	public static function pagina_comunidade( ?\WP_Query $q = null ): string {
+		$pagina = $q ? $q->get( 'agenda_pagina' ) : get_query_var( 'agenda_pagina' );
+		return is_string( $pagina ) && in_array( $pagina, self::PAGINAS_COMUNIDADE, true ) ? $pagina : '';
 	}
 
 	/** As rotas da agenda não usam a consulta principal do WP (só Consulta): evita rodar um SQL inútil de posts. */
@@ -340,8 +346,8 @@ final class Publico {
 					: __( 'Agenda — +blog', 'agenda-maisblog' )
 			);
 		}
-		$pagina = (string) get_query_var( 'agenda_pagina' );
-		if ( in_array( $pagina, self::PAGINAS_COMUNIDADE, true ) ) {
+		$pagina = self::pagina_comunidade();
+		if ( '' !== $pagina ) {
 			$nomes = [
 				'entrar'       => __( 'Entrar', 'agenda-maisblog' ),
 				'enviar'       => __( 'Enviar evento', 'agenda-maisblog' ),

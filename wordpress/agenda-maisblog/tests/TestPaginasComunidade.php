@@ -98,6 +98,27 @@ class TestPaginasComunidade extends AgendaTestCase {
 		$this->assertArrayNotHasKey( 'noindex', apply_filters( 'wp_robots', [] ) );
 	}
 
+	public function test_nao_cachear_so_nas_tres_paginas(): void {
+		$chamadas = 0;
+		add_filter(
+			'agenda_maisblog_definir_donotcache',
+			static function () use ( &$chamadas ) {
+				++$chamadas;
+				return false; // não define a constante (ela vazaria para o resto do processo de teste)
+			}
+		);
+		foreach ( [ 'entrar', 'enviar', 'meus-eventos' ] as $i => $p ) {
+			$this->go_to( '/agenda/' . $p . '/' );
+			$this->despachar();
+			$this->assertSame( $i + 1, $chamadas, $p );
+		}
+		$this->go_to( '/agenda/' );
+		$this->despachar();
+		$this->go_to( '/agenda/americana/' );
+		$this->despachar();
+		$this->assertSame( 3, $chamadas );
+	}
+
 	public function test_enviar_sem_login_vai_para_entrar_com_volta(): void {
 		$_SERVER['REQUEST_URI'] = '/agenda/enviar/?editar=7';
 		$this->go_to( '/agenda/enviar/?editar=7' );

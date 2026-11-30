@@ -27,6 +27,8 @@ final class Organizador {
 	public static function iniciar(): void {
 		add_action( 'admin_init', [ self::class, 'bloquear_painel' ] );
 		add_filter( 'show_admin_bar', [ self::class, 'sem_barra' ], 99 );
+		add_filter( 'map_meta_cap', [ self::class, 'travar_propria_conta' ], 99, 4 );
+		add_filter( 'wp_is_application_passwords_available_for_user', [ self::class, 'sem_senhas_de_aplicativo' ], 10, 2 );
 	}
 
 	// --- Quem é quem -------------------------------------------------------
@@ -40,10 +42,15 @@ final class Organizador {
 	public static function e_conta_da_equipe( int|string $usuario_ou_email ): bool {
 		if ( is_int( $usuario_ou_email ) ) {
 			$usuario = $usuario_ou_email > 0 ? get_userdata( $usuario_ou_email ) : false;
-		} elseif ( is_string( $usuario_ou_email ) && is_email( $usuario_ou_email ) ) {
-			$usuario = get_user_by( 'email', $usuario_ou_email );
 		} else {
-			$usuario = false;
+			// Normaliza aqui dentro (get_user_by e criar_novo também tiram espaços): falha FECHADO, isto é,
+			// qualquer forma da string que ache uma conta da equipe conta como equipe, mesmo se não for um e-mail válido.
+			$bruto   = strtolower( trim( (string) $usuario_ou_email ) );
+			$usuario = '' !== $bruto ? get_user_by( 'email', $bruto ) : false;
+			if ( ! $usuario ) {
+				$limpo   = sanitize_email( $bruto );
+				$usuario = '' !== $limpo ? get_user_by( 'email', $limpo ) : false;
+			}
 		}
 		if ( ! $usuario ) {
 			return false;
@@ -237,6 +244,29 @@ final class Organizador {
 			wp_safe_redirect( Links::meus_eventos() );
 			exit;
 		}
+	}
+
+	/**
+	 * Organizador não edita, apaga nem altera papéis da PRÓPRIA conta (REST /users/me, profile.php):
+	 * trocar e-mail/senha por aí furaria a regra de que o acesso é só pelo código por e-mail e permitiria
+	 * assumir eventos ligados a outro e-mail. O perfil do plugin grava por PHP (salvar_perfil), sem caps.
+	 *
+	 * @param string[] $caps    Caps primitivas.
+	 * @param string   $cap     Cap pedida.
+	 * @param int      $user_id Usuário que pede.
+	 * @param array    $args    Argumentos (o primeiro é o ID do alvo).
+	 */
+	public static function travar_propria_conta( $caps, $cap, $user_id, $args ) {
+		if ( in_array( $cap, [ 'edit_user', 'delete_user', 'promote_user', 'remove_user' ], true )
+			&& isset( $args[0] ) && is_numeric( $args[0] ) && (int) $args[0] === (int) $user_id
+			&& self::e_so_organizador( (int) $user_id ) ) {
+			return [ 'do_not_allow' ];
+		}
+		return $caps;
+	}
+
+	public static function sem_senhas_de_aplicativo( $disponivel, $usuario ) {
+		return ( $usuario instanceof \WP_User && self::e_so_organizador( (int) $usuario->ID ) ) ? false : $disponivel;
 	}
 
 	public static function sem_barra( $mostrar ) {

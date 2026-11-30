@@ -54,6 +54,19 @@ class TestOrganizador extends AgendaTestCase {
 		$this->assertTrue( Organizador::e_conta_da_equipe( strtoupper( get_userdata( $curador )->user_email ) ) );
 		$this->assertFalse( Organizador::e_conta_da_equipe( get_userdata( Fabrica::organizador() )->user_email ) );
 		$this->assertFalse( Organizador::e_conta_da_equipe( 'ninguem@example.org' ) );
+
+		// O e-mail é normalizado dentro do método: espaço, tab, quebra de linha e caixa não escondem a equipe.
+		$email = get_userdata( $curador )->user_email;
+		foreach ( [ ' ' . $email . ' ', "	" . $email . "
+", "
+" . $email, strtoupper( $email ), ucfirst( $email ) . ' ' ] as $variante ) {
+			$this->assertTrue( Organizador::e_conta_da_equipe( $variante ), json_encode( $variante ) );
+		}
+		$this->assertFalse( Organizador::e_conta_da_equipe( ' ninguem@example.org ' ) );
+		$this->assertFalse( Organizador::e_conta_da_equipe( "nao e email 	" ) );
+		$comum = get_userdata( Fabrica::organizador() )->user_email;
+		$this->assertFalse( Organizador::e_conta_da_equipe( '  ' . $comum . "
+" ) );
 		$this->assertFalse( Organizador::e_conta_da_equipe( '' ) );
 	}
 
@@ -297,5 +310,53 @@ class TestOrganizador extends AgendaTestCase {
 		$this->assertTrue( apply_filters( 'show_admin_bar', true ) );
 		wp_set_current_user( $this->usuario( 'administrator' ) );
 		$this->assertTrue( apply_filters( 'show_admin_bar', true ) );
+	}
+
+	// --- Organizador não mexe na própria conta (REST, perfil, senhas de aplicativo) ---------------
+
+	private function rest( string $metodo, string $rota, array $params = [] ): \WP_REST_Response {
+		global $wp_rest_server;
+		$wp_rest_server = new \WP_REST_Server();
+		do_action( 'rest_api_init' );
+		$req = new \WP_REST_Request( $metodo, $rota );
+		$req->set_body_params( $params );
+		return rest_do_request( $req );
+	}
+
+	public function test_organizador_nao_edita_a_propria_conta_pelo_rest(): void {
+		$id = Fabrica::organizador();
+		wp_set_current_user( $id );
+		$antes = get_userdata( $id );
+		$r     = $this->rest( 'POST', '/wp/v2/users/me', [ 'email' => 'terceiro@example.org', 'password' => 'Nova-senha-123!' ] );
+		$this->assertSame( 403, $r->get_status() );
+		clean_user_cache( $id );
+		$depois = get_userdata( $id );
+		$this->assertSame( $antes->user_email, $depois->user_email );
+		$this->assertSame( $antes->user_pass, $depois->user_pass );
+
+		foreach ( [ 'edit_user', 'delete_user', 'promote_user', 'remove_user' ] as $cap ) {
+			$this->assertFalse( user_can( $id, $cap, $id ), $cap );
+		}
+		$this->assertFalse( wp_is_application_passwords_available_for_user( $id ) );
+
+		// Outro usuário (curador) continua podendo editar o organizador: a trava é só sobre a própria conta.
+		$this->assertTrue( user_can( $this->usuario( 'administrator' ), 'edit_user', $id ) );
+		// O perfil do plugin segue funcionando (grava por PHP, sem passar por caps).
+		$this->assertTrue( Organizador::salvar_perfil( $id, $this->dados() ) );
+	}
+
+	public function test_assinante_e_curador_mantem_edicao_da_propria_conta(): void {
+		foreach ( [ 'subscriber', 'agenda_curador' ] as $papel ) {
+			$id = $this->usuario( $papel );
+			wp_set_current_user( $id );
+			$this->assertTrue( user_can( $id, 'edit_user', $id ), $papel );
+			$r = $this->rest( 'POST', '/wp/v2/users/me', [ 'description' => 'minha bio' ] );
+			$this->assertSame( 200, $r->get_status(), $papel );
+			$this->assertTrue( wp_is_application_passwords_available_for_user( $id ), $papel );
+		}
+		// Assinante que também recebeu o papel de organizador passa a valer como organizador.
+		$id = $this->usuario( 'subscriber' );
+		Organizador::tornar_organizador( $id );
+		$this->assertFalse( user_can( $id, 'edit_user', $id ) );
 	}
 }

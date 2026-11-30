@@ -18,8 +18,7 @@ final class Paginas {
 
 	/** Página da comunidade da requisição atual, ou '' (outra tela). */
 	public static function atual(): string {
-		$pagina = (string) get_query_var( 'agenda_pagina' );
-		return in_array( $pagina, Publico::PAGINAS_COMUNIDADE, true ) ? $pagina : '';
+		return Publico::pagina_comunidade();
 	}
 
 	public static function despachar(): void {
@@ -55,6 +54,17 @@ final class Paginas {
 	public static function sem_cache(): void {
 		do_action( 'agenda_maisblog_sem_cache' );
 		nocache_headers();
+		self::definir_nao_cachear();
+	}
+
+	/**
+	 * Plugins de cache de página (WP Rocket e outros) respeitam a constante e não leem os cabeçalhos.
+	 * O filtro é o ponto de teste: devolver false impede o define (uma constante vaza para o processo todo).
+	 */
+	public static function definir_nao_cachear(): void {
+		if ( apply_filters( 'agenda_maisblog_definir_donotcache', true ) && ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
 	}
 
 	/** Miolo da página, fornecido por filtro (Tasks 8, 10, 14). */
