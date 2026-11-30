@@ -2,6 +2,7 @@
 namespace MaisBlog\Agenda\Tests;
 
 use MaisBlog\Agenda\Comunidade\Acesso;
+use MaisBlog\Agenda\Comunidade\Limite;
 use MaisBlog\Agenda\Comunidade\Organizador;
 use MaisBlog\Agenda\Instalador;
 use MaisBlog\Agenda\Trava;
@@ -23,6 +24,7 @@ class TestAcesso extends AgendaTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->reiniciar_estatico();
 		$this->cookies = [];
 		$this->sessoes = [];
 		unset( $_COOKIE[ Acesso::COOKIE ] );
@@ -53,6 +55,7 @@ class TestAcesso extends AgendaTestCase {
 		}
 		unset( $_COOKIE[ Acesso::COOKIE ], $_COOKIE[ LOGGED_IN_COOKIE ] );
 		remove_all_filters( 'salt' );
+		$this->reiniciar_estatico();
 		parent::tear_down();
 	}
 
@@ -799,5 +802,112 @@ class TestAcesso extends AgendaTestCase {
 		$linhas = (array) $wpdb->get_results( "SELECT * FROM {$tabela}" );
 		$this->assertStringNotContainsString( $email, wp_json_encode( $linhas ) );
 		$this->assertStringNotContainsString( $codigo, wp_json_encode( $linhas ) );
+	}
+
+	// --- Rodada de correção 1 ----------------------------------------------
+
+	/** Chave de Limite como o Acesso monta (reflexão no HMAC privado): prefixo + 32 primeiros do resumo. */
+	private function chave_limite( string $prefixo, string $finalidade, string $dado ): string {
+		$m = new \ReflectionMethod( Acesso::class, 'resumo' );
+		$m->setAccessible( true );
+		return $prefixo . ':' . substr( $m->invoke( null, $finalidade, $dado ), 0, 32 );
+	}
+
+	private function reiniciar_estatico(): void {
+		$p = new \ReflectionProperty( Acesso::class, 'provados' );
+		$p->setAccessible( true );
+		$p->setValue( null, [] );
+		$p = new \ReflectionProperty( Acesso::class, 'entrando' );
+		$p->setAccessible( true );
+		$p->setValue( null, 0 );
+	}
+
+	public function test_cookies_inventados_nao_esgotam_o_orcamento_da_vitima(): void {
+		$org = Fabrica::organizador();
+		$email = $this->email_de( $org );
+		[ $token, $codigo ] = $this->fluxo( $email );
+		$atacante = '203.0.113.200';
+
+		$erros = [];
+		for ( $i = 0; $i < 50; $i++ ) {
+			$this->usar_cookie( bin2hex( random_bytes( 24 ) ) );
+			$r = Acesso::verificar( $email, '000000', $atacante );
+			$this->assertWPError( $r );
+			$erros[ $r->get_error_code() . '|' . $r->get_error_message() ] = true;
+		}
+		$this->assertCount( 1, $erros, 'sempre a mesma resposta' );
+		$this->assertTrue( Limite::disponivel( $this->chave_limite( 'acesso_fe', 'email', $email ), 10 ), 'orçamento da vítima intacto' );
+		$this->assertTrue( Limite::disponivel( $this->chave_limite( 'acesso_fd', 'email', $email ), 30 ) );
+		$this->assertFalse( Limite::disponivel( $this->chave_limite( 'acesso_nr', 'ip', $atacante ), 30 ), 'o IP que só erra cookie estoura o próprio orçamento' );
+		$this->assertTrue( Limite::disponivel( $this->chave_limite( 'acesso_fi', 'ip', $atacante ), 20 ), 'e não gasta o de falhas reais' );
+
+		// O IP que estourou o orçamento "sem registro" é recusado até com um código real.
+		$outro = Fabrica::organizador();
+		[ $t_outro, $c_outro ] = $this->fluxo( $this->email_de( $outro ), '198.51.100.99' );
+		$this->usar_cookie( $t_outro );
+		$this->assertWPError( Acesso::verificar( $this->email_de( $outro ), $c_outro, $atacante ), 'IP esgotado: recusado igual' );
+
+		$this->usar_cookie( $token );
+		$this->assertSame( $org, Acesso::verificar( $email, $codigo, self::IP ), 'o código legítimo da vítima segue valendo' );
+	}
+
+	public function test_falhas_reais_contam_no_email_do_registro_e_nao_no_digitado(): void {
+		$vitima = $this->email_de( Fabrica::organizador() );
+		$ator   = $this->email_de( Fabrica::organizador() );
+		[ $token, $codigo ] = $this->fluxo( $ator, '198.51.100.71' );
+		$this->usar_cookie( $token );
+		for ( $i = 0; $i < 4; $i++ ) { // digita o e-mail da vítima com o registro do próprio atacante
+			$this->assertWPError( Acesso::verificar( $vitima, $this->errado( $codigo ), self::IP ) );
+		}
+		$this->assertTrue( Limite::disponivel( $this->chave_limite( 'acesso_fe', 'email', $vitima ), 1 ), 'nada na conta da vítima' );
+		$this->assertFalse( Limite::disponivel( $this->chave_limite( 'acesso_fe', 'email', $ator ), 4 ), 'as 4 falhas ficam no e-mail do registro' );
+		$this->assertFalse( Limite::disponivel( $this->chave_limite( 'acesso_fi', 'ip', self::IP ), 4 ) );
+	}
+
+	public function test_teto_diario_de_falhas_por_email(): void {
+		$org = Fabrica::organizador();
+		$email = $this->email_de( $org );
+		[ $token, $codigo ] = $this->fluxo( $email );
+		$chave = $this->chave_limite( 'acesso_fd', 'email', $email );
+		for ( $i = 0; $i < 30; $i++ ) {
+			$this->assertTrue( Limite::consumir( $chave, 30, DAY_IN_SECONDS ) );
+		}
+		$this->usar_cookie( $token );
+		$this->assertWPError( Acesso::verificar( $email, $codigo, self::IP ), '30 falhas no dia: nem o código certo' );
+	}
+
+	public function test_registro_antigo_que_reaparece_nao_vale_nem_e_reescrito(): void {
+		$org = Fabrica::organizador();
+		$email = $this->email_de( $org );
+		$nome = new \ReflectionMethod( Acesso::class, 'nome_do_registro' );
+		$nome->setAccessible( true );
+
+		[ $token1, $codigo1 ] = $this->fluxo( $email );
+		$nome1 = $nome->invoke( null, $token1 );
+		$reg1  = get_transient( $nome1 );
+		[ $token2, $codigo2 ] = $this->fluxo( $email ); // apaga o registro 1
+		$this->assertFalse( get_transient( $nome1 ) );
+
+		// Corrida: o registro 1 volta ao banco depois do novo pedido (outra requisição o regravou).
+		set_transient( $nome1, $reg1, 600 );
+		$this->usar_cookie( $token1 );
+		$this->assertWPError( Acesso::verificar( $email, $codigo1, self::IP ), 'o código certo do pedido antigo não vale' );
+		$this->assertFalse( get_transient( $nome1 ), 'e o registro velho é apagado' );
+
+		set_transient( $nome1, $reg1, 600 );
+		$this->assertWPError( Acesso::verificar( $email, $this->errado( $codigo1 ), self::IP ) );
+		$this->assertFalse( get_transient( $nome1 ), 'um palpite errado não o regrava' );
+
+		$this->usar_cookie( $token2 );
+		$this->assertSame( $org, Acesso::verificar( $email, $codigo2, self::IP ), 'o pedido vigente segue valendo' );
+	}
+
+	public function test_limites_de_pedido_valem_por_prefixo_ipv6(): void {
+		for ( $i = 1; $i <= 10; $i++ ) {
+			$this->assertTrue( $this->pedir( "v6{$i}@example.org", '2001:db8:aaaa:bbbb:' . dechex( $i ) . '::' . dechex( $i * 7 ) ) );
+		}
+		$r = $this->pedir( 'v6x@example.org', '2001:db8:aaaa:bbbb:ffff:1:2:3' );
+		$this->assertWPError( $r, 'mesmo /64: mesmo balde' );
+		$this->assertTrue( $this->pedir( 'v6y@example.org', '2001:db8:aaaa:cccc::1' ), 'outro /64 segue livre' );
 	}
 }

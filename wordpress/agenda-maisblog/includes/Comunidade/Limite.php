@@ -83,7 +83,26 @@ final class Limite {
 	public static function ip(): string {
 		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) : '';
 		$ip = apply_filters( 'agenda_maisblog_ip', $ip );
-		return is_string( $ip ) && false !== filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '0.0.0.0';
+		return is_string( $ip ) ? self::agrupar( $ip ) : '0.0.0.0';
+	}
+
+	/**
+	 * Balde de limite de um IP: IPv6 vira o prefixo /64 (um host recebe um /64 inteiro e giraria o endereço
+	 * para furar os limites); IPv4 mapeado em IPv6 (::ffff:a.b.c.d) vira o IPv4. Inválido ⇒ 0.0.0.0 (o site
+	 * inteiro divide um balde: atrás de proxy/WAF o IP real precisa entrar pelo filtro agenda_maisblog_ip).
+	 */
+	public static function agrupar( string $ip ): string {
+		$bin = false !== filter_var( $ip, FILTER_VALIDATE_IP ) ? inet_pton( $ip ) : false;
+		if ( false === $bin ) {
+			return '0.0.0.0';
+		}
+		if ( 16 === strlen( $bin ) ) {
+			if ( str_repeat( "\0", 10 ) . "\xff\xff" === substr( $bin, 0, 12 ) ) {
+				return (string) inet_ntop( substr( $bin, 12 ) );
+			}
+			$bin = substr( $bin, 0, 8 ) . str_repeat( "\0", 8 );
+		}
+		return (string) inet_ntop( $bin );
 	}
 
 	/** Chave de limite por IP: o IP nunca aparece (HMAC com o sal do site). */

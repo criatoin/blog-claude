@@ -195,4 +195,20 @@ class TestTrava extends AgendaTestCase {
 		$_SERVER['REMOTE_ADDR'] = 'nao-e-ip';
 		$this->assertSame( '0.0.0.0', Limite::ip() );
 	}
+
+	public function test_ipv6_vira_o_prefixo_64_e_ipv4_mapeado_vira_ipv4(): void {
+		$chave = static function ( string $ip ): string {
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			return Limite::chave_ip( 'p' );
+		};
+		$this->assertSame( $chave( '2001:db8:1:2::1' ), $chave( '2001:db8:1:2:ffff:ffff:ffff:ffff' ), 'mesmo /64 = mesmo balde' );
+		$this->assertNotSame( $chave( '2001:db8:1:2::1' ), $chave( '2001:db8:1:3::1' ), '/64 diferente = balde diferente' );
+		$this->assertSame( $chave( '203.0.113.5' ), $chave( '::ffff:203.0.113.5' ), 'IPv4 mapeado cai no balde IPv4' );
+		$this->assertNotSame( $chave( '203.0.113.5' ), $chave( '203.0.113.6' ), 'IPv4 segue exato' );
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.5';
+		$this->assertSame( '203.0.113.5', Limite::ip() );
+		$_SERVER['REMOTE_ADDR'] = '2001:db8:1:2:3:4:5:6';
+		$this->assertStringNotContainsString( '2001', Limite::chave_ip( 'p' ), 'o IP cru nunca aparece na chave' );
+		$this->assertSame( '2001:db8:1:2::', Limite::ip() );
+	}
 }

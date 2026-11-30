@@ -30,6 +30,9 @@ final class Acesso {
 	private const PEDIDOS_IP      = 10;  // por hora
 	private const FALHAS_EMAIL    = 10;  // erros de código por e-mail por hora (somando todos os códigos)
 	private const FALHAS_IP       = 20;  // erros de código por IP por hora
+	private const FALHAS_EMAIL_DIA = 30; // erros por e-mail por 24 h (limita a força bruta de longo prazo)
+	private const SEM_REGISTRO_IP  = 30; // verificações por hora de um IP contra tokens sem registro vivo
+	private const SEM_REGISTRO     = -1;
 
 	/** ID que está entrando AGORA por este fluxo (0 fora dele): distingue do login por senha no `wp_login`. */
 	private static int $entrando = 0;
@@ -138,32 +141,32 @@ final class Acesso {
 		if ( 'codigo' === $tipo ) {
 			Emails::enviar(
 				$email,
-				'Seu código de acesso',
+				__( 'Seu código de acesso', 'agenda-maisblog' ),
 				[
-					'titulo'     => 'Seu código de acesso',
+					'titulo'     => __( 'Seu código de acesso', 'agenda-maisblog' ),
 					'paragrafos' => [
-						'Seu código de acesso: ' . $codigo,
-						'Ele vale por 15 minutos e só pode ser usado uma vez. Se não foi você quem pediu, ignore este e-mail.',
+						sprintf( __( 'Seu código de acesso: %s', 'agenda-maisblog' ), $codigo ), // translators: %s = código de 6 dígitos
+						__( 'Ele vale por 15 minutos e só pode ser usado uma vez. Se não foi você quem pediu, ignore este e-mail.', 'agenda-maisblog' ),
 					],
 				]
 			);
 		} elseif ( 'equipe' === $tipo ) {
 			Emails::enviar(
 				$email,
-				'Sua conta entra pelo login do painel',
+				__( 'Sua conta entra pelo login do painel', 'agenda-maisblog' ),
 				[
-					'titulo'     => 'Sua conta entra pelo login do painel',
-					'paragrafos' => [ 'Alguém pediu um código de acesso para este e-mail, mas contas da equipe entram pelo login do painel, com usuário e senha.' ],
-					'botao'      => [ 'texto' => 'Ir para o login do painel', 'url' => wp_login_url() ],
+					'titulo'     => __( 'Sua conta entra pelo login do painel', 'agenda-maisblog' ),
+					'paragrafos' => [ __( 'Alguém pediu um código de acesso para este e-mail, mas contas da equipe entram pelo login do painel, com usuário e senha.', 'agenda-maisblog' ) ],
+					'botao'      => [ 'texto' => __( 'Ir para o login do painel', 'agenda-maisblog' ), 'url' => wp_login_url() ],
 				]
 			);
 		} else {
 			Emails::enviar(
 				$email,
-				'Não foi possível liberar o acesso',
+				__( 'Não foi possível liberar o acesso', 'agenda-maisblog' ),
 				[
-					'titulo'     => 'Não foi possível liberar o acesso',
-					'paragrafos' => [ 'Não conseguimos enviar um código para este e-mail. Se você acha que isso é um engano, fale com a equipe.' ],
+					'titulo'     => __( 'Não foi possível liberar o acesso', 'agenda-maisblog' ),
+					'paragrafos' => [ __( 'Não conseguimos enviar um código para este e-mail. Se você acha que isso é um engano, fale com a equipe.', 'agenda-maisblog' ) ],
 				]
 			);
 		}
@@ -187,9 +190,22 @@ final class Acesso {
 		// Vazio, curto, longo ou com letras: segue o MESMO caminho e gasta tentativa (não cai em nada diferente).
 		$codigo = substr( (string) preg_replace( '/\s+/u', '', $codigo ), 0, 64 );
 
-		$chave_falhas_email = 'acesso_fe:' . substr( self::resumo( 'email', $email ), 0, 32 );
-		$chave_falhas_ip    = 'acesso_fi:' . substr( self::resumo( 'ip', $ip ), 0, 32 );
-		if ( ! Limite::disponivel( $chave_falhas_email, self::FALHAS_EMAIL ) || ! Limite::disponivel( $chave_falhas_ip, self::FALHAS_IP ) ) {
+		$ip_h               = self::resumo( 'ip', $ip );
+		$chave_sem_registro = 'acesso_nr:' . substr( $ip_h, 0, 32 );
+		$chave_falhas_ip    = 'acesso_fi:' . substr( $ip_h, 0, 32 );
+		if ( ! Limite::disponivel( $chave_sem_registro, self::SEM_REGISTRO_IP ) ) {
+			return self::erro_codigo(); // IP que só erra cookie: recusado igual, sem tocar em nada
+		}
+		$previo = self::ler( self::nome_do_registro( $token ) );
+		if ( ! is_array( $previo ) || ! isset( $previo['e'] ) || ! is_string( $previo['e'] ) ) {
+			return self::sem_registro( $chave_sem_registro );
+		}
+		// Orçamentos de falha são do e-mail GUARDADO no registro (para o qual um código foi mesmo emitido), nunca do digitado.
+		$chave_falhas_email = 'acesso_fe:' . substr( $previo['e'], 0, 32 );
+		$chave_falhas_dia   = 'acesso_fd:' . substr( $previo['e'], 0, 32 );
+		if ( ! Limite::disponivel( $chave_falhas_email, self::FALHAS_EMAIL )
+			|| ! Limite::disponivel( $chave_falhas_dia, self::FALHAS_EMAIL_DIA )
+			|| ! Limite::disponivel( $chave_falhas_ip, self::FALHAS_IP ) ) {
 			return self::erro_codigo();
 		}
 
@@ -197,10 +213,23 @@ final class Acesso {
 		if ( is_int( $uid ) && $uid > 0 ) {
 			return $uid;
 		}
-		if ( 0 === $uid ) { // falha de verdade (não a trava ocupada): conta nos orçamentos por e-mail e por IP
+		if ( self::SEM_REGISTRO === $uid ) { // o registro morreu entre a leitura e a trava
+			return self::sem_registro( $chave_sem_registro );
+		}
+		if ( 0 === $uid ) { // falha de verdade (não a trava ocupada): conta nos orçamentos do e-mail do registro e do IP
 			Limite::consumir( $chave_falhas_email, self::FALHAS_EMAIL, HOUR_IN_SECONDS );
+			Limite::consumir( $chave_falhas_dia, self::FALHAS_EMAIL_DIA, DAY_IN_SECONDS );
 			Limite::consumir( $chave_falhas_ip, self::FALHAS_IP, HOUR_IN_SECONDS );
 		}
+		return self::erro_codigo();
+	}
+
+	/**
+	 * Token sem registro vivo (inventado, vencido, apagado, substituído): nunca acerta, então NÃO gasta nada do
+	 * e-mail digitado (senão um visitante travaria a vítima). Só um orçamento próprio do IP.
+	 */
+	private static function sem_registro( string $chave_ip ): \WP_Error {
+		Limite::consumir( $chave_ip, self::SEM_REGISTRO_IP, HOUR_IN_SECONDS );
 		return self::erro_codigo();
 	}
 
@@ -212,17 +241,23 @@ final class Acesso {
 	/**
 	 * Dentro da trava do token: lê o registro FRESCO, confere, gasta a tentativa ou o código.
 	 *
-	 * @return int ID do usuário (código certo) ou 0 (qualquer falha).
+	 * @return int ID do usuário (código certo), 0 (falha com registro vivo) ou SEM_REGISTRO.
 	 */
 	private static function conferir( string $email, string $codigo, string $token ): int {
 		$nome = self::nome_do_registro( $token );
 		$reg  = self::ler( $nome );
 		if ( ! is_array( $reg ) || ! isset( $reg['u'], $reg['e'], $reg['c'], $reg['t'], $reg['ate'] ) ) {
-			return 0;
+			return self::SEM_REGISTRO;
 		}
 		if ( (int) $reg['ate'] <= time() || (int) $reg['t'] >= self::MAX_TENTATIVAS ) {
 			self::apagar( $nome, (string) $reg['e'] );
-			return 0;
+			return self::SEM_REGISTRO;
+		}
+		// Só vale o registro que o e-mail ainda aponta (novo pedido apaga o anterior): um registro velho que
+		// reapareça numa corrida morre aqui, sem ser aceito nem regravado.
+		if ( self::ler( self::nome_do_ponteiro( (string) $reg['e'] ) ) !== $nome ) {
+			delete_transient( $nome );
+			return self::SEM_REGISTRO;
 		}
 
 		// As duas conferências sempre rodam (sem curto-circuito), em tempo constante.
@@ -403,7 +438,7 @@ final class Acesso {
 	}
 
 	private static function ip_valido( string $ip ): string {
-		return false !== filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '0.0.0.0';
+		return Limite::agrupar( $ip ); // IPv6 ⇒ /64, IPv4 mapeado ⇒ IPv4, inválido ⇒ 0.0.0.0
 	}
 
 	/** Token do cookie deste navegador, só no formato esperado ('' se ausente ou malformado). */
