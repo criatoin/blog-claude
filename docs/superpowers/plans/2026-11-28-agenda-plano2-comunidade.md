@@ -57,7 +57,7 @@ Estado: 302 testes / 1358 asserções. A Task 6 sobe a versão para `0.2.1` (rot
 1. Edição de evento no ar pelo curador que falha na validação não o tira do ar (já entregue, Task 2).
 2. "Reativar evento" só para curador, com confirmação e log (Task 14).
 3. `agenda_patrocinio` só no usuário do Danillo, nunca em papel (Task 4).
-4. Dados pessoais só em user/post meta, cobertos pelo exportador/apagador do WP. **Prazo de retenção: em aberto.**
+4. Dados pessoais só em user/post meta, cobertos pelo exportador/apagador do WP. **Prazos de retenção — DECIDIDOS pelo Danillo (30/11/2026):** conta de organizador sem login há **24 meses** ⇒ e-mail de aviso e, 30 dias depois sem login, exclusão (dados pessoais apagados; eventos ficam, sem autor identificável); aceite do aviso de privacidade guardado junto com a conta; opt-in de novidades até ele desmarcar; **nome/contato de terceiros** (`enviado_por_*`, cadastro pelo curador) apagados **12 meses após a última ocorrência** do evento; conta pré-criada nunca usada ⇒ **7 dias**; `agenda_log` guarda só IDs (sem nome/contato), sem prazo (auditoria). A rotina de retenção entra na Task 16 (cron diário, idempotente, com testes).
 5. Página `/agenda/` existente no site real: Plano 3.
 
 ### Decisões do construtor (custo se estiver errada)
