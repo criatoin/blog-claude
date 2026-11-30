@@ -4,7 +4,7 @@
 
 **Goal:** Organizadores entram por e-mail sem senha (plugin pronto, avaliado antes), enviam eventos por um formulário público com upload seguro, acompanham e cancelam em "Meus eventos" e pedem alteração por texto; curadores aprovam ou rejeitam na própria lista de eventos do painel; tudo registrado e avisado por e-mail.
 
-**Architecture:** Plugin próprio `agenda-maisblog` (branch `feature/agenda-maisblog`). Login sem senha vem de um plugin gratuito mantido, escolhido por avaliação no wp-env (Task 5) e ligado por um adaptador fino (`Comunidade\Login`); se nenhum passar, uma versão mínima própria. Evento da comunidade = status nativo `pending` + `_agenda_origem = organizador`; aprovação só pelo bypass delimitado `Guarda::publicando_validado()`. **Depois de aprovado, o organizador não edita**: cancela (imediato) ou pede alteração (texto para os curadores). A fila é a lista nativa `edit.php?post_type=agenda_evento&post_status=pending` com ações de linha. Telas públicas sob `/agenda/` (rotas do plugin), miolo em `includes/Vista/*`, processamento em `includes/Comunidade/*`.
+**Architecture:** Plugin próprio `agenda-maisblog` (branch `feature/agenda-maisblog`). Login sem senha dos organizadores = **código de 6 dígitos por e-mail, implementação própria mínima** (`Comunidade\Acesso` + `Comunidade\Login`; decisão do dono 30/11/2026 — sem plugin de terceiros). Evento da comunidade = status nativo `pending` + `_agenda_origem = organizador`; aprovação só pelo bypass delimitado `Guarda::publicando_validado()`. **Depois de aprovado, o organizador não edita**: cancela (imediato) ou pede alteração (texto para os curadores). A fila é a lista nativa `edit.php?post_type=agenda_evento&post_status=pending` com ações de linha. Telas públicas sob `/agenda/` (rotas do plugin), miolo em `includes/Vista/*`, processamento em `includes/Comunidade/*`.
 
 **Tech Stack:** PHP 8.2, WordPress 7.1 (mínimo 6.9), PHPUnit 9.6 + yoast/phpunit-polyfills 2.x, `@wordpress/env`. Um plugin de terceiros (login), fixado por versão no `.wp-env.json` e carregado no bootstrap dos testes. JS puro.
 
@@ -23,7 +23,7 @@ Estado: 302 testes / 1358 asserções. A Task 6 sobe a versão para `0.2.1` (rot
 
 ## Cortes do dono (29/11 — vinculantes)
 
-1. Login: plugin gratuito mantido, escolhido por avaliação (Task 5); só versão mínima própria se nenhum passar. Instalar o plugin **em produção** exige autorização do Danillo (Plano 3).
+1. Login dos organizadores: código de 6 dígitos por e-mail, **implementação própria mínima** (Task 8a/8b); nenhum plugin de terceiros (decisão do dono 30/11/2026). Equipe: senha + 2FA por app no Plano 3 (Wordfence Login Security, com autorização).
 2. Organizador **não edita evento aprovado**: só cancela (data ou série, imediato, com confirmação) e "Pedir alteração" (texto por e-mail aos curadores — ou só ao dono se restrito — e registrado). Antes da aprovação (`pending`/`agenda_rejeitado`) edita a própria submissão, que fica/volta `pending`. Sem máquina de edição pendente.
 3. Sem consulta de CEP. Local novo = campos simples (nome, rua, número, complemento, bairro, uma das 4 cidades), entra `pending` com o evento. Busca de local existente fica (`Locais::buscar` endurecido, endpoint com limite).
 4. Fila = lista nativa do painel (visão "Pendentes"), ações "Aprovar"/"Rejeitar" (motivo obrigatório numa tela mínima). Primeira decisão vale; "já decidido por X" só **depois** de `Patrocinio::pode_ver`.
@@ -106,32 +106,10 @@ Dependências: 5 → 8; 6 → 7 → 8; 7 → 9, 10; 9, 10 → 11 → 12; 10, 11 
 
 ---
 
-### Task 5: Avaliação do plugin de login sem senha (só wp-env)
+### Task 5: ~~Avaliação do plugin de login sem senha~~ — CANCELADA (decisão do dono, 30/11/2026)
 
-**Files:**
-- Create: `.superpowers/sdd/2026-11-28-agenda-plano2-comunidade/avaliacao-login.md` (raiz do repo), `tests/TestProvedorLogin.php`
-- Modify: `.wp-env.json` (vencedor como zip com versão fixa), `tests/bootstrap.php` (no mesmo callback de `muplugins_loaded`, `require` do arquivo principal do provedor quando existir em `WP_PLUGIN_DIR` + rotina de ativação que ele precise)
-
-**Interfaces:**
-- Produces: decisão `provedor = <slug>@<versao>` ou `provedor = proprio`; nomes exatos dos ganchos do provedor que a Task 8 usa (recusar usuário; depois do login; formulário embutível; criação de conta; validade do código/link; flag "lembrar"); `TestProvedorLogin` (contrato do provedor, com ele carregado pelo bootstrap).
-
-- [ ] **Step 1: Instalar candidatos só no ambiente de desenvolvimento** (`npx @wordpress/env run cli wp plugin install <slug>`, um por vez): no mínimo **OneCode Login**, **Magic Login** (HandyPlugins) e **Passwordless Login** (Cozmoslabs).
-  Contexto levantado pelo controlador em 30/11/2026 (pesquisa rápida, a confirmar na avaliação): plugins de login sem senha têm histórico ruim — houve falhas críticas de **burla de autenticação** em plugins do gênero (ex.: "Email Verification/OTP… User Verification" ≤ 2.0.44 aceitava OTP vazio; "1-Click Login: Passwordless Authentication" 1.4.5 sem correção; "Magic Login Mail or QR Code" com escalada de privilégio, CVE-2026-2144 — **não** confundir com o Magic Login da HandyPlugins). Passwordless Login (Cozmoslabs) teve só um XSS (CVE-2024-29143), corrigido na 1.1.3. OneCode Login é novo (1.0–1.1), sem histórico. Portanto o relatório deve conferir, para cada candidato: histórico em Wordfence/Patchstack/WPScan, versão atual, e **ler o código** de geração/validação do código ou link (comparação em tempo constante, código vazio recusado, hash no banco, uso único, expiração). Se nenhum passar com folga, o **fallback próprio mínimo** é a opção recomendada (já projetado nas revisões anteriores; menor superfície).
-- [ ] **Step 2: Preencher a tabela** do `avaliacao-login.md` (sim/não + evidência arquivo:linha ou print). Eliminatórios: **2, 2b, 3, 4, 5**.
-  1. Instalações ativas, última atualização; compatível com WP 7.x (`WP_DEBUG` sem avisos).
-  2. Segredo com fonte criptográfica, **guardado como hash**, expira em **15 min** (ou 30 com filtro que a Task 8 ajusta para 15 — anotar o filtro), **uso único**, limite de tentativas e de envios por e-mail/IP.
-  2b. Login por **código digitado** numa página nossa, **ou** link cujo GET só mostra confirmação e o login acontece num POST (scanners de e-mail não queimam nem usam o link — spec decisão 7).
-  3. Sem serviço externo, sem rastreamento, e-mails por `wp_mail`; nenhum dado pessoal (e-mail) em link ou URL de redirecionamento.
-  4. **Não altera o `wp-login.php`** (ou permite desligar) e não contorna Login Lockdown/Login Security Captcha.
-  5. Gancho para **recusar** contas da equipe antes de enviar ou de autenticar (14c).
-  6. Resposta igual para cadastrado e não cadastrado; dispara `wp_login` ou gancho próprio documentado.
-  7. Cria conta no primeiro acesso, ou deixa que nós criemos. 7b. Chama `wp_set_auth_cookie` com lembrar = `true`?
-  8. Formulário embutível (shortcode/bloco/função); texto do e-mail filtrável.
-- [ ] **Step 3: Escolher** o primeiro que passa nos eliminatórios; desempate por 1, 6, 7. Registrar no `.wp-env.json` e no bootstrap.
-- [ ] **Step 4: Testes de contrato** (`TestProvedorLogin`, captura de e-mail local à classe via `pre_wp_mail`): `test_provedor_carregado` (classe/função principal existe); `test_envio_nao_guarda_o_segredo_em_claro`; `test_token_vence_em_15_minutos`; `test_token_uso_unico`; `test_get_do_link_nao_autentica` (se for link); `test_resposta_igual_cadastrado_e_nao_cadastrado`; `test_gancho_de_recusa_existe_e_e_respeitado` (editor recusado ⇒ nenhum e-mail com segredo, nenhuma sessão).
-- [ ] **Step 5: Rodar** `$T --filter TestProvedorLogin` → PASS e **a suíte inteira** `$T` → 302+ verdes com o provedor carregado. Se carregá-lo globalmente quebrar testes existentes, carregar só num grupo/bootstrap próprio (`--group provedor`) e registrar isso no `avaliacao-login.md`.
-- [ ] **Fallback (nenhum passou):** `provedor = proprio`; a Task 8 vira 8a + 8b (ver Task 8).
-- [ ] **Step 6: Commit** `chore(agenda): avaliação do plugin de login sem senha`
+Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de terceiros** para o login dos organizadores. Motivos: o gênero (código/link por e-mail) tem histórico de falhas graves de burla de autenticação; OneCode Login é novo e sem histórico; Passwordless Login (Cozmoslabs) é só link por e-mail (scanners de e-mail queimam o link — critério 2b/spec decisão 7). **`provedor = proprio`**: a Task 8 é executada como **8a + 8b** (código de 6 dígitos próprio, mínimo, já especificado abaixo). Organizadores têm conta de baixo privilégio (só enviam eventos que ficam pendentes), então código por e-mail é proporcional (mesma força do "esqueci a senha"). **Equipe (curadores/editores/admins)** continua com senha e ganha **2FA por aplicativo** no Plano 3 (Wordfence Login Security, gratuito — instalar no site só com autorização). Passkeys: melhoria futura.
+**O executor começa pela Task 6.** Nenhum arquivo desta task é criado.
 
 ---
 
@@ -176,14 +154,14 @@ Dependências: 5 → 8; 6 → 7 → 8; 7 → 9, 10; 9, 10 → 11 → 12; 10, 11 
 
 ---
 
-### Task 8: Login integrado e primeiro acesso
+### Task 8: Login integrado e primeiro acesso — executar como **8a** (`Acesso`, código próprio) e **8b** (tela e perfil) [decisão: `provedor = proprio`]
 
 **Files:**
 - Create: `includes/Comunidade/Login.php`, `includes/Vista/EntrarVista.php`, `tests/TestLogin.php`
 - Modify: `includes/Plugin.php`, `assets/agenda.css` (`.agenda-form*` mínimo)
 
 **Interfaces:**
-- Consumes: decisão e ganchos da Task 5; `Organizador::*`, `Limite`, `Links`, `Paginas` (`agenda_maisblog_render_entrar`, `agenda_maisblog_post_entrar`).
+- Consumes: `Acesso` (8a, em vez de provedor externo — ignorar as menções a "provedor" abaixo, que passam a significar `Acesso`); `Organizador::*`, `Limite`, `Links`, `Paginas` (`agenda_maisblog_render_entrar`, `agenda_maisblog_post_entrar`).
 - Produces:
   - `Login::provedor(): string`.
   - `Login::recusar_equipe(...)` no gancho de recusa do provedor: `Organizador::e_conta_da_equipe` ⇒ recusa sem diferença visível (se o provedor permitir, envia o aviso "sua conta entra pelo login do painel" com `wp_login_url()`). Se o provedor tiver validade de 30 min, ajustar para 15 pelo filtro registrado na Task 5.
@@ -385,12 +363,12 @@ Edição pelo organizador de evento aprovado e toda a máquina de edição pende
 
 ## Pendências para o Plano 3 (anotar no registro de execução)
 
-- **Instalar em produção o plugin de login escolhido na Task 5: só com autorização do Danillo.** Conferir que não mexe no `wp-login.php` nem nos plugins de proteção.
+- **2FA da equipe:** instalar Wordfence Login Security (gratuito) e ativar 2FA por app para curadores/editores/admins — só com autorização do Danillo; conferir convivência com Login Lockdown/Login Security Captcha.
 - WP Rocket: excluir `/agenda/entrar/`, `/agenda/enviar/`, `/agenda/meus-eventos/`; limpar a agenda em `agenda_maisblog_conteudo_mudou`.
 - Produção: GD com WebP; `upload_max_filesize` ≥ 5M e `post_max_size` ≥ 26M; IP real atrás do firewall da Hostinger (`agenda_maisblog_ip`); REST `agenda-maisblog/v1` liberada; `wp_attachment_pages_enabled`; texto do aviso de privacidade; lista de curadores; `agenda_patrocinio` no usuário do Danillo; prazo de retenção.
 - Herdados do ledger: Customizer, contagens, oráculos que exigem `edit_theme_options` (Task 4); `meta_input _agenda_origem=curador` pode sobrescrever a origem pegajosa (só por código; baixo — Task 2); "cancelar não chama `tocar()`" ficou sem efeito (organizador não edita publicado; aprovação só vale para `pending`).
 - **B3** decidido pelo Danillo em 30/11/2026: todo evento pago enviado por organizador é só dele (implementado na Task 7).
-- Plugin de login: o Danillo **autorizou** instalar em produção o plugin aprovado na Task 5 — instalar **junto com a agenda** (Plano 3), configurado para recusar papéis de equipe, nunca antes (sozinho, ele liberaria login por e-mail também para administradores).
+- Login de organizadores sem plugin de terceiros (decisão 30/11/2026); a autorização anterior para instalar um plugin de login fica sem efeito. Opt-in "novidades" mantido (o dono quer usar no futuro).
 
 ---
 
