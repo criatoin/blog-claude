@@ -60,7 +60,7 @@ final class EventoDados {
 	 * $ctx: origem ('curador' padrão | 'organizador'), envio (true ESTRITO: só o código da própria
 	 * submissão do organizador, Task 11, passa isso; dispensa a regra do pago. Nunca vem de requisição.
 	 * Sem ele, curador sem agenda_patrocinio não torna pago nem evento da comunidade (B3)),
-	 * capa_id (ausente = capa do post; -1 ou 0 = sem capa), local_pendente_de (user id:
+	 * capa_id (ausente = capa do post; -1 ou 0 = sem capa), local_novo (true estrito: dispensa só a checagem do local), local_pendente_de (user id:
 	 * aceita local pendente cujo autor é esse usuário).
 	 *
 	 * @return true|\WP_Error
@@ -73,13 +73,16 @@ final class EventoDados {
 		if ( ! is_string( $cidade ) || '' === $cidade || ! get_term_by( 'slug', $cidade, 'agenda_cidade' ) ) {
 			return new \WP_Error( 'agenda_sem_cidade', __( 'Escolha exatamente uma cidade.', 'agenda-maisblog' ) );
 		}
-		$local = $campos['local_id'] ? get_post( $campos['local_id'] ) : null;
-		$ok    = $local && 'agenda_local' === $local->post_type && (
-			'publish' === $local->post_status
-			|| ( 'pending' === $local->post_status && ! empty( $ctx['local_pendente_de'] ) && (int) $local->post_author === (int) $ctx['local_pendente_de'] )
-		);
-		if ( ! $ok ) {
-			return new \WP_Error( 'agenda_sem_local', __( 'Escolha um local cadastrado.', 'agenda-maisblog' ) );
+		// local_novo (true estrito): o Envio ainda vai criar o local e já validou os campos dele; o resto segue valendo.
+		if ( true !== ( $ctx['local_novo'] ?? false ) ) {
+			$local = $campos['local_id'] ? get_post( $campos['local_id'] ) : null;
+			$ok    = $local && 'agenda_local' === $local->post_type && (
+				'publish' === $local->post_status
+				|| ( 'pending' === $local->post_status && ! empty( $ctx['local_pendente_de'] ) && (int) $local->post_author === (int) $ctx['local_pendente_de'] )
+			);
+			if ( ! $ok ) {
+				return new \WP_Error( 'agenda_sem_local', __( 'Escolha um local cadastrado.', 'agenda-maisblog' ) );
+			}
 		}
 		$capa = isset( $ctx['capa_id'] ) ? (int) $ctx['capa_id'] : (int) get_post_thumbnail_id( $post_id );
 		if ( $capa <= 0 || ! str_starts_with( (string) get_post_mime_type( $capa ), 'image/' ) ) {

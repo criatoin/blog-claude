@@ -143,4 +143,15 @@ class TestEventoDados extends AgendaTestCase {
 		$this->assertStringNotContainsString( 'Joana', $json );
 		$this->assertStringNotContainsString( '99999', $json );
 	}
+
+	public function test_local_novo_pula_so_a_checagem_do_local(): void {
+		$id    = $this->evento_com_capa();
+		$campos = EventoDados::normalizar( $this->dados( [ 'local_id' => '0' ] ) );
+		$this->assertSame( 'agenda_sem_local', EventoDados::validar( $id, $campos, $this->curador )->get_error_code() );
+		$this->assertTrue( EventoDados::validar( $id, $campos, $this->curador, [ 'local_novo' => true ] ) );
+		// o flag é estrito (string não vale) e não dispensa as outras regras
+		$this->assertWPError( EventoDados::validar( $id, $campos, $this->curador, [ 'local_novo' => '1' ] ) );
+		$sem_cidade = EventoDados::normalizar( $this->dados( [ 'local_id' => '0', 'cidade' => '' ] ) );
+		$this->assertSame( 'agenda_sem_cidade', EventoDados::validar( $id, $sem_cidade, $this->curador, [ 'local_novo' => true ] )->get_error_code() );
+	}
 }

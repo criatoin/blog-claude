@@ -217,6 +217,7 @@ final class Tipos {
 		$def( $ev, '_agenda_aprovado_por', 'integer', $int );
 		$def( $ev, '_agenda_aprovado_em', 'string', $dt );
 		$def( $ev, '_agenda_origem', 'string', $enum( [ 'curador', 'organizador' ], 'curador' ) );
+		$def( $ev, '_agenda_enviado_em', 'string', $dt ); // quando o organizador enviou (ou reenviou) o evento
 		$def( $ev, '_agenda_revisao', 'integer', $int );
 		$def( $ev, '_agenda_edicao_pendente', 'array', static fn( $v ) => is_array( $v ) ? $v : [] );
 

@@ -126,6 +126,30 @@ final class Fabrica {
 		return $caminho;
 	}
 
+	/**
+	 * Anexo de imagem 1200x675 (sem arquivo em disco), no formato dos uploads da comunidade quando $autor > 0:
+	 * privado, autor e meta _agenda_upload. Com $post_id > 0 o anexo fica ligado ao post e vira a capa dele.
+	 */
+	public static function capa( int $post_id, int $autor = 0 ): int {
+		$id = wp_insert_attachment(
+			[
+				'post_mime_type' => 'image/jpeg',
+				'post_title'     => 'Imagem enviada',
+				'post_status'    => 'private',
+				'post_author'    => $autor,
+				'post_parent'    => $post_id,
+			]
+		);
+		update_post_meta( $id, '_wp_attachment_metadata', [ 'width' => 1200, 'height' => 675, 'file' => 'agenda-teste.jpg' ] );
+		if ( $autor > 0 ) {
+			update_post_meta( $id, '_agenda_upload', $autor );
+		}
+		if ( $post_id > 0 ) {
+			update_post_meta( $post_id, '_thumbnail_id', $id );
+		}
+		return (int) $id;
+	}
+
 	/** Grava $conteudo num arquivo temporário com a extensão dada e devolve o caminho. */
 	public static function arquivo( string $conteudo, string $ext ): string {
 		$caminho = sys_get_temp_dir() . '/agtest-' . wp_generate_password( 12, false ) . '.' . $ext;
