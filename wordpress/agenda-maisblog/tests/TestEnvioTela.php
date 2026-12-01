@@ -53,9 +53,16 @@ final class TestEnvioTela extends AgendaTestCase {
 		remove_all_filters( 'agenda_maisblog_e_upload' );
 		remove_all_filters( 'agenda_maisblog_trava_obtida' );
 		remove_all_filters( 'agenda_maisblog_contato_email' );
+		remove_all_filters( 'agenda_maisblog_envio_max_locais' );
+		remove_all_actions( 'agenda_maisblog_envio_antes_de_ocorrencias' );
 		foreach ( glob( sys_get_temp_dir() . '/agtest-*' ) ?: [] as $f ) {
 			@unlink( $f );
 		}
+		wp_dequeue_style( 'agenda-maisblog' );
+		wp_deregister_style( 'agenda-maisblog' );
+		wp_dequeue_script( 'agenda-maisblog-comunidade' );
+		wp_deregister_script( 'agenda-maisblog-comunidade' );
+		$this->remove_added_uploads(); // arquivos gravados em wp-content/uploads por estes testes
 		$this->reiniciar_estatico();
 		parent::tear_down();
 	}
@@ -631,9 +638,51 @@ final class TestEnvioTela extends AgendaTestCase {
 		$this->go_to( '/agenda/entrar/' );
 		Publico::enfileirar();
 		$this->assertFalse( wp_script_is( 'agenda-maisblog-comunidade', 'enqueued' ) );
-		wp_dequeue_style( 'agenda-maisblog' ); // não vaza para outros testes (wp-login.php, por exemplo)
-		wp_deregister_style( 'agenda-maisblog' );
-		wp_deregister_script( 'agenda-maisblog-comunidade' );
+	}
+
+	public function test_falha_do_enviar_depois_de_gravar_nao_apaga_a_capa_nova_do_evento(): void {
+		$id    = $this->id_do_evento( (string) $this->postar( $this->agenda_valida(), [], [ 'agenda_capa' => $this->arquivo() ] ) );
+		$velha = (int) get_post_thumbnail_id( $id );
+		// Edição com capa nova; a falha acontece DEPOIS de a capa nova ser gravada e ligada ao evento.
+		add_action(
+			'agenda_maisblog_envio_antes_de_ocorrencias',
+			static function () {
+				throw new \RuntimeException( 'boom' );
+			}
+		);
+		$this->assertNull( $this->postar( $this->agenda_valida(), [], [ 'agenda_capa' => $this->arquivo() ], '?editar=' . $id ) );
+		$this->assertStringContainsString( 'Não foi possível enviar o evento agora', $this->tela() );
+		clean_post_cache( $id );
+		$capa = (int) get_post_thumbnail_id( $id );
+		$this->assertNotSame( $velha, $capa, 'a capa nova já está gravada no evento' );
+		$this->assertSame( 'attachment', get_post_type( $capa ), 'a capa em uso não pode ser apagada pela tela' );
+		$this->assertSame( $id, (int) get_post_field( 'post_parent', $capa ) );
+		$this->assertFileExists( (string) get_attached_file( $capa ) );
+	}
+
+	public function test_local_nao_escolhido_pede_para_escolher_nao_para_cadastrar(): void {
+		$this->assertNull( $this->postar( $this->agenda_valida( [ 'local_id' => '', 'novo_local' => [ 'nome' => '', 'rua' => '', 'numero' => '', 'complemento' => '', 'bairro' => '', 'cidade' => '' ] ] ), [], [ 'agenda_capa' => $this->arquivo() ] ) );
+		$html = $this->tela();
+		$this->assertStringContainsString( 'Escolha um local da lista ou cadastre um novo.', $html );
+		$this->assertStringNotContainsString( 'Para um local novo, informe', $html );
+		$this->assertSame( 0, $this->uploads() );
+	}
+
+	public function test_locais_mesclados_nao_gastam_vagas_do_limite_e_o_selecionado_sempre_aparece(): void {
+		add_filter( 'agenda_maisblog_envio_max_locais', static fn() => 2 );
+		foreach ( [ 'Aaa Mesclado 1', 'Aaa Mesclado 2', 'Aaa Mesclado 3' ] as $nome ) {
+			$this->criar_local( $nome, 'sumare', 'publish', [ '_agenda_mesclado_em' => $this->local ] );
+		}
+		$this->criar_local( 'Zeta 1', 'sumare' );
+		$this->criar_local( 'Zeta 2', 'sumare' );
+		$ultimo = $this->criar_local( 'Zeta 3', 'sumare' );
+		$html   = EnvioVista::render( [], [], 0 );
+		$this->assertStringContainsString( 'Teatro Municipal', $html, 'os mesclados não ocupam as 2 vagas' );
+		$this->assertStringContainsString( 'Zeta 1', $html );
+		$this->assertStringNotContainsString( 'Aaa Mesclado', $html );
+		$this->assertStringNotContainsString( 'Zeta 3', $html, 'além do limite' );
+		$html = EnvioVista::render( [ 'local_id' => (string) $ultimo ], [], 5 );
+		$this->assertMatchesRegularExpression( '/<option value="' . $ultimo . '" selected>Zeta 3/', $html, 'o local da edição aparece mesmo fora do limite' );
 	}
 
 	public function test_meus_eventos_mostra_em_breve_sem_listar(): void {

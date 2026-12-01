@@ -218,6 +218,15 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertSame( 0, $this->contar( 'agenda_evento' ) );
 	}
 
+	public function test_local_nao_escolhido_com_campos_novos_vazios_pede_para_escolher(): void {
+		$vazio = [ 'nome' => '', 'rua' => '', 'numero' => '', 'complemento' => '', 'bairro' => '', 'cidade' => '' ];
+		$r     = Envio::validar( $this->org, $this->dados( [ 'local_id' => '', 'novo_local' => $vazio ] ) );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_sem_local', $r->get_error_code() );
+		$r = Envio::validar( $this->org, $this->dados( [ 'local_id' => 'novo', 'novo_local' => [ 'nome' => 'X' ] ] ) );
+		$this->assertSame( 'agenda_local_novo', $r->get_error_code(), 'campos parcialmente preenchidos seguem como tentativa de local novo' );
+	}
+
 	public function test_local_novo_exige_campos(): void {
 		foreach ( [ 'nome' => 'ab', 'rua' => '', 'numero' => '', 'bairro' => '' ] as $campo => $valor ) {
 			$r = Envio::validar( $this->org, $this->dados( [ 'local_id' => 0, 'novo_local' => $this->novo_local( [ $campo => $valor ] ) ] ) );

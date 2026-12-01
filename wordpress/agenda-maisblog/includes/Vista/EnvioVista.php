@@ -92,7 +92,7 @@ final class EnvioVista {
 						<label class="agenda-form__rotulo" for="agenda-local"><?php esc_html_e( 'Local', 'agenda-maisblog' ); ?></label>
 						<select class="agenda-form__entrada" id="agenda-local" name="agenda[local_id]" data-agenda-local<?php echo $desc( 'local' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
 							<option value=""><?php esc_html_e( 'Escolha…', 'agenda-maisblog' ); ?></option>
-							<?php foreach ( self::locais() as $local ) : ?>
+							<?php foreach ( self::locais( ctype_digit( $local_sel ) ? (int) $local_sel : 0 ) as $local ) : ?>
 								<option value="<?php echo esc_attr( (string) $local['id'] ); ?>"<?php echo $local_sel === (string) $local['id'] ? ' selected' : ''; ?>><?php echo esc_html( $local['nome'] . ( '' !== $local['cidade'] ? ' — ' . $local['cidade'] : '' ) ); ?></option>
 							<?php endforeach; ?>
 							<option value="novo"<?php echo 'novo' === $local_sel ? ' selected' : ''; ?>><?php esc_html_e( 'Outro local (cadastrar um novo)', 'agenda-maisblog' ); ?></option>
@@ -244,36 +244,53 @@ final class EnvioVista {
 	}
 
 	/**
-	 * Locais publicados e não mesclados: só ID, nome e cidade (nunca rua, número ou CEP).
+	 * Locais publicados e não mesclados: só ID, nome e cidade (nunca rua, número ou CEP). Os mesclados saem na
+	 * própria consulta (antes do limite); o local já escolhido (edição) entra sempre, mesmo além do limite.
 	 *
+	 * @param int $incluir Local que precisa estar na lista (0 = nenhum).
 	 * @return array<int,array{id:int,nome:string,cidade:string}>
 	 */
-	private static function locais(): array {
-		$ids = get_posts(
+	private static function locais( int $incluir = 0 ): array {
+		$limite = max( 1, (int) apply_filters( 'agenda_maisblog_envio_max_locais', self::MAX_LOCAIS ) );
+		$ids    = get_posts(
 			[
 				'post_type'        => 'agenda_local',
 				'post_status'      => 'publish',
-				'numberposts'      => self::MAX_LOCAIS,
+				'numberposts'      => $limite,
 				'orderby'          => 'title',
 				'order'            => 'ASC',
 				'fields'           => 'ids',
 				'no_found_rows'    => true,
 				'suppress_filters' => true,
+				'meta_query'       => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					'relation' => 'OR',
+					[ 'key' => '_agenda_mesclado_em', 'compare' => 'NOT EXISTS' ],
+					[ 'key' => '_agenda_mesclado_em', 'value' => [ '', '0' ], 'compare' => 'IN' ],
+				],
 			]
 		);
+		$ids = array_map( 'intval', $ids );
+		if ( $incluir > 0 && ! in_array( $incluir, $ids, true ) && self::local_publico( $incluir ) ) {
+			$ids[] = $incluir;
+		}
+		if ( ! $ids ) {
+			return [];
+		}
+		_prime_post_caches( $ids, true, false ); // nomes e cidades sem uma consulta por local
+		update_object_term_cache( $ids, 'agenda_local' );
 		$saida = [];
 		foreach ( $ids as $id ) {
-			$id = (int) $id;
-			if ( (int) get_post_meta( $id, '_agenda_mesclado_em', true ) > 0 ) {
-				continue;
-			}
-			$cidades = wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'names' ] );
+			$cidades = get_the_terms( $id, 'agenda_cidade' );
 			$saida[] = [
 				'id'     => $id,
 				'nome'   => (string) get_post_field( 'post_title', $id ),
-				'cidade' => is_array( $cidades ) && $cidades ? (string) $cidades[0] : '',
+				'cidade' => is_array( $cidades ) && $cidades ? (string) reset( $cidades )->name : '',
 			];
 		}
 		return $saida;
+	}
+
+	private static function local_publico( int $id ): bool {
+		return 'agenda_local' === get_post_type( $id ) && 'publish' === get_post_status( $id ) && (int) get_post_meta( $id, '_agenda_mesclado_em', true ) <= 0;
 	}
 }

@@ -226,6 +226,10 @@ final class Envio {
 			return $publicado || $proprio ? [ 'local_id' => $id, 'novo_local' => null ] : $erro;
 		}
 		$bruto = is_array( $dados['novo_local'] ?? null ) ? $dados['novo_local'] : [];
+		// O formulário sempre manda os campos do local novo: todos vazios = ninguém tentou cadastrar um local.
+		if ( ! array_filter( $bruto, static fn( $v ) => ! is_scalar( $v ) || '' !== trim( (string) $v ) ) ) {
+			return $erro;
+		}
 		$txt   = static fn( string $k ): string => isset( $bruto[ $k ] ) && is_scalar( $bruto[ $k ] ) ? trim( sanitize_text_field( (string) $bruto[ $k ] ) ) : '';
 		$novo  = [ 'nome' => $txt( 'nome' ), 'rua' => $txt( 'rua' ), 'numero' => $txt( 'numero' ), 'complemento' => $txt( 'complemento' ), 'bairro' => $txt( 'bairro' ), 'cidade' => sanitize_title( $txt( 'cidade' ) ) ];
 		$tam   = static fn( string $v ): int => mb_strlen( $v );

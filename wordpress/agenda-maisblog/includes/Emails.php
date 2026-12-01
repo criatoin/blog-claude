@@ -127,7 +127,7 @@ final class Emails {
 			[
 				'titulo'     => 'Recebemos o seu evento',
 				'paragrafos' => [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.', Contato::linha() ],
-				'botao'      => [ 'texto' => 'Ver meus eventos', 'url' => Links::meus_eventos() ],
+				'botao'      => [ 'texto' => 'Enviar outro evento', 'url' => Links::enviar() ],
 			]
 		);
 	}

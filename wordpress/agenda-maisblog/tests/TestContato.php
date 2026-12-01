@@ -2,6 +2,7 @@
 namespace MaisBlog\Agenda\Tests;
 
 use MaisBlog\Agenda\Comunidade\Contato;
+use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Emails;
 
 /**
@@ -54,6 +55,9 @@ final class TestContato extends AgendaTestCase {
 		$this->assertTrue( Emails::aprovado( $id ) );
 		$mails = $this->emails();
 		$this->assertCount( 2, $mails );
+		$this->assertStringContainsString( 'Enviar outro evento', $mails[0]['message'] );
+		$this->assertStringNotContainsString( 'Ver meus eventos', $mails[0]['message'] );
+		$this->assertStringContainsString( esc_url( Links::enviar() ), $mails[0]['message'] );
 		foreach ( $mails as $m ) {
 			$this->assertStringContainsString( 'Precisa cancelar ou mudar algo? Fale com a gente: curadoria@example.org.', $m['message'] );
 		}
