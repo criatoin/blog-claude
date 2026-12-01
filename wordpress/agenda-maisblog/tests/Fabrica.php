@@ -97,4 +97,39 @@ final class Fabrica {
 		$wpdb->update( $wpdb->posts, [ 'post_password' => $senha ], [ 'ID' => $id ] );
 		clean_post_cache( $id );
 	}
+	/**
+	 * Imagem real gerada pelo GD (gradiente simples) e gravada num arquivo temporário; devolve o caminho.
+	 *
+	 * @param string $mime image/jpeg|image/png|image/webp|image/gif.
+	 */
+	public static function imagem( string $mime, int $w, int $h ): string {
+		$im = imagecreatetruecolor( $w, $h );
+		for ( $y = 0; $y < $h; $y += max( 1, intdiv( $h, 8 ) ) ) {
+			imagefilledrectangle( $im, 0, $y, $w, $y + max( 1, intdiv( $h, 8 ) ), imagecolorallocate( $im, ( $y * 7 ) % 255, 120, 200 ) );
+		}
+		$ext     = [ 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif' ][ $mime ];
+		$caminho = self::arquivo( '', $ext );
+		switch ( $mime ) {
+			case 'image/jpeg':
+				imagejpeg( $im, $caminho, 80 );
+				break;
+			case 'image/png':
+				imagepng( $im, $caminho );
+				break;
+			case 'image/webp':
+				imagewebp( $im, $caminho, 80 );
+				break;
+			default:
+				imagegif( $im, $caminho );
+		}
+		imagedestroy( $im );
+		return $caminho;
+	}
+
+	/** Grava $conteudo num arquivo temporário com a extensão dada e devolve o caminho. */
+	public static function arquivo( string $conteudo, string $ext ): string {
+		$caminho = sys_get_temp_dir() . '/agtest-' . wp_generate_password( 12, false ) . '.' . $ext;
+		file_put_contents( $caminho, $conteudo );
+		return $caminho;
+	}
 }

@@ -1,0 +1,533 @@
+<?php
+namespace MaisBlog\Agenda\Tests;
+
+use MaisBlog\Agenda\Comunidade\Upload;
+
+/**
+ * Upload seguro de imagens (Task 9): a fronteira de arquivos enviados por organizadores.
+ */
+final class TestUpload extends AgendaTestCase {
+
+	private const PAYLOAD = '<?php echo "PWNED-9f3a"; system($_GET["c"]); ?>';
+
+	private int $org;
+	private int $curador;
+	private int $dono;
+	/** @var string[] */
+	private array $baixados = [];
+
+	public function set_up(): void {
+		parent::set_up();
+		$this->org     = Fabrica::organizador();
+		$this->curador = self::factory()->user->create( [ 'role' => 'editor' ] );
+		$this->dono    = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		( new \WP_User( $this->dono ) )->add_cap( 'agenda_patrocinio' );
+	}
+
+	public function tear_down(): void {
+		foreach ( glob( sys_get_temp_dir() . '/agtest-*' ) ?: [] as $f ) {
+			@unlink( $f );
+		}
+		remove_all_filters( 'agenda_maisblog_e_upload' );
+		remove_all_filters( 'agenda_maisblog_upload_editores' );
+		remove_all_filters( 'wp_doing_ajax' );
+		remove_all_filters( 'wp_die_ajax_handler' );
+		parent::tear_down();
+	}
+
+	private function processar( string $caminho, string $nome = 'foto.jpg', string $papel = 'galeria' ) {
+		return Upload::processar( $caminho, $nome, $this->org, $papel );
+	}
+
+	/** Todos os arquivos gravados para o anexo (original + tamanhos). */
+	private function arquivos_do_anexo( int $id ): array {
+		$principal = get_attached_file( $id );
+		$lista     = [ $principal ];
+		$meta      = wp_get_attachment_metadata( $id );
+		foreach ( (array) ( $meta['sizes'] ?? [] ) as $tam ) {
+			$lista[] = dirname( $principal ) . '/' . $tam['file'];
+		}
+		return array_filter( $lista, 'is_file' );
+	}
+
+	private function contagem_de_anexos(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'attachment'" );
+	}
+
+	private function suporta_webp(): bool {
+		return extension_loaded( 'gd' ) && ! empty( gd_info()['WebP Support'] );
+	}
+
+	/** Altera as dimensões declaradas no cabeçalho SOF de um JPEG, sem mexer nos dados. */
+	private function jpeg_com_dimensoes( int $w, int $h ): string {
+		$b   = file_get_contents( Fabrica::imagem( 'image/jpeg', 8, 8 ) );
+		$pos = strpos( $b, "\xFF\xC0" );
+		$this->assertNotFalse( $pos );
+		return substr( $b, 0, $pos + 5 ) . pack( 'nn', $h, $w ) . substr( $b, $pos + 9 );
+	}
+
+	/** Conta chamadas ao seletor de editor de imagem (só ocorre quando a decodificação começa). */
+	private function contar_editores(): \ArrayObject {
+		$cont = new \ArrayObject( [ 'n' => 0 ] );
+		add_filter(
+			'wp_image_editors',
+			static function ( $e ) use ( $cont ) {
+				$cont['n']++;
+				return $e;
+			},
+			PHP_INT_MAX
+		);
+		return $cont;
+	}
+
+	// --- Aceita ------------------------------------------------------------
+
+	public function test_aceita_jpg_png_webp(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 120, 80 ) );
+		$this->assertIsInt( $id );
+		$this->assertSame( 'image/jpeg', get_post_mime_type( $id ) );
+		$id = $this->processar( Fabrica::imagem( 'image/png', 120, 80 ), 'a.png' );
+		$this->assertIsInt( $id );
+		$this->assertSame( 'image/png', get_post_mime_type( $id ) );
+		if ( ! $this->suporta_webp() ) {
+			$this->markTestSkipped( 'GD sem suporte a WebP neste ambiente.' );
+		}
+		$id = $this->processar( Fabrica::imagem( 'image/webp', 120, 80 ), 'a.webp' );
+		$this->assertIsInt( $id );
+		$this->assertSame( 'image/webp', get_post_mime_type( $id ) );
+	}
+
+	// --- Recusas de tipo ---------------------------------------------------
+
+	public function test_recusa_php_renomeado_jpg(): void {
+		$antes = $this->contagem_de_anexos();
+		$r     = $this->processar( Fabrica::arquivo( self::PAYLOAD, 'jpg' ), 'x.jpg' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'Envie uma imagem JPG, PNG ou WebP.', $r->get_error_message() );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+	}
+
+	public function test_recusa_php_com_cabecalho_de_jpeg(): void {
+		$r = $this->processar( Fabrica::arquivo( "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00" . self::PAYLOAD, 'jpg' ) );
+		$this->assertWPError( $r );
+		$this->assertSame( 'Envie uma imagem JPG, PNG ou WebP.', $r->get_error_message() );
+	}
+
+	public function test_recusa_svg_renomeado_jpg(): void {
+		$svg = '<?xml version="1.0"?><!DOCTYPE s [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(&x;)</script></svg>';
+		foreach ( [ 'jpg', 'svg', 'png' ] as $ext ) {
+			$r = $this->processar( Fabrica::arquivo( $svg, $ext ), 'x.' . $ext );
+			$this->assertWPError( $r, $ext );
+			$this->assertSame( 'Envie uma imagem JPG, PNG ou WebP.', $r->get_error_message() );
+		}
+	}
+
+	public function test_recusa_gif(): void {
+		$r = $this->processar( Fabrica::imagem( 'image/gif', 40, 40 ), 'a.jpg' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'Envie uma imagem JPG, PNG ou WebP.', $r->get_error_message() );
+	}
+
+	public function test_recusa_gif_com_php(): void {
+		$r = $this->processar( Fabrica::arquivo( "GIF89a\x01\x00\x01\x00" . self::PAYLOAD, 'gif' ), 'a.gif' );
+		$this->assertWPError( $r );
+	}
+
+	public function test_recusa_arquivo_vazio_inexistente_e_wrapper(): void {
+		$this->assertWPError( $this->processar( Fabrica::arquivo( '', 'jpg' ) ) );
+		$this->assertWPError( $this->processar( sys_get_temp_dir() . '/agtest-nao-existe.jpg' ) );
+		$this->assertWPError( $this->processar( 'phar:///tmp/x.phar/a.jpg' ) );
+		$this->assertWPError( $this->processar( 'data://text/plain;base64,AAAA' ) );
+		$this->assertWPError( $this->processar( "/tmp/a\0.jpg" ) );
+	}
+
+	public function test_jpeg_truncado_nao_deixa_anexo_nem_arquivo(): void {
+		$bruto = file_get_contents( Fabrica::imagem( 'image/jpeg', 200, 200 ) );
+		$antes = $this->contagem_de_anexos();
+		$r     = $this->processar( Fabrica::arquivo( substr( $bruto, 0, 30 ), 'jpg' ) );
+		$this->assertWPError( $r );
+		$this->assertSame( 'Envie uma imagem JPG, PNG ou WebP.', $r->get_error_message() );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+		// Corte no meio dos dados: ou recusa, ou regrava uma imagem válida; nunca fatal nem lixo.
+		$r = $this->processar( Fabrica::arquivo( substr( $bruto, 0, (int) ( strlen( $bruto ) * 0.6 ) ), 'jpg' ) );
+		if ( is_int( $r ) ) {
+			$this->assertSame( 'image/jpeg', wp_getimagesize( get_attached_file( $r ) )['mime'] );
+		} else {
+			$this->assertWPError( $r );
+		}
+	}
+
+	// --- Conteúdo embutido -------------------------------------------------
+
+	public function test_jpeg_com_php_anexado_e_regravado_sem_o_payload(): void {
+		$bruto = file_get_contents( Fabrica::imagem( 'image/jpeg', 900, 500 ) );
+		// (a) depois do EOI; (b) em segmento COM logo após o SOI; (c) em APP1 "Exif".
+		$com  = "\xFF\xFE" . pack( 'n', strlen( self::PAYLOAD ) + 2 ) . self::PAYLOAD;
+		$app1 = "\xFF\xE1" . pack( 'n', strlen( 'Exif' ) + strlen( self::PAYLOAD ) + 4 ) . "Exif\0\0" . self::PAYLOAD;
+		$arq  = substr( $bruto, 0, 2 ) . $com . $app1 . substr( $bruto, 2 ) . self::PAYLOAD;
+		$id   = $this->processar( Fabrica::arquivo( $arq, 'jpg' ), 'foto.jpg', 'capa' );
+		$this->assertIsInt( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
+		$arquivos = $this->arquivos_do_anexo( $id );
+		$this->assertNotEmpty( $arquivos );
+		foreach ( $arquivos as $f ) {
+			$conteudo = file_get_contents( $f );
+			$this->assertStringNotContainsString( 'PWNED-9f3a', $conteudo, $f );
+			$this->assertStringNotContainsString( '<?php', $conteudo, $f );
+			$this->assertStringNotContainsString( 'system(', $conteudo, $f );
+		}
+	}
+
+	public function test_png_com_texto_php_e_regravado_sem_o_payload(): void {
+		$bruto = file_get_contents( Fabrica::imagem( 'image/png', 300, 200 ) );
+		$dados = "Comment\0" . self::PAYLOAD;
+		$chunk = pack( 'N', strlen( $dados ) ) . 'tEXt' . $dados . pack( 'N', crc32( 'tEXt' . $dados ) );
+		$arq   = substr( $bruto, 0, 33 ) . $chunk . substr( $bruto, 33 ) . self::PAYLOAD;
+		$id    = $this->processar( Fabrica::arquivo( $arq, 'png' ), 'a.png' );
+		$this->assertIsInt( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
+		foreach ( $this->arquivos_do_anexo( $id ) as $f ) {
+			$this->assertStringNotContainsString( 'PWNED-9f3a', file_get_contents( $f ), $f );
+		}
+	}
+
+	public function test_extensao_e_cabecalho_mentirosos_valem_pelo_conteudo_detectado(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ), 'foto.png' );
+		$this->assertIsInt( $id );
+		$this->assertMatchesRegularExpression( '/\.jpg$/', get_attached_file( $id ) );
+		$this->assertSame( 'image/jpeg', get_post_mime_type( $id ) );
+	}
+
+	// --- Tamanho e dimensões -----------------------------------------------
+
+	public function test_recusa_mais_de_5mb(): void {
+		$caminho = Fabrica::imagem( 'image/jpeg', 50, 50 );
+		file_put_contents( $caminho, str_repeat( 'A', 5 * 1024 * 1024 ), FILE_APPEND );
+		$cont = $this->contar_editores();
+		$r    = $this->processar( $caminho );
+		$this->assertWPError( $r );
+		$this->assertSame( 'A imagem pode ter no máximo 5 MB.', $r->get_error_message() );
+		$this->assertSame( 0, $cont['n'] );
+	}
+
+	public function test_capa_pequena_recusada_galeria_aceita(): void {
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 799, 450 ), 'a.jpg', 'capa' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'A capa precisa ter pelo menos 800 × 450 pixels.', $r->get_error_message() );
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 800, 449 ), 'a.jpg', 'capa' );
+		$this->assertWPError( $r );
+		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 800, 450 ), 'a.jpg', 'capa' ) );
+		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 799, 449 ), 'a.jpg', 'galeria' ) );
+	}
+
+	public function test_recusa_acima_de_24mp_sem_decodificar(): void {
+		$cont  = $this->contar_editores();
+		$antes = $this->contagem_de_anexos();
+		$casos = [
+			'jpeg 10000x10000' => $this->jpeg_com_dimensoes( 10000, 10000 ),
+			'jpeg 5000x5000'   => $this->jpeg_com_dimensoes( 5000, 5000 ),
+			'jpeg 6001x10'     => $this->jpeg_com_dimensoes( 6001, 10 ),
+			'jpeg 10x6001'     => $this->jpeg_com_dimensoes( 10, 6001 ),
+		];
+		$png = file_get_contents( Fabrica::imagem( 'image/png', 8, 8 ) );
+		// IHDR: largura em 16..19, altura em 20..23 (o CRC não é conferido pelo cabeçalho).
+		$casos['png 20000x20000'] = substr( $png, 0, 16 ) . pack( 'NN', 20000, 20000 ) . substr( $png, 24 );
+		foreach ( $casos as $nome => $conteudo ) {
+			$r = $this->processar( Fabrica::arquivo( $conteudo, str_starts_with( $nome, 'png' ) ? 'png' : 'jpg' ) );
+			$this->assertWPError( $r, $nome );
+			$this->assertSame( 'Imagem grande demais.', $r->get_error_message(), $nome );
+		}
+		$this->assertSame( 0, $cont['n'], 'nenhum editor foi pedido: nada decodificado' );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+	}
+
+	public function test_sem_editor_gd_recusa_com_codigo_proprio(): void {
+		add_filter( 'agenda_maisblog_upload_editores', '__return_empty_array' );
+		$antes = $this->contagem_de_anexos();
+		$r     = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_upload_editor', $r->get_error_code() );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+	}
+
+	public function test_editor_so_gd_e_filtro_removido_depois(): void {
+		$vistos = [];
+		add_filter(
+			'wp_image_editors',
+			static function ( $e ) use ( &$vistos ) {
+				$vistos[] = $e;
+				return $e;
+			},
+			PHP_INT_MAX
+		);
+		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) ) );
+		$this->assertNotEmpty( $vistos );
+		foreach ( $vistos as $lista ) {
+			$this->assertSame( [ 'WP_Image_Editor_GD' ], array_values( $lista ) );
+		}
+		// Fora da chamada o seletor volta ao normal (Imagick segue disponível para o resto do site).
+		$this->assertContains( 'WP_Image_Editor_GD', apply_filters( 'wp_image_editors', [ 'WP_Image_Editor_Imagick', 'WP_Image_Editor_GD' ] ) );
+		$this->assertContains( 'WP_Image_Editor_Imagick', apply_filters( 'wp_image_editors', [ 'WP_Image_Editor_Imagick', 'WP_Image_Editor_GD' ] ) );
+	}
+
+	// --- Nome, título, privacidade ----------------------------------------
+
+	public function test_nome_aleatorio_titulo_neutro_e_privado(): void {
+		$a = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ), 'evil.php.jpg' );
+		$b = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ), 'evil.php.jpg' );
+		$this->assertIsInt( $a );
+		$this->assertIsInt( $b );
+		$this->assertSame( 'Imagem enviada', get_post( $a )->post_title );
+		$this->assertSame( 'private', get_post_status( $a ) );
+		$this->assertSame( 0, (int) get_post( $a )->post_parent );
+		$this->assertSame( $this->org, (int) get_post( $a )->post_author );
+		$this->assertSame( (string) $this->org, get_post_meta( $a, '_agenda_upload', true ) );
+		$this->assertMatchesRegularExpression( '/^agenda-[A-Za-z0-9]{20}\.jpg$/', basename( get_attached_file( $a ) ) );
+		$this->assertNotSame( basename( get_attached_file( $a ) ), basename( get_attached_file( $b ) ) );
+		$this->assertStringStartsWith( wp_get_upload_dir()['basedir'], get_attached_file( $a ) );
+	}
+
+	public function test_nomes_hostis_nunca_chegam_ao_disco(): void {
+		foreach ( [ 'evil.php.jpg', '..%2f..%2fx.jpg', "x.jpg\0.php", '../../wp-config.php', 'x.php', '.htaccess', 'a b<script>.png' ] as $nome ) {
+			$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ), $nome );
+			$this->assertIsInt( $id, $nome );
+			$arquivos = $this->arquivos_do_anexo( $id );
+			$this->assertNotEmpty( $arquivos );
+			foreach ( $arquivos as $f ) {
+				$this->assertMatchesRegularExpression( '/^agenda-[A-Za-z0-9]{20}(-\d+x\d+)?\.jpg$/', basename( $f ), $nome );
+				$this->assertStringStartsWith( wp_get_upload_dir()['basedir'] . '/', $f );
+			}
+		}
+	}
+
+	public function test_erro_nao_vaza_caminho_do_servidor(): void {
+		$r = $this->processar( Fabrica::arquivo( self::PAYLOAD, 'jpg' ), '/etc/passwd' );
+		$this->assertWPError( $r );
+		$this->assertStringNotContainsString( ABSPATH, $r->get_error_message() );
+		$this->assertStringNotContainsString( sys_get_temp_dir(), $r->get_error_message() );
+	}
+
+	public function test_nao_deixa_arquivo_temporario_do_editor(): void {
+		$antes = glob( get_temp_dir() . 'agenda-*' ) ?: [];
+		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) ) );
+		$this->assertSame( $antes, glob( get_temp_dir() . 'agenda-*' ) ?: [] );
+	}
+
+	// --- REST, biblioteca e modal -----------------------------------------
+
+	private function ids_rest( string $query = '' ): array {
+		$req = new \WP_REST_Request( 'GET', '/wp/v2/media' );
+		$req->set_param( 'per_page', 100 );
+		foreach ( $query ? explode( '&', $query ) : [] as $par ) {
+			[ $k, $v ] = explode( '=', $par );
+			$req->set_param( $k, $v );
+		}
+		$resp = rest_do_request( $req );
+		$dados = $resp->get_data();
+		return $resp->is_error() ? [] : array_map( 'intval', wp_list_pluck( $dados, 'id' ) );
+	}
+
+	public function test_rest_media_nao_lista_upload_privado(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		wp_set_current_user( 0 );
+		$this->assertNotContains( $id, $this->ids_rest() );
+		$this->assertNotContains( $id, $this->ids_rest( 'status=private' ) );
+		wp_set_current_user( $this->org ); // outro usuário comum, mesmo o autor, não passa pela listagem
+		$this->assertNotContains( $id, $this->ids_rest() );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->assertNotContains( $id, $this->ids_rest() );
+		wp_set_current_user( $this->curador ); // quem pode ler privados: o filtro do plugin esconde
+		$this->assertNotContains( $id, $this->ids_rest( 'status=private' ) );
+		$this->assertNotContains( $id, $this->ids_rest( 'status=any' ) );
+		wp_set_current_user( $this->dono );
+		$this->assertContains( $id, $this->ids_rest( 'status=private' ) );
+	}
+
+	private function consulta_de_anexos(): array {
+		set_current_screen( 'upload' );
+		$q = new \WP_Query( [ 'post_type' => 'attachment', 'post_status' => [ 'inherit', 'private' ], 'posts_per_page' => 100, 'fields' => 'ids' ] );
+		return array_map( 'intval', $q->posts );
+	}
+
+	public function test_biblioteca_esconde_upload_da_comunidade_para_nao_dono(): void {
+		$id     = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$normal = self::factory()->attachment->create_object( [ 'file' => 'normal.jpg', 'post_mime_type' => 'image/jpeg', 'post_status' => 'inherit' ] );
+		wp_set_current_user( $this->curador );
+		$ids = $this->consulta_de_anexos();
+		$this->assertNotContains( $id, $ids );
+		$this->assertContains( (int) $normal, $ids, 'anexos comuns continuam na biblioteca' );
+		wp_set_current_user( $this->dono );
+		$this->assertContains( $id, $this->consulta_de_anexos() );
+	}
+
+	public function test_biblioteca_nao_mexe_no_front_nem_em_outros_tipos(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		wp_set_current_user( $this->curador );
+		set_current_screen( 'front' );
+		$q = new \WP_Query( [ 'post_type' => 'attachment', 'post_status' => 'private', 'fields' => 'ids' ] );
+		$this->assertContains( $id, array_map( 'intval', $q->posts ), 'fora do painel o filtro não age (privado já protege)' );
+		set_current_screen( 'upload' );
+		$post = self::factory()->post->create();
+		$q    = new \WP_Query( [ 'post_type' => 'post', 'fields' => 'ids', 'meta_query' => [ [ 'key' => 'x', 'compare' => 'NOT EXISTS' ] ] ] );
+		$this->assertContains( $post, array_map( 'intval', $q->posts ) );
+		$q = new \WP_Query( [ 'post_type' => 'attachment', 'post_status' => 'private', 'fields' => 'ids', 'agenda_incluir_uploads' => true ] );
+		$this->assertContains( $id, array_map( 'intval', $q->posts ), 'consulta interna do plugin pode optar por incluir' );
+	}
+
+	public function test_biblioteca_preserva_meta_query_com_or(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		wp_set_current_user( $this->curador );
+		set_current_screen( 'upload' );
+		$q = new \WP_Query(
+			[
+				'post_type'      => 'attachment',
+				'post_status'    => 'private',
+				'fields'         => 'ids',
+				'meta_query'     => [ 'relation' => 'OR', [ 'key' => '_agenda_upload', 'compare' => 'EXISTS' ], [ 'key' => 'zzz', 'compare' => 'NOT EXISTS' ] ],
+			]
+		);
+		$this->assertNotContains( $id, array_map( 'intval', $q->posts ), 'OR do chamador não desfaz o filtro' );
+	}
+
+	private function consulta_ajax( int $user ): array {
+		wp_set_current_user( $user );
+		set_current_screen( 'upload' );
+		require_once ABSPATH . 'wp-admin/includes/ajax-actions.php';
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', [ $this, 'get_wp_die_handler' ], 1 ); // lança WPDieException em vez de die
+		$_REQUEST['action'] = 'query-attachments';
+		$_REQUEST['query']  = [ 'posts_per_page' => 40, 'paged' => 1 ];
+		$saida              = '';
+		// O núcleo chama header() e o PHPUnit já imprimiu: só esse aviso é ignorado, durante a chamada.
+		set_error_handler(
+			static fn( $n, $msg ) => false !== strpos( $msg, 'headers already sent' ),
+			E_WARNING
+		);
+		ob_start();
+		try {
+			wp_ajax_query_attachments();
+		} catch ( \WPDieException $e ) {
+			$saida = ob_get_clean();
+		} finally {
+			restore_error_handler();
+		}
+		if ( '' === $saida && ob_get_level() > 0 ) {
+			$saida = ob_get_clean();
+		}
+		$json = json_decode( $saida, true );
+		$this->assertIsArray( $json, 'o ajax respondeu JSON: ' . $saida );
+		$this->assertTrue( $json['success'] );
+		return array_map( 'intval', wp_list_pluck( $json['data'], 'id' ) );
+	}
+
+	public function test_modal_de_midia_ajax_esconde_para_nao_dono(): void {
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$this->assertNotContains( $id, $this->consulta_ajax( $this->curador ) );
+		$this->assertContains( $id, $this->consulta_ajax( $this->dono ) );
+	}
+
+	// --- da_requisicao -----------------------------------------------------
+
+	private function arquivo_php( string $caminho, int $erro = UPLOAD_ERR_OK ): array {
+		return [ 'name' => 'foto.jpg', 'type' => 'image/jpeg', 'tmp_name' => $caminho, 'error' => $erro, 'size' => file_exists( $caminho ) ? filesize( $caminho ) : 0 ];
+	}
+
+	public function test_da_requisicao_recusa_arquivo_que_nao_veio_de_upload(): void {
+		// Sem o filtro de teste, is_uploaded_file() vale: um caminho existente que não veio do PHP é recusado.
+		$antes = $this->contagem_de_anexos();
+		$r     = Upload::da_requisicao( $this->arquivo_php( Fabrica::imagem( 'image/jpeg', 100, 100 ) ), $this->org, 'galeria' );
+		$this->assertWPError( $r );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+		// Nem tmp_name apontando para um arquivo sensível do servidor.
+		$r = Upload::da_requisicao( $this->arquivo_php( ABSPATH . 'wp-config.php' ), $this->org, 'galeria' );
+		$this->assertWPError( $r );
+		$this->assertSame( $antes, $this->contagem_de_anexos() );
+	}
+
+	public function test_da_requisicao_nao_e_burlavel_por_parametros_da_requisicao(): void {
+		$_POST['agenda_maisblog_e_upload'] = '1';
+		$_GET['agenda_maisblog_e_upload']  = '1';
+		$_FILES['x']                       = [ 'is_uploaded' => true ];
+		$r = Upload::da_requisicao( $this->arquivo_php( Fabrica::imagem( 'image/jpeg', 100, 100 ) ), $this->org, 'galeria' );
+		$this->assertWPError( $r );
+		unset( $_FILES['x'] );
+	}
+
+	public function test_da_requisicao_com_seam_processa(): void {
+		add_filter( 'agenda_maisblog_e_upload', '__return_true' );
+		$r = Upload::da_requisicao( $this->arquivo_php( Fabrica::imagem( 'image/jpeg', 100, 100 ) ), $this->org, 'galeria' );
+		$this->assertIsInt( $r );
+	}
+
+	public function test_da_requisicao_mensagens_dos_codigos_de_erro_do_php(): void {
+		add_filter( 'agenda_maisblog_e_upload', '__return_true' );
+		$casos = [
+			UPLOAD_ERR_INI_SIZE   => 'A imagem pode ter no máximo 5 MB.',
+			UPLOAD_ERR_FORM_SIZE  => 'A imagem pode ter no máximo 5 MB.',
+			UPLOAD_ERR_PARTIAL    => 'O envio foi interrompido. Tente de novo.',
+			UPLOAD_ERR_NO_FILE    => 'Escolha uma imagem.',
+			UPLOAD_ERR_NO_TMP_DIR => 'Não foi possível receber o arquivo. Tente de novo.',
+			UPLOAD_ERR_CANT_WRITE => 'Não foi possível receber o arquivo. Tente de novo.',
+			UPLOAD_ERR_EXTENSION  => 'Não foi possível receber o arquivo. Tente de novo.',
+		];
+		foreach ( $casos as $codigo => $msg ) {
+			$r = Upload::da_requisicao( $this->arquivo_php( Fabrica::imagem( 'image/jpeg', 100, 100 ), $codigo ), $this->org, 'galeria' );
+			$this->assertWPError( $r, (string) $codigo );
+			$this->assertSame( $msg, $r->get_error_message(), (string) $codigo );
+		}
+	}
+
+	public function test_da_requisicao_recusa_formato_inesperado_do_arquivo(): void {
+		add_filter( 'agenda_maisblog_e_upload', '__return_true' );
+		foreach ( [ [], [ 'tmp_name' => [ 'a' ], 'error' => 0, 'name' => 'a' ], [ 'tmp_name' => 'x', 'error' => 'a' ] ] as $ruim ) {
+			$this->assertWPError( Upload::da_requisicao( $ruim, $this->org, 'galeria' ) );
+		}
+	}
+
+	// --- Ciclo de vida -----------------------------------------------------
+
+	public function test_pertence_publicar_e_descartar(): void {
+		$a      = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$outro  = Fabrica::organizador();
+		$evento = Fabrica::evento( [ 'status' => 'pending' ] );
+		$this->assertTrue( Upload::pertence( $a, $this->org ) );
+		$this->assertFalse( Upload::pertence( $a, $outro ) );
+		$this->assertFalse( Upload::pertence( $a, 0 ) );
+		$this->assertFalse( Upload::pertence( 999999, $this->org ) );
+		$this->assertFalse( Upload::pertence( $evento, $this->org ), 'só anexos' );
+		$comum = self::factory()->attachment->create_object( [ 'file' => 'n.jpg', 'post_mime_type' => 'image/jpeg', 'post_author' => $this->org ] );
+		$this->assertFalse( Upload::pertence( (int) $comum, $this->org ), 'anexo sem a marca não é upload da comunidade' );
+
+		Upload::vincular( $evento, [ $a ] );
+		$this->assertSame( $evento, (int) get_post( $a )->post_parent );
+		$this->assertSame( 'private', get_post_status( $a ) );
+
+		Upload::publicar( $evento, [ $a, (int) $comum ] );
+		$this->assertSame( 'inherit', get_post( $a )->post_status ); // get_post_status() resolveria para o do evento
+		$this->assertSame( $evento, (int) get_post( $a )->post_parent );
+		$this->assertNotSame( $evento, (int) get_post( $comum )->post_parent, 'anexo alheio intocado' );
+
+		$arquivos = $this->arquivos_do_anexo( $a );
+		Upload::descartar( [ $a, (int) $comum, 999999 ] );
+		$this->assertNull( get_post( $a ) );
+		foreach ( $arquivos as $f ) {
+			$this->assertFileDoesNotExist( $f );
+		}
+		$this->assertNotNull( get_post( $comum ), 'descartar só apaga uploads da comunidade' );
+	}
+
+	public function test_vincular_e_publicar_ignoram_evento_que_nao_e_da_agenda(): void {
+		$a    = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$post = self::factory()->post->create();
+		Upload::vincular( $post, [ $a ] );
+		Upload::publicar( $post, [ $a ] );
+		$this->assertSame( 0, (int) get_post( $a )->post_parent );
+		$this->assertSame( 'private', get_post_status( $a ) );
+	}
+
+	public function test_descartar_nao_e_barrado_pela_guarda_da_agenda(): void {
+		$a = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		wp_set_current_user( $this->curador ); // curador não apaga evento em definitivo (Task 3), mas anexo sim
+		Upload::descartar( [ $a ] );
+		$this->assertNull( get_post( $a ) );
+	}
+}
