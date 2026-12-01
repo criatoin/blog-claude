@@ -31,6 +31,19 @@ Estado: 302 testes / 1358 asserções. A Task 6 sobe a versão para `0.2.1` (rot
 6. Ficam: formulário público com upload seguro, e-mails (layout único), "Meus eventos", exportador/apagador LGPD, checkbox de pedido de patrocínio roteando ao dono.
 7. Execução: no máximo **2 rodadas de correção** por task depois da revisão (Critical sempre corrigido). Tasks dimensionadas para 1 implementador + 1 revisão.
 
+## ESCOPO MVP (decisão do dono, 01/12/2026 — VINCULANTE; prevalece sobre o texto das tasks abaixo)
+
+O plugin estava grande demais; o MVP entrega o ciclo completo **organizador envia → curador aprova/rejeita → evento aparece**, sem recursos de conforto:
+- **Task 10 REDUZIDA:** manter `Locais::aprovar_pendente` e o endurecimento de `Locais::buscar` (limites de palavras/caracteres). **NÃO criar** `LocaisApi`/REST `agenda-maisblog/v1/locais` nem autocompletar em JS.
+- **Task 11 (`Envio`):** o local do evento é **um local publicado escolhido por ID** ou **um local novo digitado** (nome, rua, número, complemento, bairro, cidade das 4) que entra `pending` junto com o evento; sem busca.
+- **Task 12 (tela):** o local é um `<select>` renderizado no servidor com os locais publicados (`id`, nome, cidade — nunca CEP/rua) + opção "Outro local" que mostra os campos do local novo; **sem JavaScript obrigatório**. Também entra um helper `Contato::linha(): string` (WhatsApp/e-mail de contato do curador via filtros `agenda_maisblog_contato_whatsapp` e `agenda_maisblog_contato_email`, padrão = e-mail do admin) usado na **tela de confirmação** e nos e-mails `evento_recebido` e `aprovado`: "Precisa cancelar ou mudar algo? Fale com a gente: …". É o substituto de "Meus eventos".
+- **Task 13 (aprovar/rejeitar na lista nativa de pendentes do painel): MANTIDA** — é o equivalente do fluxo da Abeeólica: o curador recebe e-mail ("novo evento"), abre a fila de pendentes no painel do WordPress, aprova ou rejeita (motivo obrigatório) e o organizador recebe e-mail com o resultado.
+- **Tasks 14 e 15: REMOVIDAS do MVP** (reativar evento cancelado, vínculo por e-mail, "Meus eventos"). Não implementar; fica registrado para uma versão futura. Onde outras tasks citam `MeusEventos`, `pedido_alteracao` por esse caminho ou `Links::meus_eventos`, usar o contato de `Contato::linha()` no lugar; `/agenda/meus-eventos/` continua existindo (Task 6) mas só mostra "em breve + contato" — **não construir listagem**.
+- **Task 16 REDUZIDA:** manter `Lembretes` (pendentes > 2 dias), `Privacidade::exportar/apagar` (LGPD), `Cron::lote()` configurável, remoção de contas pré-criadas nunca confirmadas (7 dias) e de uploads órfãos (7 dias). **ADIAR** (registrar como pendência com prazo): aviso e exclusão de contas inativas há 24 meses e apagamento de `enviado_por_*` 12 meses após a última data — **devem ser feitos antes de 12 meses do lançamento**.
+- **Plano 3 NÃO encolhe nos pontos que o dono exige:** calendário em grade **mensal e semanal**, arquivo **.ics** (adicionar ao calendário) e **níveis de destaque** (patrocinado / destaque da cidade / destaque regional) continuam obrigatórios.
+
+---
+
 ## Global Constraints
 
 - Tudo em `wordpress/agenda-maisblog/` (caminhos relativos a essa pasta). Namespace `MaisBlog\Agenda`, text domain `agenda-maisblog`, meta `_agenda_*`, user meta `agenda_*`. Português em telas e e-mails.
