@@ -9,7 +9,13 @@ defined( 'ABSPATH' ) || exit;
 final class Locais {
 
 	/** Palavras máximas consideradas na busca. */
-	private const MAX_PALAVRAS = 8;
+	private const MAX_PALAVRAS = 5;
+
+	/** Caracteres máximos do termo de busca (o resto é descartado). */
+	private const MAX_TERMO = 60;
+
+	/** Palavras com menos caracteres que isto são ignoradas. */
+	private const MIN_PALAVRA = 2;
 
 	/** Status em que um post pode existir (tudo, exceto lixeira e auto-draft). */
 	private static function status_vivos(): array {
@@ -92,11 +98,13 @@ final class Locais {
 	 */
 	public static function buscar( string $termo, int $limite = 10 ): array {
 		global $wpdb;
-		$palavras = preg_split( '/\s+/u', trim( $termo ), -1, PREG_SPLIT_NO_EMPTY );
+		$termo    = mb_substr( trim( $termo ), 0, self::MAX_TERMO );
+		$palavras = preg_split( '/\s+/u', $termo, -1, PREG_SPLIT_NO_EMPTY );
+		$palavras = array_filter( (array) $palavras, static fn( $p ) => mb_strlen( $p ) >= self::MIN_PALAVRA );
 		if ( ! $palavras ) {
 			return [];
 		}
-		$palavras = array_slice( $palavras, 0, self::MAX_PALAVRAS );
+		$palavras = array_slice( array_values( $palavras ), 0, self::MAX_PALAVRAS );
 		$limite   = max( 1, min( 50, $limite ) );
 
 		$filtros = '';
@@ -125,5 +133,50 @@ final class Locais {
 			];
 		}
 		return $saida;
+	}
+
+	/**
+	 * Aprova um local pendente (fluxo de curadoria). Chamado por código que já
+	 * verificou nonce/capacidade da requisição; aqui só se confere o ator.
+	 *
+	 * - `$ator > 0` precisa de `agenda_curar`; `$ator === 0` é sistema/cron.
+	 * - Só publica `pending` com EXATAMENTE uma das 4 cidades fixas.
+	 * - Já publicado => `true` (idempotente, sem novo log).
+	 * - Qualquer outro caso => WP_Error `agenda_sem_local`, sem escrever nada.
+	 *
+	 * Guarda de publicação do local (LocalMetabox::guardar_transicao): em contexto
+	 * externo ela devolve a rascunho quem não tem uma cidade válida. Aqui a regra da
+	 * cidade é verificada ANTES de publicar, então a guarda é satisfeita por
+	 * construção (sem bypass); o resultado é conferido depois por segurança.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function aprovar_pendente( int $local_id, int $ator ) {
+		if ( $ator > 0 && ! user_can( $ator, 'agenda_curar' ) ) {
+			return new \WP_Error( 'agenda_sem_permissao', __( 'Você não tem permissão para aprovar locais.', 'agenda-maisblog' ) );
+		}
+		$erro  = new \WP_Error( 'agenda_sem_local', __( 'Este local não pode ser aprovado: ele precisa estar pendente e ter uma única cidade válida.', 'agenda-maisblog' ) );
+		$local = self::e_local( $local_id );
+		if ( ! $local ) {
+			return $erro;
+		}
+		if ( 'publish' === $local->post_status ) {
+			return true;
+		}
+		if ( 'pending' !== $local->post_status ) {
+			return $erro;
+		}
+		$slugs = wp_get_object_terms( $local_id, 'agenda_cidade', [ 'fields' => 'slugs' ] );
+		if ( ! is_array( $slugs ) || 1 !== count( $slugs ) || ! isset( Tipos::CIDADES[ $slugs[0] ] ) ) {
+			return $erro;
+		}
+
+		wp_update_post( [ 'ID' => $local_id, 'post_status' => 'publish' ] );
+		if ( 'publish' !== get_post_status( $local_id ) ) {
+			// Algum gancho reverteu a publicação: nada de log de sucesso.
+			return $erro;
+		}
+		Log::registrar( $ator, 'local_aprovado', 'local', $local_id );
+		return true;
 	}
 }

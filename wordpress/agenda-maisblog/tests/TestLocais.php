@@ -183,6 +183,158 @@ class TestLocais extends AgendaTestCase {
 		$this->assertCount( 3, Locais::buscar( 'sala', 1000 ) );
 	}
 
+	public function test_buscar_corta_termo_e_palavras(): void {
+		$this->local( 'aa bb cc dd ee' );
+		$this->local( 'aa bb cc dd ee ff' );
+		// 6 palavras: só as 5 primeiras contam, então "zz" (6ª) não elimina o local.
+		$r = Locais::buscar( 'aa bb cc dd ee zz' );
+		$this->assertSame( [ 'aa bb cc dd ee', 'aa bb cc dd ee ff' ], array_column( $r, 'nome' ) );
+
+		// Termo cortado em 60 caracteres: o sufixo além do 60º não participa.
+		$longo = 'Teatro ' . str_repeat( 'x', 53 ); // 60 caracteres
+		$this->local( $longo );
+		$this->assertCount( 1, Locais::buscar( $longo . 'ABCDEFG' ) );
+		$this->assertCount( 0, Locais::buscar( 'Teatro ' . str_repeat( 'x', 52 ) . 'y' ) );
+	}
+
+	public function test_buscar_ignora_palavras_curtas(): void {
+		$id = $this->local( 'Teatro Municipal' );
+		$this->assertSame( [], Locais::buscar( 'a' ) );
+		$this->assertSame( [], Locais::buscar( 'a e o' ) );
+		$r = Locais::buscar( 'a teatro' );
+		$this->assertCount( 1, $r );
+		$this->assertSame( $id, $r[0]['id'] );
+		// Palavra curta não elimina resultados nem passa a ser filtro.
+		$this->assertCount( 1, Locais::buscar( 'z teatro' ) );
+	}
+
+	/* --------------------------- aprovar_pendente --------------------- */
+
+	private function pendente( string $titulo = 'Local Novo', array $cidades = [ 'sumare' ], string $status = 'pending' ): int {
+		$id = $this->local( $titulo, $status );
+		if ( $cidades ) {
+			wp_set_object_terms( $id, $cidades, 'agenda_cidade' );
+		}
+		return $id;
+	}
+
+	public function test_aprovar_pendente_publica_e_loga(): void {
+		$id = $this->pendente();
+		$this->assertTrue( Locais::aprovar_pendente( $id, $this->curador ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$log = Log::da_entidade( 'local', $id );
+		$this->assertCount( 1, $log );
+		$this->assertSame( 'local_aprovado', $log[0]->acao );
+		$this->assertSame( $this->curador, (int) $log[0]->ator_user_id );
+		$this->assertSame( [], (array) $log[0]->dados );
+		$this->assertCount( 1, Locais::buscar( 'Local Novo' ) );
+	}
+
+	public function test_aprovar_pendente_passa_pela_guarda_em_contexto_externo(): void {
+		// Em painel/REST/cron a guarda de publicação está ativa: a cidade única a satisfaz.
+		add_filter( 'agenda_maisblog_contexto_externo', '__return_true' );
+		wp_set_current_user( $this->curador );
+		$id = $this->pendente();
+		$this->assertTrue( Locais::aprovar_pendente( $id, $this->curador ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	public function test_aprovar_pendente_exige_uma_cidade(): void {
+		foreach ( [ [], [ 'sumare', 'americana' ] ] as $cidades ) {
+			$id = $this->pendente( 'X' . count( $cidades ), $cidades );
+			$r  = Locais::aprovar_pendente( $id, $this->curador );
+			$this->assertWPError( $r );
+			$this->assertSame( 'agenda_sem_local', $r->get_error_code() );
+			$this->assertSame( 'pending', get_post_status( $id ) );
+		}
+		// Termo fora das 4 cidades.
+		remove_filter( 'pre_insert_term', [ Tipos::class, 'bloquear_cidade_nova' ], 10 );
+		$fora = wp_insert_term( 'Gotham', 'agenda_cidade', [ 'slug' => 'gotham' ] );
+		add_filter( 'pre_insert_term', [ Tipos::class, 'bloquear_cidade_nova' ], 10, 2 );
+		$this->assertNotWPError( $fora );
+		$id = $this->pendente( 'Fora', [ 'gotham' ] );
+		$this->assertSame( 'agenda_sem_local', Locais::aprovar_pendente( $id, $this->curador )->get_error_code() );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+	}
+
+	public function test_aprovar_pendente_ja_publicado_ok(): void {
+		$id = $this->pendente( 'Ja No Ar', [ 'americana' ], 'publish' );
+		$this->assertTrue( Locais::aprovar_pendente( $id, $this->curador ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertSame( [], Log::da_entidade( 'local', $id ) );
+		// Idempotente também após aprovar de verdade.
+		$p = $this->pendente( 'Duas Vezes' );
+		Locais::aprovar_pendente( $p, $this->curador );
+		$this->assertTrue( Locais::aprovar_pendente( $p, $this->curador ) );
+		$this->assertCount( 1, Log::da_entidade( 'local', $p ) );
+	}
+
+	public function test_aprovar_pendente_recusa_nao_local_e_lixeira(): void {
+		$evento = Fabrica::evento( [ 'status' => 'pending' ] );
+		$casos  = [
+			'evento'    => $evento,
+			'lixeira'   => $this->pendente( 'Lixo', [ 'sumare' ], 'trash' ),
+			'rascunho'  => $this->pendente( 'Rasc', [ 'sumare' ], 'draft' ),
+			'inexiste'  => 999999,
+			'zero'      => 0,
+		];
+		foreach ( $casos as $nome => $id ) {
+			$r = Locais::aprovar_pendente( $id, $this->curador );
+			$this->assertWPError( $r, $nome );
+			$this->assertSame( 'agenda_sem_local', $r->get_error_code(), $nome );
+			$this->assertNotSame( '', $r->get_error_message(), $nome );
+		}
+		$this->assertSame( 'pending', get_post_status( $evento ) );
+		$this->assertSame( 'trash', get_post_status( $casos['lixeira'] ) );
+		$this->assertSame( 'draft', get_post_status( $casos['rascunho'] ) );
+	}
+
+	public function test_aprovar_pendente_exige_cap_do_ator(): void {
+		$id  = $this->pendente();
+		$org = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
+		$r   = Locais::aprovar_pendente( $id, $org );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_sem_permissao', $r->get_error_code() );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertSame( [], Log::da_entidade( 'local', $id ) );
+		// Usuário inexistente também é recusado.
+		$this->assertSame( 'agenda_sem_permissao', Locais::aprovar_pendente( $id, 999999 )->get_error_code() );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		// Sistema (0) é aceito.
+		$this->assertTrue( Locais::aprovar_pendente( $id, 0 ) );
+		$this->assertSame( 'publish', get_post_status( $id ) );
+	}
+
+	public function test_aprovar_pendente_confere_o_resultado_da_publicacao(): void {
+		$id = $this->pendente();
+		// Um gancho externo devolve o local a rascunho: não pode haver log de sucesso.
+		add_action(
+			'transition_post_status',
+			static function ( $novo, $antigo, $post ) {
+				if ( 'agenda_local' === $post->post_type && 'publish' === $novo ) {
+					global $wpdb;
+					$wpdb->update( $wpdb->posts, [ 'post_status' => 'draft' ], [ 'ID' => $post->ID ] );
+					clean_post_cache( $post->ID );
+				}
+			},
+			20,
+			3
+		);
+		$r = Locais::aprovar_pendente( $id, $this->curador );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_sem_local', $r->get_error_code() );
+		$this->assertSame( [], Log::da_entidade( 'local', $id ) );
+	}
+
+	public function test_aprovar_pendente_nao_escreve_em_falha(): void {
+		$id = $this->pendente( 'Sem Cidade', [] );
+		$antes = get_post( $id )->post_modified_gmt;
+		Locais::aprovar_pendente( $id, $this->curador );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertSame( $antes, get_post( $id )->post_modified_gmt );
+		$this->assertSame( [], Log::da_entidade( 'local', $id ) );
+	}
+
 	/* ------------------------- handler de mesclar -------------------- */
 
 	private function preparar( int $user, array $post, string $nonce_acao ): void {
