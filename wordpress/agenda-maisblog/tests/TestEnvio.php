@@ -397,7 +397,8 @@ final class TestEnvio extends AgendaTestCase {
 		$r      = Envio::enviar( $this->org, $this->dados( [ 'galeria_ids' => [ $minha, $alheia ] ] ) );
 		$this->assertWPError( $r );
 		$this->assertSame( 0, $this->contar( 'agenda_evento' ) );
-		$this->assertSame( 0, (int) get_post_field( 'post_parent', $minha ) );
+		$this->assertNull( get_post( $minha ) ); // a minha foi limpa; a alheia nunca
+		$this->assertNotNull( get_post( $alheia ) );
 	}
 
 	public function test_imagem_ja_usada_por_outro_evento_recusada(): void {
@@ -413,6 +414,11 @@ final class TestEnvio extends AgendaTestCase {
 			$g[] = Fabrica::capa( 0, $this->org );
 		}
 		$this->assertWPError( Envio::enviar( $this->org, $this->dados( [ 'galeria_ids' => $g ] ) ) );
+		$this->assertNull( get_post( $g[0] ) ); // recusado antes de gravar: as imagens recebidas foram limpas
+		$g = [];
+		for ( $i = 0; $i < 4; $i++ ) {
+			$g[] = Fabrica::capa( 0, $this->org );
+		}
 		$capa = Fabrica::capa( 0, $this->org );
 		$this->assertWPError( Envio::enviar( $this->org, $this->dados( [ 'capa_id' => $capa, 'galeria_ids' => [ $capa ] ] ) ) );
 		$r = $this->enviar_ok( [ 'galeria_ids' => array_slice( $g, 0, 4 ) ] );
@@ -533,7 +539,7 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertContains( 'envio_' . $this->org, $vistas );
 		$this->assertSame( 0, $this->contar( 'agenda_evento' ) );
 		$this->assertTrue( Limite::disponivel( Envio::chave_limite( $this->org ), 1 ) ); // nada gasto
-		$this->assertSame( 0, (int) get_post_field( 'post_parent', $dados['capa_id'] ) );
+		$this->assertNull( get_post( $dados['capa_id'] ) ); // falha antes de gravar: o Envio limpa as imagens recebidas
 		$this->assertSame( [], $this->emails() );
 	}
 
@@ -564,8 +570,7 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertSame( 1, $this->contar( 'agenda_local' ) ); // só o local publicado do set_up
 		$this->assertSame( [], $this->emails() );
 		// as imagens continuam do usuário, soltas, para a tela descartá-las (C1)
-		$this->assertNotNull( get_post( $dados['capa_id'] ) );
-		$this->assertSame( 0, (int) get_post_field( 'post_parent', $dados['capa_id'] ) );
+		$this->assertNull( get_post( $dados['capa_id'] ) ); // falha antes de gravar: o Envio limpa as imagens recebidas
 		remove_all_filters( 'agenda_maisblog_trava_obtida' );
 		$this->assertTrue( Limite::disponivel( Envio::chave_limite( $this->org ), 1 ) );
 	}
@@ -584,7 +589,7 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertStringNotContainsString( 'banco', $r->get_error_message() ); // nada interno vaza
 		$this->assertSame( 0, $this->contar( 'agenda_evento' ) );
 		$this->assertSame( 1, $this->contar( 'agenda_local' ) );
-		$this->assertSame( 0, (int) get_post_field( 'post_parent', $dados['capa_id'] ) );
+		$this->assertNull( get_post( $dados['capa_id'] ) );
 		$this->assertTrue( Limite::disponivel( Envio::chave_limite( $this->org ), 1 ) );
 		$this->assertSame( [], $this->emails() );
 		remove_all_filters( 'agenda_maisblog_envio_antes_de_ocorrencias' );
@@ -746,14 +751,142 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertSame( 'atualizado', Log::da_entidade( 'evento', $id )[0]->acao );
 	}
 
-	public function test_edicao_atualiza_o_pedido_de_patrocinio(): void {
-		$id = $this->pendente();
-		Envio::enviar( $this->org, $this->dados( [ 'pediu_patrocinio' => '1', 'capa_id' => 0 ] ), $id );
+	public function test_pedido_de_patrocinio_so_vale_no_envio_e_a_edicao_o_ignora(): void {
+		// pedido feito no envio: uma edição que não traz o campo (checkbox ausente) NÃO o apaga
+		$r  = $this->enviar_ok( [ 'pediu_patrocinio' => '1' ] );
+		$id = $r['evento_id'];
+		$this->assertNotWPError( Envio::enviar( $this->org, $this->dados( [ 'capa_id' => 0, 'titulo' => 'Editado' ] ), $id ) );
+		$this->assertSame( '1', (string) get_post_meta( $id, '_agenda_pediu_patrocinio', true ) );
 		$this->assertSame( '1', get_post_meta( $id, '_agenda_restrito', true ) );
-		Envio::enviar( $this->org, $this->dados( [ 'capa_id' => 0 ] ), $id );
-		$this->assertSame( '0', get_post_meta( $id, '_agenda_restrito', true ) );
-		$this->assertSame( '', (string) get_post_meta( $id, '_agenda_pediu_patrocinio', true ) );
+		// e a edição não consegue ligar o pedido num evento que nasceu sem ele
+		$id2 = $this->pendente();
+		Envio::enviar( $this->org, $this->dados( [ 'pediu_patrocinio' => '1', 'capa_id' => 0, 'titulo' => 'Outro editado' ] ), $id2 );
+		$this->assertSame( '', (string) get_post_meta( $id2, '_agenda_pediu_patrocinio', true ) );
+		$this->assertSame( '0', get_post_meta( $id2, '_agenda_restrito', true ) );
 	}
+
+	public function test_promover_imagem_pequena_da_galeria_a_capa_e_recusado(): void {
+		$pequena = Fabrica::capa( 0, $this->org );
+		update_post_meta( $pequena, '_wp_attachment_metadata', [ 'width' => 300, 'height' => 200 ] );
+		$r  = $this->enviar_ok( [ 'galeria_ids' => [ $pequena ] ] ); // na galeria qualquer tamanho vale
+		$id = $r['evento_id'];
+		$capa_antes = (int) get_post_thumbnail_id( $id );
+		$e = Envio::enviar( $this->org, $this->dados( [ 'capa_id' => $pequena, 'galeria_ids' => [] ] ), $id );
+		$this->assertWPError( $e );
+		$this->assertSame( 'agenda_capa_pequena', $e->get_error_code() );
+		$this->assertSame( $capa_antes, (int) get_post_thumbnail_id( $id ) );
+		$this->assertNotNull( get_post( $pequena ) ); // é do evento: a falha não a apaga
+	}
+
+	public function test_limite_da_requisicao_e_filtravel(): void {
+		$this->assertFalse( Envio::requisicao_cabe( 40 * MB_IN_BYTES, 0 ) );
+		add_filter( 'agenda_maisblog_envio_max_requisicao', static fn() => 50 * MB_IN_BYTES );
+		$this->assertTrue( Envio::requisicao_cabe( 40 * MB_IN_BYTES, 0 ) );
+		remove_all_filters( 'agenda_maisblog_envio_max_requisicao' );
+		$this->assertFalse( Envio::requisicao_cabe( 40 * MB_IN_BYTES, 0 ) );
+	}
+
+	// --- Contrato de limpeza das imagens (fix round 1) -------------------------------------------
+
+	public function test_descartar_soltas_so_apaga_upload_proprio_e_sem_evento(): void {
+		$outro  = Fabrica::organizador();
+		$minha  = Fabrica::capa( 0, $this->org );
+		$alheia = Fabrica::capa( 0, $outro );
+		$evento = Fabrica::evento( [ 'status' => 'pending' ] );
+		$presa  = Fabrica::capa( $evento, $this->org ); // minha, mas já ligada a um evento
+		$bib    = self::factory()->attachment->create( [ 'post_mime_type' => 'image/jpeg', 'post_author' => $this->org ] );
+		$n      = Envio::descartar_soltas( $this->org, [ $minha, $alheia, $presa, $bib, $this->local, 0, 999999, $minha ] );
+		$this->assertSame( 1, $n );
+		$this->assertNull( get_post( $minha ) );
+		foreach ( [ $alheia, $presa, $bib, $this->local ] as $id ) {
+			$this->assertNotNull( get_post( $id ), (string) $id );
+		}
+	}
+
+	public function test_falha_antes_de_gravar_limpa_as_imagens_recebidas_mas_nao_as_do_evento(): void {
+		$g1  = Fabrica::capa( 0, $this->org );
+		$r   = $this->enviar_ok( [ 'galeria_ids' => [ $g1 ] ] );
+		$id  = $r['evento_id'];
+		$capa_atual = (int) get_post_thumbnail_id( $id );
+		$nova_capa  = Fabrica::capa( 0, $this->org );
+		$nova_gal   = Fabrica::capa( 0, $this->org );
+		$e = Envio::enviar( $this->org, $this->dados( [ 'titulo' => '', 'capa_id' => $nova_capa, 'galeria_ids' => [ $g1, $nova_gal ] ] ), $id );
+		$this->assertWPError( $e );
+		$this->assertNull( get_post( $nova_capa ) );
+		$this->assertNull( get_post( $nova_gal ) );
+		$this->assertNotNull( get_post( $capa_atual ) ); // as do evento ficam
+		$this->assertNotNull( get_post( $g1 ) );
+		$this->assertSame( $capa_atual, (int) get_post_thumbnail_id( $id ) );
+	}
+
+	public function test_email_que_lanca_nao_vira_falha_depois_de_gravar(): void {
+		$log_antigo = ini_get( 'error_log' );
+		$log_teste  = sys_get_temp_dir() . '/agtest-errlog-' . wp_generate_password( 8, false ) . '.log';
+		ini_set( 'error_log', $log_teste ); // o erro_log do passo guardado não polui a saída dos testes
+		add_filter(
+			'pre_wp_mail',
+			static function () {
+				throw new \RuntimeException( 'smtp caiu' );
+			},
+			5
+		);
+		$dados = $this->dados();
+		$r     = Envio::enviar( $this->org, $dados );
+		$this->assertNotWPError( $r );
+		$id = $r['evento_id'];
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertSame( $dados['capa_id'], (int) get_post_thumbnail_id( $id ) );
+		$this->assertNotNull( get_post( $dados['capa_id'] ) );
+		$this->assertCount( 1, Ocorrencias::do_evento( $id ) );
+		$this->assertSame( 'enviado', Log::da_entidade( 'evento', $id )[0]->acao );
+		// a cota foi gasta (o envio existe) e o reenvio logo em seguida devolve o mesmo evento
+		$r2 = Envio::enviar( $this->org, $this->dados() );
+		$this->assertSame( $id, $r2['evento_id'] );
+		// reenvio de rejeitado: mesma garantia
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'agenda_rejeitado' ] );
+		$r3 = Envio::enviar( $this->org, $this->dados( [ 'capa_id' => 0 ] ), $id );
+		$this->assertNotWPError( $r3 );
+		$this->assertSame( 'reenviado', $r3['resultado'] );
+		$this->assertSame( 'pending', get_post_status( $id ) );
+		$this->assertStringContainsString( 'RuntimeException', (string) file_get_contents( $log_teste ) );
+		$this->assertStringNotContainsString( 'smtp caiu', (string) file_get_contents( $log_teste ) ); // só a classe, nunca a mensagem
+		ini_set( 'error_log', (string) $log_antigo );
+		@unlink( $log_teste );
+	}
+
+	public function test_emails_saem_depois_de_soltar_a_trava(): void {
+		global $wpdb;
+		$livre = [];
+		$nome  = \MaisBlog\Agenda\Trava::nome( 'envio_' . $this->org );
+		add_filter(
+			'pre_wp_mail',
+			function ( $retorno ) use ( &$livre, $wpdb, $nome ) {
+				$livre[] = null === $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK( %s )', $nome ) );
+				return true;
+			},
+			5
+		);
+		$this->enviar_ok();
+		$this->assertNotEmpty( $livre );
+		$this->assertNotContains( false, $livre ); // nenhum e-mail foi enviado com a trava do usuário presa
+		// e reenviar um rejeitado: trava do evento
+		$id = $this->pendente();
+		wp_update_post( [ 'ID' => $id, 'post_status' => 'agenda_rejeitado' ] );
+		$livre = [];
+		$nome  = \MaisBlog\Agenda\Trava::nome( 'evento_' . $id );
+		add_filter(
+			'pre_wp_mail',
+			function () use ( &$livre, $wpdb, &$nome ) {
+				$livre[] = null === $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK( %s )', $nome ) );
+				return true;
+			},
+			5
+		);
+		Envio::enviar( $this->org, $this->dados( [ 'capa_id' => 0 ] ), $id );
+		$this->assertNotEmpty( $livre );
+		$this->assertNotContains( false, $livre );
+	}
+
 
 	public function test_edicao_pode_mudar_para_pago_e_vira_restrito(): void {
 		$id = $this->pendente();

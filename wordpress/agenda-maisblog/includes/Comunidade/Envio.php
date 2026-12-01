@@ -59,7 +59,7 @@ final class Envio {
 	/** A requisição cabe no limite de 25 MB de imagens e no post_max_size do PHP? (Content-Length antes do nonce.) */
 	public static function requisicao_cabe( int $content_length, ?int $post_max = null ): bool {
 		$post_max = $post_max ?? (int) wp_convert_hr_to_bytes( (string) ini_get( 'post_max_size' ) );
-		if ( $content_length < 0 || $content_length > self::MAX_REQUISICAO ) {
+		if ( $content_length < 0 || $content_length > max( 0, (int) apply_filters( 'agenda_maisblog_envio_max_requisicao', self::MAX_REQUISICAO ) ) ) {
 			return false;
 		}
 		return $post_max <= 0 || $content_length <= $post_max;
@@ -267,7 +267,7 @@ final class Envio {
 			}
 			$novas[] = $id;
 		}
-		if ( $capa > 0 && in_array( $capa, $novas, true ) ) {
+		if ( $capa > 0 && $capa !== $atual_capa ) { // capa nova OU imagem da galeria promovida a capa
 			$meta = wp_get_attachment_metadata( $capa );
 			if ( ! is_array( $meta ) || (int) ( $meta['width'] ?? 0 ) < Upload::CAPA_MIN_W || (int) ( $meta['height'] ?? 0 ) < Upload::CAPA_MIN_H ) {
 				return new \WP_Error( 'agenda_capa_pequena', 'A capa precisa ter pelo menos 800 × 450 pixels.' );
@@ -300,17 +300,36 @@ final class Envio {
 
 	/**
 	 * Cria o evento (novo) ou atualiza/reenvia a própria submissão.
-	 * Em erro nada fica para trás (evento e local criados são desfeitos, a cota não é gasta); as imagens recebidas
-	 * seguem do usuário, soltas: quem as processou (a tela) as descarta com Upload::descartar (C1).
+	 * CONTRATO DE LIMPEZA DE IMAGENS (Task 12): `enviar` é dono das imagens que recebeu (capa_id, galeria_ids novas).
+	 * Em QUALQUER erro anterior à gravação (validação, trava, cota, falha com rollback) ele mesmo as apaga com
+	 * descartar_soltas; com sucesso elas ficam ligadas ao evento. Falha de log, e-mail ou limpeza depois de gravar
+	 * NÃO é erro: o retorno é sucesso. A tela só limpa o que nunca chegou a `enviar` (erro ao processar o 2o arquivo,
+	 * validar() recusando...) e SÓ com Envio::descartar_soltas(), nunca Upload::descartar (que apaga até anexo ligado).
+	 * Evento novo: em erro nada fica (evento e local desfeitos, cota intacta). Edição: se uma escrita falhar no meio
+	 * (banco/gancho de terceiro), o evento segue pendente com dados parcialmente atualizados (aceito, documentado).
+	 * E-mails de evento novo/reenviado saem DEPOIS de soltar a trava.
 	 *
 	 * @return array{evento_id:int, resultado:string}|\WP_Error
 	 */
 	public static function enviar( int $user_id, array $dados, int $evento_id = 0 ) {
 		$chave = $evento_id > 0 ? 'evento_' . $evento_id : 'envio_' . $user_id;
-		return Trava::executar( $chave, fn() => self::enviar_travado( $user_id, $dados, $evento_id ) );
+		$estado = [ 'gravou' => false, 'avisar' => 0 ];
+		$r      = Trava::executar( $chave, function () use ( $user_id, $dados, $evento_id, &$estado ) {
+			return self::enviar_travado( $user_id, $dados, $evento_id, $estado );
+		} );
+		if ( is_wp_error( $r ) ) {
+			if ( ! $estado['gravou'] ) { // nada foi gravado: as imagens recebidas são desta requisição e ninguém mais as usa
+				self::descartar_soltas( $user_id, self::ids_recebidos( $dados ) );
+			}
+			return $r;
+		}
+		if ( $estado['avisar'] ) { // fora da trava: SMTP lento não segura a curadoria; e-mail nunca desfaz um envio gravado
+			self::avisar( $estado['avisar'] );
+		}
+		return $r;
 	}
 
-	private static function enviar_travado( int $user_id, array $dados, int $evento_id ) {
+	private static function enviar_travado( int $user_id, array $dados, int $evento_id, array &$estado ) {
 		$v = self::validar( $user_id, $dados, $evento_id ); // de novo, já dentro da trava: cota e posse valem agora
 		if ( is_wp_error( $v ) ) {
 			return $v;
@@ -318,7 +337,7 @@ final class Envio {
 		if ( 0 === $evento_id ) {
 			$igual = self::duplicado( $user_id, $v );
 			if ( $igual ) { // clique duplo / reenvio: devolve o evento que já existe e solta as imagens desta requisição
-				Upload::descartar( array_values( array_filter( array_map( 'absint', array_merge( [ $dados['capa_id'] ?? 0 ], (array) ( $dados['galeria_ids'] ?? [] ) ) ), static fn( $i ) => Upload::pertence( $i, $user_id ) && 0 === (int) get_post_field( 'post_parent', $i ) ) ) );
+				self::descartar_soltas( $user_id, self::ids_recebidos( $dados ) );
 				return [ 'evento_id' => $igual, 'resultado' => 'novo' ];
 			}
 		}
@@ -341,7 +360,7 @@ final class Envio {
 		}
 
 		try {
-			return $evento_id ? self::atualizar( $user_id, $evento_id, $v, $campos, $img, $reaproveita ) : self::criar( $user_id, $v, $campos, $img );
+			return $evento_id ? self::atualizar( $user_id, $evento_id, $v, $campos, $img, $reaproveita, $estado ) : self::criar( $user_id, $v, $campos, $img, $estado );
 		} catch ( \Throwable $e ) {
 			return self::erro_generico();
 		}
@@ -371,7 +390,7 @@ final class Envio {
 		return 0;
 	}
 
-	private static function criar( int $user_id, array $v, array $campos, array $img ) {
+	private static function criar( int $user_id, array $v, array $campos, array $img, array &$estado ) {
 		$local_criado = 0;
 		$evento       = 0;
 		try {
@@ -415,11 +434,13 @@ final class Envio {
 			self::desfazer( $evento, $local_criado, $img );
 			return self::erro_generico();
 		}
-		self::registrar( $user_id, $evento, 'enviado', [ 'origem' => 'organizador', 'restrito' => Patrocinio::restrito( $evento ), 'pediu_patrocinio' => $v['pediu_patrocinio'], 'local_novo' => $local_criado > 0 ] );
-		if ( $local_criado ) {
-			Log::registrar( $user_id, 'local_enviado', 'local', $local_criado );
-		}
-		self::avisar( $evento );
+		$estado['gravou'] = true; $estado['avisar'] = $evento;
+		self::seguro( static function () use ( $user_id, $evento, $v, $local_criado ) {
+			self::registrar( $user_id, $evento, 'enviado', [ 'origem' => 'organizador', 'restrito' => Patrocinio::restrito( $evento ), 'pediu_patrocinio' => $v['pediu_patrocinio'], 'local_novo' => $local_criado > 0 ] );
+			if ( $local_criado ) {
+				Log::registrar( $user_id, 'local_enviado', 'local', $local_criado );
+			}
+		} );
 		return [ 'evento_id' => $evento, 'resultado' => 'novo' ];
 	}
 
@@ -432,7 +453,7 @@ final class Envio {
 		Ocorrencias::sincronizar( $evento, $v['ocorrencias'] );
 	}
 
-	private static function atualizar( int $user_id, int $evento, array $v, array $campos, array $img, int $reaproveita ) {
+	private static function atualizar( int $user_id, int $evento, array $v, array $campos, array $img, int $reaproveita, array &$estado ) {
 		$status_antes = (string) get_post_status( $evento );
 		$local_antes  = (int) get_post_meta( $evento, '_agenda_local_id', true );
 		$local_criado = 0;
@@ -450,12 +471,9 @@ final class Envio {
 			self::desfazer( 0, $local_criado );
 			return self::erro_generico();
 		}
+		$estado['gravou'] = true; // a linha do evento já mudou: daqui em diante nunca se limpam imagens pela falha
+		// Pedido de patrocínio só no envio (C5): a edição não o liga nem o desliga (checkbox ausente não pode soltar o evento).
 		try {
-			if ( $v['pediu_patrocinio'] ) {
-				update_post_meta( $evento, '_agenda_pediu_patrocinio', true );
-			} else {
-				delete_post_meta( $evento, '_agenda_pediu_patrocinio' );
-			}
 			$reenvio = 'pending' !== $status_antes;
 			if ( $reenvio ) {
 				update_post_meta( $evento, '_agenda_enviado_em', current_time( 'mysql' ) );
@@ -464,18 +482,22 @@ final class Envio {
 			$antes = EventoDados::estado( $evento );
 			self::gravar_corpo( $evento, $campos, $img, $v );
 		} catch ( \Throwable $e ) {
-			self::desfazer( 0, $local_criado ); // o evento já foi gravado: mantém-se pendente, só o local novo some
+			if ( $local_criado && (int) get_post_meta( $evento, '_agenda_local_id', true ) !== $local_criado ) {
+				self::desfazer( 0, $local_criado ); // o evento segue pendente com o que já foi gravado (ver docblock)
+			}
 			return self::erro_generico();
 		}
-		// Só depois de tudo gravado: o que saiu do evento é apagado (anexos do próprio usuário que ninguém mais usa; local pendente órfão).
-		Upload::descartar( self::substituidas( $user_id, $evento, $img['atuais'], array_merge( [ $img['capa'] ], $img['galeria'] ) ) );
-		if ( $local_antes > 0 && $local_antes !== (int) $campos['local_id'] && self::e_local_pendente_de( $local_antes, $user_id ) && ! self::local_em_uso( $local_antes, $evento ) ) {
-			self::apagar( $local_antes );
-		}
-		$campos_mudados = array_keys( EventoDados::diferencas( $antes, EventoDados::estado( $evento ) )['depois'] );
-		self::registrar( $user_id, $evento, $reenvio ? 'reenviado' : 'atualizado', [ 'campos' => $campos_mudados, 'restrito' => Patrocinio::restrito( $evento ) ] );
+		// Já gravado: o que vem agora é limpeza e registro, e nada disso pode transformar o envio em falha.
+		self::seguro( static function () use ( $user_id, $evento, $img, $campos, $local_antes, $antes, $reenvio ) {
+			Upload::descartar( self::substituidas( $user_id, $evento, $img['atuais'], array_merge( [ $img['capa'] ], $img['galeria'] ) ) );
+			if ( $local_antes > 0 && $local_antes !== (int) $campos['local_id'] && self::e_local_pendente_de( $local_antes, $user_id ) && ! self::local_em_uso( $local_antes, $evento ) ) {
+				self::apagar( $local_antes );
+			}
+			$mudados = array_keys( EventoDados::diferencas( $antes, EventoDados::estado( $evento ) )['depois'] );
+			self::registrar( $user_id, $evento, $reenvio ? 'reenviado' : 'atualizado', [ 'campos' => $mudados, 'restrito' => Patrocinio::restrito( $evento ) ] );
+		} );
 		if ( $reenvio ) {
-			self::avisar( $evento );
+			$estado['avisar'] = $evento;
 		}
 		return [ 'evento_id' => $evento, 'resultado' => $reenvio ? 'reenviado' : 'atualizado' ];
 	}
@@ -503,10 +525,42 @@ final class Envio {
 		return null !== $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_agenda_local_id' AND meta_value = %s AND post_id <> %d LIMIT 1", (string) $local, $exceto ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
 
-	/** Os dois avisos de evento novo: o recibo do organizador e o aviso aos curadores (só o dono, se restrito). */
+	/** Os dois avisos de evento novo: o recibo do organizador e o aviso aos curadores (só o dono, se restrito). Cada um isolado: falha de e-mail nunca desfaz nem esconde o envio. */
 	private static function avisar( int $evento ): void {
-		Emails::evento_recebido( $evento );
-		Emails::novo_evento_curadores( $evento );
+		self::seguro( static fn() => Emails::evento_recebido( $evento ) );
+		self::seguro( static fn() => Emails::novo_evento_curadores( $evento ) );
+	}
+
+	/** Roda um passo pós-gravação: qualquer exceção vira linha de erro_log (sem dado pessoal) e o envio segue de pé. */
+	private static function seguro( callable $fn ): void {
+		try {
+			$fn();
+		} catch ( \Throwable $e ) {
+			error_log( 'agenda-maisblog: passo pos-gravacao do envio falhou (' . get_class( $e ) . ')' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
+	}
+
+	/** IDs de imagem que a requisição trouxe (capa e galeria), sem validar nada. */
+	private static function ids_recebidos( array $dados ): array {
+		return array_map( 'absint', array_merge( [ $dados['capa_id'] ?? 0 ], is_array( $dados['galeria_ids'] ?? null ) ? $dados['galeria_ids'] : [] ) );
+	}
+
+	/**
+	 * ÚNICO jeito de a tela limpar imagens: apaga só uploads do próprio usuário que NÃO estão ligados a nenhum
+	 * evento (pai 0). Nunca use Upload::descartar direto num erro: ele apaga qualquer upload, ligado ou não.
+	 *
+	 * @return int Quantas imagens foram apagadas.
+	 */
+	public static function descartar_soltas( int $user_id, array $ids ): int {
+		$soltas = [];
+		foreach ( array_unique( array_filter( array_map( 'absint', $ids ) ) ) as $id ) {
+			clean_post_cache( $id );
+			if ( Upload::pertence( $id, $user_id ) && 0 === (int) get_post_field( 'post_parent', $id ) ) {
+				$soltas[] = $id;
+			}
+		}
+		Upload::descartar( $soltas );
+		return count( $soltas );
 	}
 
 	private static function registrar( int $user_id, int $evento, string $acao, array $dados ): void {
