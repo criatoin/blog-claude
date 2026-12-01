@@ -58,6 +58,14 @@ final class Organizador {
 		return user_can( $usuario, 'edit_posts' ) || user_can( $usuario, 'agenda_curar' ) || user_can( $usuario, 'manage_options' ) || Patrocinio::e_dono( (int) $usuario->ID );
 	}
 
+	/**
+	 * Conta que não usa senha: organizador (só ele) ou organizador bloqueado. Equipe nunca entra aqui, mesmo
+	 * com o papel de organizador ou uma marca de bloqueio residual. Regra única da política de senha/reset/app.
+	 */
+	public static function sem_senha( int $id ): bool {
+		return self::e_so_organizador( $id ) || ( self::bloqueado( $id ) && ! self::e_conta_da_equipe( $id ) );
+	}
+
 	public static function e_so_organizador( int $id ): bool {
 		$usuario = $id > 0 ? get_userdata( $id ) : false;
 		return $usuario && in_array( self::PAPEL, (array) $usuario->roles, true ) && ! self::e_conta_da_equipe( $id );
@@ -225,6 +233,7 @@ final class Organizador {
 		}
 		if ( $sim ) {
 			update_user_meta( $alvo, 'agenda_bloqueado', 1 );
+			\WP_Session_Tokens::get_instance( $alvo )->destroy_all(); // o bloqueio vale já: nenhuma sessão aberta sobrevive
 		} else {
 			delete_user_meta( $alvo, 'agenda_bloqueado' );
 		}
@@ -266,7 +275,7 @@ final class Organizador {
 	}
 
 	public static function sem_senhas_de_aplicativo( $disponivel, $usuario ) {
-		return ( $usuario instanceof \WP_User && self::e_so_organizador( (int) $usuario->ID ) ) ? false : $disponivel;
+		return ( $usuario instanceof \WP_User && self::sem_senha( (int) $usuario->ID ) ) ? false : $disponivel;
 	}
 
 	public static function sem_barra( $mostrar ) {

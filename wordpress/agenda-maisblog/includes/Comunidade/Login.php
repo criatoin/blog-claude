@@ -58,11 +58,6 @@ final class Login {
 		return (int) $segundos;
 	}
 
-	/** A conta não usa senha: organizador (só ele) e organizador bloqueado. Equipe nunca entra aqui. */
-	private static function sem_senha( int $id ): bool {
-		return Organizador::e_so_organizador( $id ) || ( Organizador::bloqueado( $id ) && ! Organizador::e_conta_da_equipe( $id ) );
-	}
-
 	/**
 	 * Filtro `authenticate` (depois de senha, e-mail e senha de aplicativo, que são a prioridade 20):
 	 * se a senha estava CERTA para uma conta sem senha, devolve exatamente o erro de "senha incorreta" do núcleo.
@@ -75,16 +70,19 @@ final class Login {
 	 * @param string                  $senha   Senha digitada.
 	 */
 	public static function recusar_senha( $usuario, $login = '', $senha = '' ) {
-		// Sessão por cookie (senha vazia) não é login por senha: segue o fluxo do núcleo.
-		if ( ! ( $usuario instanceof \WP_User ) || '' === (string) $senha || ! self::sem_senha( (int) $usuario->ID ) ) {
+		// (Sessão por cookie não passa aqui com usuário: wp_authenticate_cookie corre antes e wp_signon([]) a devolve; ver teste.)
+		if ( ! ( $usuario instanceof \WP_User ) || ! Organizador::sem_senha( (int) $usuario->ID ) ) {
 			return $usuario;
 		}
-		$login = (string) $login;
-		// Mesma mensagem do núcleo para o mesmo tipo de entrada (login ou e-mail), pedindo-a com uma senha que nunca confere.
-		$errada = strtolower( $login ) === strtolower( (string) $usuario->user_login )
-			? wp_authenticate_username_password( null, $login, wp_generate_password( 24 ) )
-			: wp_authenticate_email_password( null, $login, wp_generate_password( 24 ) );
-		return is_wp_error( $errada ) ? $errada : new \WP_Error( 'incorrect_password', __( '<strong>Error:</strong> The password you entered is incorrect.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		// Devolve EXATAMENTE o que o núcleo devolveria para uma senha ERRADA com o que o visitante digitou: roda a mesma
+		// cadeia (login, e-mail, senha de aplicativo), na mesma ordem, com uma senha aleatória. Copiar só uma das funções
+		// deixaria a mensagem diferente quando o login é um e-mail (oráculo de "a senha está certa").
+		$login  = (string) $login;
+		$errada = wp_generate_password( 24 );
+		$erro   = wp_authenticate_username_password( null, $login, $errada );
+		$erro   = wp_authenticate_email_password( $erro, $login, $errada );
+		$erro   = wp_authenticate_application_password( $erro, $login, $errada );
+		return is_wp_error( $erro ) ? $erro : new \WP_Error( 'incorrect_password', __( '<strong>Error:</strong> The password you entered is incorrect.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
 	}
 
 	/**
@@ -93,7 +91,7 @@ final class Login {
 	 * "Password reset is not allowed for this user", o que denunciaria a conta. retrieve_password() repassa o erro como está.
 	 */
 	public static function permitir_reset( $permitir, $user_id ) {
-		if ( self::sem_senha( (int) $user_id ) ) {
+		if ( Organizador::sem_senha( (int) $user_id ) ) {
 			return new \WP_Error( 'invalidcombo', __( '<strong>Error:</strong> There is no account with that username or email address.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
 		}
 		return $permitir;
@@ -101,14 +99,14 @@ final class Login {
 
 	/** Ação `validate_password_reset`: chave emitida antes de a conta virar organizador não conclui a troca de senha. */
 	public static function recusar_chave_de_reset( $erros, $usuario ): void {
-		if ( $erros instanceof \WP_Error && $usuario instanceof \WP_User && self::sem_senha( (int) $usuario->ID ) ) {
+		if ( $erros instanceof \WP_Error && $usuario instanceof \WP_User && Organizador::sem_senha( (int) $usuario->ID ) ) {
 			$erros->add( 'invalid_key', __( 'Invalid key.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
 		}
 	}
 
 	/** Ação `password_reset` (último recurso, dentro de reset_password()): interrompe antes de gravar a senha. */
 	public static function interromper_reset( $usuario ): void {
-		if ( $usuario instanceof \WP_User && self::sem_senha( (int) $usuario->ID ) ) {
+		if ( $usuario instanceof \WP_User && Organizador::sem_senha( (int) $usuario->ID ) ) {
 			wp_die( esc_html__( 'Invalid key.' ), '', [ 'response' => 403 ] ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
 		}
 	}

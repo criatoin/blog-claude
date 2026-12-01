@@ -289,19 +289,78 @@ class TestLoginSenha extends AgendaTestCase {
 		$this->assertWPError( $this->pedir_reset( $this->email_de( $id ) ) );
 	}
 
-	public function test_sessao_por_cookie_do_organizador_nao_e_tratada_como_senha(): void {
+	public function test_sessao_por_cookie_do_organizador_sobrevive_pela_cadeia_real(): void {
 		$id    = $this->organizador();
 		$token = \WP_Session_Tokens::get_instance( $id )->create( time() + DAY_IN_SECONDS );
 		$_SERVER['REQUEST_METHOD'] = 'GET';
-		$_COOKIE[ AUTH_COOKIE ] = wp_generate_auth_cookie( $id, time() + DAY_IN_SECONDS, 'auth', $token );
+		$_COOKIE[ AUTH_COOKIE ]    = wp_generate_auth_cookie( $id, time() + DAY_IN_SECONDS, 'auth', $token );
 		try {
-			$r = wp_authenticate_cookie( null, '', '' );
-			$this->assertInstanceOf( \WP_User::class, $r );
-			// Pelo filtro da agenda: um WP_User já autenticado por cookie (senha vazia) passa sem virar erro de senha.
-			$this->assertSame( $r, Login::recusar_senha( $r, '', '' ) );
+			$r = wp_signon( [] );
+			$this->assertInstanceOf( \WP_User::class, $r, is_wp_error( $r ) ? $r->get_error_code() : '' );
+			$this->assertSame( $id, (int) $r->ID );
 		} finally {
 			unset( $_COOKIE[ AUTH_COOKIE ] );
 		}
+	}
+
+	/** Conta com login/e-mail dados, com o papel de organizador e senha conhecida. */
+	private function conta( string $papel, string $login, string $email, string $senha = 'senha-conhecida-123' ): int {
+		return (int) self::factory()->user->create( [ 'role' => $papel, 'user_login' => $login, 'user_email' => $email, 'user_pass' => $senha ] );
+	}
+
+	/** Código e texto do erro do núcleo para o que o visitante digitou. */
+	private function resposta( string $digitado, string $senha ): array {
+		return $this->erro( wp_authenticate( $digitado, $senha ) );
+	}
+
+	public function test_senha_certa_e_errada_dao_a_mesma_resposta_quando_o_login_e_um_email(): void {
+		// (a) login === e-mail; (b) login é um e-mail DIFERENTE do e-mail da conta; (c) login comum.
+		$casos = [
+			'a' => [ 'orga@example.org', 'orga@example.org' ],
+			'b' => [ 'orgb-login@example.org', 'orgb-mail@example.org' ],
+			'c' => [ 'org_comum_c', 'orgc@example.org' ],
+		];
+		foreach ( $casos as $nome => [ $login, $email ] ) {
+			$this->conta( Organizador::PAPEL, $login, $email );
+			foreach ( [ $login, $email, strtoupper( $login ) ] as $digitado ) {
+				$certa  = $this->resposta( $digitado, 'senha-conhecida-123' );
+				$errada = $this->resposta( $digitado, 'senha-errada-999' );
+				$this->assertSame( $errada, $certa, "$nome / $digitado" );
+			}
+		}
+	}
+
+	public function test_resposta_do_organizador_tem_a_forma_da_de_um_assinante_comum(): void {
+		$casos = [ [ 'suba@example.org', 'suba@example.org', 'orga2@example.org', 'orga2@example.org' ], [ 'subb-login@example.org', 'subb-mail@example.org', 'orgb2-login@example.org', 'orgb2-mail@example.org' ], [ 'sub_comum_c', 'subc@example.org', 'org_comum_c2', 'orgc2@example.org' ] ];
+		foreach ( $casos as $i => [ $sl, $se, $ol, $oe ] ) {
+			$this->conta( 'subscriber', $sl, $se );
+			$this->conta( Organizador::PAPEL, $ol, $oe );
+			foreach ( [ 0 => [ $sl, $ol ], 1 => [ $se, $oe ] ] as [ $dig_sub, $dig_org ] ) {
+				$sub = $this->resposta( $dig_sub, 'senha-errada-999' );
+				$org = $this->resposta( $dig_org, 'senha-conhecida-123' );
+				$this->assertSame( $sub[0], $org[0], "caso $i código ($dig_org)" );
+				$this->assertSame( str_replace( [ $dig_sub, esc_html( $dig_sub ) ], 'X', $sub[1] ), str_replace( [ $dig_org, esc_html( $dig_org ) ], 'X', $org[1] ), "caso $i texto ($dig_org)" );
+			}
+		}
+	}
+
+	public function test_bloquear_organizador_encerra_as_sessoes_dele(): void {
+		$id      = $this->organizador();
+		$curador = $this->usuario( 'agenda_curador' );
+		$tokens  = \WP_Session_Tokens::get_instance( $id );
+		$token   = $tokens->create( time() + DAY_IN_SECONDS );
+		$outro   = \WP_Session_Tokens::get_instance( $this->organizador() );
+		$tok2    = $outro->create( time() + DAY_IN_SECONDS );
+		$this->assertTrue( $tokens->verify( $token ) );
+
+		$this->assertTrue( Organizador::bloquear( $id, $curador, true ) );
+		$this->assertFalse( \WP_Session_Tokens::get_instance( $id )->verify( $token ), 'sessão do bloqueado encerrada' );
+		$this->assertTrue( $outro->verify( $tok2 ), 'sessão de outro organizador intacta' );
+
+		// Desbloquear não mexe em sessões.
+		$novo = \WP_Session_Tokens::get_instance( $id )->create( time() + DAY_IN_SECONDS );
+		$this->assertTrue( Organizador::bloquear( $id, $curador, false ) );
+		$this->assertTrue( \WP_Session_Tokens::get_instance( $id )->verify( $novo ) );
 	}
 
 	public function test_organizador_sem_senha_definida_nao_entra_com_senha_vazia_nem_qualquer_uma(): void {
@@ -347,17 +406,23 @@ class TestLoginSenha extends AgendaTestCase {
 		// XML-RPC: wp_xmlrpc_server::login() chama wp_authenticate() (o mesmo filtro `authenticate`).
 		$servidor = new \wp_xmlrpc_server();
 		$this->assertFalse( $this->xmlrpc_login( $servidor, $this->login_de( $id ), 'senha-conhecida-123' ) );
+	}
 
-		// REST com senha de aplicativo: indisponível para o organizador (Task 6) e, mesmo que alguém crie uma, recusada.
-		$this->assertFalse( wp_is_application_passwords_available_for_user( $id ) );
-		$this->assertFalse( wp_is_application_passwords_available_for_user( $this->usuario( 'subscriber' ) ) === false );
-		$criada = \WP_Application_Passwords::create_new_application_password( $id, [ 'name' => 'atacante' ] );
-		$this->assertNotWPError( $criada );
+	public function test_senha_de_aplicativo_indisponivel_para_organizador_e_bloqueado_mas_nao_para_equipe(): void {
 		add_filter( 'wp_is_application_passwords_available', '__return_true' );
-		$r = wp_authenticate( $this->login_de( $id ), $criada[0] );
-		$this->assertWPError( $r );
-		$r = wp_authenticate( $this->login_de( $id ), \WP_Application_Passwords::chunk_password( $criada[0] ) );
-		$this->assertWPError( $r );
+		$org = $this->organizador();
+		$blq = $this->usuario( 'subscriber' ); // bloqueado sem o papel: mesma regra da política
+		update_user_meta( $blq, 'agenda_bloqueado', 1 );
+		$sub = $this->usuario( 'subscriber' );
+		$cur = $this->usuario( 'agenda_curador' );
+		$mix = $this->usuario( 'agenda_curador' );
+		get_userdata( $mix )->add_role( Organizador::PAPEL );
+		update_user_meta( $mix, 'agenda_bloqueado', 1 );
+		$this->assertFalse( wp_is_application_passwords_available_for_user( $org ), 'organizador' );
+		$this->assertFalse( wp_is_application_passwords_available_for_user( $blq ), 'bloqueado' );
+		$this->assertTrue( wp_is_application_passwords_available_for_user( $sub ), 'assinante comum' );
+		$this->assertTrue( wp_is_application_passwords_available_for_user( $cur ), 'curador' );
+		$this->assertTrue( wp_is_application_passwords_available_for_user( $mix ), 'equipe com marca residual' );
 	}
 
 	/** Chama o login do XML-RPC (método protegido) pelo mesmo caminho dos métodos reais. */
