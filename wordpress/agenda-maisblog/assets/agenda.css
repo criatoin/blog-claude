@@ -54,3 +54,15 @@
 	.agenda__filtros { grid-template-columns: repeat(4, 1fr) auto; }
 	.agenda__cards { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* Formulários da comunidade (mínimo; o desenho final é de outro plano). */
+.agenda-form { max-width: 480px; margin: 24px auto; }
+.agenda-form__campo { margin: 0 0 16px; }
+.agenda-form__rotulo { display: block; margin-bottom: 4px; font-weight: 700; }
+.agenda-form__entrada { width: 100%; padding: 10px; box-sizing: border-box; }
+.agenda-form__entrada--codigo { font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
+.agenda-form__campo--caixa { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.agenda-form__botao { padding: 12px 24px; background: var(--agenda-rosa); color: #fff; border: 0; border-radius: 6px; font-weight: 700; cursor: pointer; }
+.agenda-form__aviso { padding: 10px 12px; border-radius: 6px; background: #fdecea; color: #b00020; }
+.agenda-form__erro { margin: 4px 0 0; color: #b00020; flex-basis: 100%; }
+.agenda-form__isca { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

@@ -16,6 +16,7 @@ final class Plugin {
 		Publico::iniciar();
 		Comunidade\Paginas::iniciar();
 		Comunidade\Organizador::iniciar();
+		Comunidade\Login::iniciar();
 		add_action( 'admin_notices', [ Admin\Avisos::class, 'mostrar' ] );
 		Guarda::iniciar();
 		Patrocinio::iniciar();
