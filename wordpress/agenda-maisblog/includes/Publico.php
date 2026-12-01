@@ -369,6 +369,10 @@ final class Publico {
 		}
 		$arquivo = AGENDA_MAISBLOG_DIR . 'assets/agenda.css';
 		wp_enqueue_style( 'agenda-maisblog', AGENDA_MAISBLOG_URL . 'assets/agenda.css', [], file_exists( $arquivo ) ? (string) filemtime( $arquivo ) : AGENDA_MAISBLOG_VERSAO );
+		if ( 'enviar' === self::pagina_comunidade() ) { // melhoria opcional do formulário de envio: sem ela tudo funciona
+			$js = AGENDA_MAISBLOG_DIR . 'assets/comunidade.js';
+			wp_enqueue_script( 'agenda-maisblog-comunidade', AGENDA_MAISBLOG_URL . 'assets/comunidade.js', [], file_exists( $js ) ? (string) filemtime( $js ) : AGENDA_MAISBLOG_VERSAO, true );
+		}
 	}
 
 	/** Filtros da requisição atual para os templates (cidade vem do caminho). */

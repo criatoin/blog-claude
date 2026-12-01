@@ -66,3 +66,13 @@
 .agenda-form__aviso { padding: 10px 12px; border-radius: 6px; background: #fdecea; color: #b00020; }
 .agenda-form__erro { margin: 4px 0 0; color: #b00020; flex-basis: 100%; }
 .agenda-form__isca { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Tela de envio (Task 12): formulário público, sem investimento visual */
+.agenda-form--enviar { max-width: 640px; }
+.agenda-form__grupo { margin: 0 0 16px; padding: 12px; border: 1px solid #ddd; border-radius: 6px; }
+.agenda-form__grupo legend { font-weight: 700; padding: 0 4px; }
+.agenda-form--enviar .agenda-regra { margin: 0 0 16px; padding: 12px; border: 1px solid #ddd; border-radius: 6px; }
+.agenda-form--enviar .agenda-regra [hidden] { display: none; }
+.agenda-form--enviar textarea.agenda-form__entrada { resize: vertical; }
+.agenda-contato { margin: 16px 0; }
+.agenda-contato__link { font-weight: 700; }

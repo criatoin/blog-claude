@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda;
 
+use MaisBlog\Agenda\Comunidade\Contato;
 use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Vista\Formato;
 
@@ -125,7 +126,7 @@ final class Emails {
 			'Recebemos o seu evento',
 			[
 				'titulo'     => 'Recebemos o seu evento',
-				'paragrafos' => [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.' ],
+				'paragrafos' => [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.', Contato::linha() ],
 				'botao'      => [ 'texto' => 'Ver meus eventos', 'url' => Links::meus_eventos() ],
 			]
 		);
@@ -163,7 +164,7 @@ final class Emails {
 			'Seu evento foi publicado',
 			[
 				'titulo'     => 'Seu evento foi publicado',
-				'paragrafos' => [ 'O evento "' . self::titulo( $id ) . '" já está na agenda.' ],
+				'paragrafos' => [ 'O evento "' . self::titulo( $id ) . '" já está na agenda.', Contato::linha() ],
 				'botao'      => [ 'texto' => 'Ver o evento', 'url' => (string) get_permalink( $id ) ],
 			]
 		);

@@ -17,6 +17,7 @@ final class Plugin {
 		Comunidade\Paginas::iniciar();
 		Comunidade\Organizador::iniciar();
 		Comunidade\Login::iniciar();
+		Comunidade\EnvioTela::iniciar();
 		Comunidade\Upload::iniciar();
 		add_action( 'admin_notices', [ Admin\Avisos::class, 'mostrar' ] );
 		Guarda::iniciar();

@@ -187,6 +187,7 @@ class TestPaginasComunidade extends AgendaTestCase {
 	}
 
 	public function test_render_tem_ponto_de_extensao(): void {
+		remove_all_filters( 'agenda_maisblog_render_enviar' ); // o miolo real (EnvioTela) é testado em TestEnvioTela
 		$this->assertSame( '', Paginas::render( 'enviar' ) );
 		add_filter(
 			'agenda_maisblog_render_enviar',

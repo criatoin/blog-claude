@@ -1,0 +1,279 @@
+<?php
+namespace MaisBlog\Agenda\Vista;
+
+use MaisBlog\Agenda\Admin\EventoRegraCampos;
+use MaisBlog\Agenda\Comunidade\Contato;
+use MaisBlog\Agenda\Comunidade\Links;
+use MaisBlog\Agenda\Tipos;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * HTML de /agenda/enviar/ e /agenda/meus-eventos/ (marcação semântica, classes BEM `agenda-form*`, sem desenho).
+ * Todo valor sai escapado. Funciona sem JavaScript: todos os campos (inclusive os do local novo e todos os blocos
+ * da regra) estão no HTML; o script opcional só esconde o que não se aplica.
+ *
+ * Erros: chave do campo => mensagem (`_geral` fica no topo): titulo, descricao, categoria, local, regra, preco, links, capa, galeria.
+ */
+final class EnvioVista {
+
+	/** Máximo de locais publicados listados no <select> (a busca por texto é do Plano 3). */
+	private const MAX_LOCAIS = 500;
+
+	public const CAMPOS_LOCAL_NOVO = [
+		'nome'        => 'Nome do local',
+		'rua'         => 'Rua',
+		'numero'      => 'Número',
+		'complemento' => 'Complemento (opcional)',
+		'bairro'      => 'Bairro',
+	];
+
+	/**
+	 * Formulário de envio/edição.
+	 *
+	 * @param array $valores    Valores a mostrar (mesmas chaves do POST `agenda[...]`).
+	 * @param array $erros      Mensagens por campo.
+	 * @param int   $evento_id  0 = evento novo; >0 = edição da própria submissão.
+	 */
+	public static function render( array $valores, array $erros, int $evento_id ): string {
+		$edicao = $evento_id > 0;
+		$v      = static fn( string $k ): string => isset( $valores[ $k ] ) && is_scalar( $valores[ $k ] ) ? (string) $valores[ $k ] : '';
+		$novo   = isset( $valores['novo_local'] ) && is_array( $valores['novo_local'] ) ? $valores['novo_local'] : [];
+		$nv     = static fn( string $k ): string => isset( $novo[ $k ] ) && is_scalar( $novo[ $k ] ) ? (string) $novo[ $k ] : '';
+		$regra  = isset( $valores['regra'] ) && is_array( $valores['regra'] ) ? $valores['regra'] : [ 'tipo' => 'unico' ];
+		$erro   = static fn( string $k ): string => isset( $erros[ $k ] ) && is_scalar( $erros[ $k ] ) && '' !== (string) $erros[ $k ]
+			? '<p class="agenda-form__erro" id="agenda-erro-' . esc_attr( $k ) . '" role="alert">' . esc_html( (string) $erros[ $k ] ) . '</p>'
+			: '';
+		// aria-describedby só quando há erro naquele campo (o id existe).
+		$desc   = static fn( string $k ): string => isset( $erros[ $k ] ) && is_scalar( $erros[ $k ] ) && '' !== (string) $erros[ $k ] ? ' aria-describedby="agenda-erro-' . esc_attr( $k ) . '"' : '';
+		$gratuito = '' === $v( 'gratuito' ) ? '1' : ( filter_var( $v( 'gratuito' ), FILTER_VALIDATE_BOOLEAN ) ? '1' : '0' );
+		$local_sel = $v( 'local_id' );
+		$cidade_nl = $nv( 'cidade' );
+		$caixa    = '' !== $v( 'pediu_patrocinio' ) && filter_var( $v( 'pediu_patrocinio' ), FILTER_VALIDATE_BOOLEAN );
+
+		ob_start();
+		?>
+		<section class="agenda-form agenda-form--enviar">
+			<h1 class="agenda-form__titulo"><?php echo $edicao ? esc_html__( 'Editar evento', 'agenda-maisblog' ) : esc_html__( 'Enviar evento', 'agenda-maisblog' ); ?></h1>
+			<?php echo self::aviso( isset( $erros['_geral'] ) && is_scalar( $erros['_geral'] ) ? (string) $erros['_geral'] : '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- aviso() escapa. ?>
+			<p class="agenda-form__ajuda"><?php esc_html_e( 'Preencha os dados do evento. A equipe do +blog revisa antes de publicar e avisa você por e-mail.', 'agenda-maisblog' ); ?></p>
+			<form class="agenda-form__form" method="post" enctype="multipart/form-data" action="<?php echo esc_url( Links::enviar( $evento_id ) ); ?>">
+				<input type="hidden" name="agenda_enviar_nonce" value="<?php echo esc_attr( wp_create_nonce( 'agenda_enviar' ) ); ?>">
+
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-titulo"><?php esc_html_e( 'Nome do evento', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="text" id="agenda-titulo" name="agenda[titulo]" value="<?php echo esc_attr( $v( 'titulo' ) ); ?>" maxlength="120" required<?php echo $desc( 'titulo' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					<?php echo $erro( 'titulo' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-descricao"><?php esc_html_e( 'Descrição', 'agenda-maisblog' ); ?></label>
+					<textarea class="agenda-form__entrada" id="agenda-descricao" name="agenda[descricao]" rows="6" maxlength="5000"<?php echo $desc( 'descricao' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>><?php echo esc_textarea( $v( 'descricao' ) ); ?></textarea>
+					<?php echo $erro( 'descricao' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-categoria"><?php esc_html_e( 'Categoria', 'agenda-maisblog' ); ?></label>
+					<select class="agenda-form__entrada" id="agenda-categoria" name="agenda[categoria]" required<?php echo $desc( 'categoria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+						<option value=""><?php esc_html_e( 'Escolha…', 'agenda-maisblog' ); ?></option>
+						<?php foreach ( self::categorias() as $slug => $nome ) : ?>
+							<option value="<?php echo esc_attr( $slug ); ?>"<?php echo $v( 'categoria' ) === $slug ? ' selected' : ''; ?>><?php echo esc_html( $nome ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<?php echo $erro( 'categoria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+
+				<?php EventoRegraCampos::renderizar( $regra ); // imprime já escapado ?>
+				<?php echo $erro( 'regra' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+
+				<fieldset class="agenda-form__grupo agenda-form__grupo--local">
+					<legend><?php esc_html_e( 'Onde acontece', 'agenda-maisblog' ); ?></legend>
+					<div class="agenda-form__campo">
+						<label class="agenda-form__rotulo" for="agenda-local"><?php esc_html_e( 'Local', 'agenda-maisblog' ); ?></label>
+						<select class="agenda-form__entrada" id="agenda-local" name="agenda[local_id]" data-agenda-local<?php echo $desc( 'local' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+							<option value=""><?php esc_html_e( 'Escolha…', 'agenda-maisblog' ); ?></option>
+							<?php foreach ( self::locais() as $local ) : ?>
+								<option value="<?php echo esc_attr( (string) $local['id'] ); ?>"<?php echo $local_sel === (string) $local['id'] ? ' selected' : ''; ?>><?php echo esc_html( $local['nome'] . ( '' !== $local['cidade'] ? ' — ' . $local['cidade'] : '' ) ); ?></option>
+							<?php endforeach; ?>
+							<option value="novo"<?php echo 'novo' === $local_sel ? ' selected' : ''; ?>><?php esc_html_e( 'Outro local (cadastrar um novo)', 'agenda-maisblog' ); ?></option>
+						</select>
+						<?php echo $erro( 'local' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+					</div>
+					<fieldset class="agenda-form__grupo agenda-form__grupo--novo-local" data-agenda-novo-local>
+						<legend><?php esc_html_e( 'Se o local não está na lista, informe os dados dele', 'agenda-maisblog' ); ?></legend>
+						<?php foreach ( self::CAMPOS_LOCAL_NOVO as $campo => $rotulo ) : ?>
+							<div class="agenda-form__campo">
+								<label class="agenda-form__rotulo" for="agenda-novo-local-<?php echo esc_attr( $campo ); ?>"><?php echo esc_html( $rotulo ); ?></label>
+								<input class="agenda-form__entrada" type="text" id="agenda-novo-local-<?php echo esc_attr( $campo ); ?>" name="agenda[novo_local][<?php echo esc_attr( $campo ); ?>]" value="<?php echo esc_attr( $nv( $campo ) ); ?>" maxlength="120">
+							</div>
+						<?php endforeach; ?>
+						<div class="agenda-form__campo">
+							<label class="agenda-form__rotulo" for="agenda-novo-local-cidade"><?php esc_html_e( 'Cidade', 'agenda-maisblog' ); ?></label>
+							<select class="agenda-form__entrada" id="agenda-novo-local-cidade" name="agenda[novo_local][cidade]">
+								<option value=""><?php esc_html_e( 'Escolha…', 'agenda-maisblog' ); ?></option>
+								<?php foreach ( Tipos::CIDADES as $slug => $nome ) : ?>
+									<option value="<?php echo esc_attr( $slug ); ?>"<?php echo $cidade_nl === $slug ? ' selected' : ''; ?>><?php echo esc_html( $nome ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</div>
+					</fieldset>
+				</fieldset>
+
+				<fieldset class="agenda-form__grupo agenda-form__grupo--preco">
+					<legend><?php esc_html_e( 'Entrada', 'agenda-maisblog' ); ?></legend>
+					<div class="agenda-form__campo agenda-form__campo--caixa">
+						<input type="radio" id="agenda-gratuito-sim" name="agenda[gratuito]" value="1"<?php echo '1' === $gratuito ? ' checked' : ''; ?>>
+						<label for="agenda-gratuito-sim"><?php esc_html_e( 'Gratuito', 'agenda-maisblog' ); ?></label>
+						<input type="radio" id="agenda-gratuito-nao" name="agenda[gratuito]" value="0"<?php echo '0' === $gratuito ? ' checked' : ''; ?>>
+						<label for="agenda-gratuito-nao"><?php esc_html_e( 'Pago', 'agenda-maisblog' ); ?></label>
+					</div>
+					<div class="agenda-form__campo">
+						<label class="agenda-form__rotulo" for="agenda-preco"><?php esc_html_e( 'Preço (se for pago)', 'agenda-maisblog' ); ?></label>
+						<input class="agenda-form__entrada" type="text" id="agenda-preco" name="agenda[preco]" value="<?php echo esc_attr( $v( 'preco' ) ); ?>" maxlength="60"<?php echo $desc( 'preco' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+						<?php echo $erro( 'preco' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+					</div>
+					<div class="agenda-form__campo">
+						<label class="agenda-form__rotulo" for="agenda-link-ingresso"><?php esc_html_e( 'Link para comprar o ingresso (opcional)', 'agenda-maisblog' ); ?></label>
+						<input class="agenda-form__entrada" type="text" id="agenda-link-ingresso" name="agenda[link_ingresso]" value="<?php echo esc_attr( $v( 'link_ingresso' ) ); ?>" maxlength="300" inputmode="url"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					</div>
+				</fieldset>
+
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-classificacao"><?php esc_html_e( 'Classificação indicativa (opcional)', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="text" id="agenda-classificacao" name="agenda[classificacao]" value="<?php echo esc_attr( $v( 'classificacao' ) ); ?>" maxlength="30">
+				</div>
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-site"><?php esc_html_e( 'Site (opcional)', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="text" id="agenda-site" name="agenda[site]" value="<?php echo esc_attr( $v( 'site' ) ); ?>" maxlength="300" inputmode="url"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+				</div>
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-instagram"><?php esc_html_e( 'Instagram (opcional)', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="text" id="agenda-instagram" name="agenda[instagram]" value="<?php echo esc_attr( $v( 'instagram' ) ); ?>" maxlength="300"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					<?php echo $erro( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-capa"><?php echo $edicao ? esc_html__( 'Nova imagem de capa (deixe em branco para manter a atual)', 'agenda-maisblog' ) : esc_html__( 'Imagem de capa (JPG, PNG ou WebP, até 5 MB, mínimo 800 × 450)', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="file" id="agenda-capa" name="agenda_capa" accept="image/jpeg,image/png,image/webp"<?php echo $edicao ? '' : ' required'; ?><?php echo $desc( 'capa' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					<?php echo $erro( 'capa' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+				<div class="agenda-form__campo">
+					<label class="agenda-form__rotulo" for="agenda-galeria"><?php echo $edicao ? esc_html__( 'Novas imagens da galeria (até 4; substituem as atuais)', 'agenda-maisblog' ) : esc_html__( 'Imagens da galeria (opcional, até 4)', 'agenda-maisblog' ); ?></label>
+					<input class="agenda-form__entrada" type="file" id="agenda-galeria" name="agenda_galeria[]" accept="image/jpeg,image/png,image/webp" multiple<?php echo $desc( 'galeria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					<?php echo $erro( 'galeria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
+				</div>
+				<?php if ( $edicao ) : ?>
+					<div class="agenda-form__campo agenda-form__campo--caixa">
+						<input type="checkbox" id="agenda-remover-galeria" name="agenda_remover_galeria" value="1">
+						<label for="agenda-remover-galeria"><?php esc_html_e( 'Remover a galeria atual', 'agenda-maisblog' ); ?></label>
+					</div>
+				<?php endif; ?>
+
+				<div class="agenda-form__campo agenda-form__campo--caixa">
+					<input type="checkbox" id="agenda-patrocinio" name="agenda[pediu_patrocinio]" value="1"<?php echo $caixa ? ' checked' : ''; ?><?php echo $edicao ? ' disabled' : ''; ?>>
+					<label for="agenda-patrocinio"><?php esc_html_e( 'Quero divulgar com patrocínio', 'agenda-maisblog' ); ?></label>
+					<?php if ( $edicao ) : ?>
+						<p class="agenda-form__ajuda"><?php esc_html_e( 'O pedido de patrocínio só pode ser feito no primeiro envio. Para mudar, fale com a equipe.', 'agenda-maisblog' ); ?></p>
+					<?php endif; ?>
+				</div>
+
+				<div class="agenda-form__isca" aria-hidden="true">
+					<label for="agenda-url-extra"><?php esc_html_e( 'Não preencha este campo', 'agenda-maisblog' ); ?></label>
+					<input type="text" id="agenda-url-extra" name="agenda_url_extra" value="" tabindex="-1" autocomplete="off">
+				</div>
+
+				<button class="agenda-form__botao" type="submit"><?php echo $edicao ? esc_html__( 'Salvar e reenviar', 'agenda-maisblog' ) : esc_html__( 'Enviar evento', 'agenda-maisblog' ); ?></button>
+			</form>
+		</section>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/** Tela de confirmação depois do envio (título só quando o evento é do próprio visitante). */
+	public static function confirmacao( string $titulo = '' ): string {
+		ob_start();
+		?>
+		<section class="agenda-form agenda-form--confirmacao">
+			<h1 class="agenda-form__titulo"><?php esc_html_e( 'Recebemos seu evento!', 'agenda-maisblog' ); ?></h1>
+			<?php if ( '' !== $titulo ) : ?>
+				<p class="agenda-form__ajuda"><strong><?php echo esc_html( $titulo ); ?></strong></p>
+			<?php endif; ?>
+			<p class="agenda-form__ajuda"><?php esc_html_e( 'Ele será analisado pela nossa equipe. Você recebe um e-mail assim que houver uma decisão.', 'agenda-maisblog' ); ?></p>
+			<?php echo Contato::linha_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- linha_html() escapa. ?>
+			<p class="agenda-form__ajuda"><a class="agenda-form__link" href="<?php echo esc_url( Links::enviar() ); ?>"><?php esc_html_e( 'Enviar outro evento', 'agenda-maisblog' ); ?></a></p>
+		</section>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/** Evento inexistente OU de outra pessoa: sempre a mesma resposta. */
+	public static function nao_encontrado(): string {
+		return '<section class="agenda-form agenda-form--aviso"><p class="agenda-form__aviso agenda-form__aviso--erro" role="alert">' . esc_html__( 'Evento não encontrado.', 'agenda-maisblog' ) . '</p>'
+			. '<p class="agenda-form__ajuda"><a class="agenda-form__link" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Enviar um evento', 'agenda-maisblog' ) . '</a></p></section>';
+	}
+
+	/** Conta sem permissão de enviar ($motivo: bloqueado | sem_permissao). */
+	public static function indisponivel( string $motivo ): string {
+		$msg = 'bloqueado' === $motivo
+			? __( 'Seu cadastro está bloqueado e não pode enviar eventos.', 'agenda-maisblog' )
+			: __( 'Esta conta não pode enviar eventos por aqui.', 'agenda-maisblog' );
+		return '<section class="agenda-form agenda-form--aviso"><p class="agenda-form__aviso agenda-form__aviso--erro" role="alert">' . esc_html( $msg ) . '</p>' . Contato::linha_html() . '</section>';
+	}
+
+	/** /agenda/meus-eventos/ no MVP: só "em breve" e o contato (nenhuma lista). */
+	public static function em_breve(): string {
+		return '<section class="agenda-form agenda-form--meus-eventos"><h1 class="agenda-form__titulo">' . esc_html__( 'Meus eventos', 'agenda-maisblog' ) . '</h1>'
+			. '<p class="agenda-form__ajuda">' . esc_html__( 'Em breve você poderá acompanhar seus eventos por aqui.', 'agenda-maisblog' ) . '</p>'
+			. Contato::linha_html()
+			. '<p class="agenda-form__ajuda"><a class="agenda-form__link" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Enviar um evento', 'agenda-maisblog' ) . '</a></p></section>';
+	}
+
+	/** Aviso em linha (escapado). Vazio ⇒ nada. */
+	private static function aviso( string $mensagem ): string {
+		return '' === $mensagem ? '' : '<p class="agenda-form__aviso agenda-form__aviso--erro" role="alert">' . esc_html( $mensagem ) . '</p>';
+	}
+
+	/** @return array<string,string> slug => nome */
+	private static function categorias(): array {
+		$termos = get_terms( [ 'taxonomy' => 'agenda_categoria', 'hide_empty' => false ] );
+		$saida  = [];
+		foreach ( is_array( $termos ) ? $termos : [] as $t ) {
+			$saida[ $t->slug ] = $t->name;
+		}
+		return $saida;
+	}
+
+	/**
+	 * Locais publicados e não mesclados: só ID, nome e cidade (nunca rua, número ou CEP).
+	 *
+	 * @return array<int,array{id:int,nome:string,cidade:string}>
+	 */
+	private static function locais(): array {
+		$ids = get_posts(
+			[
+				'post_type'        => 'agenda_local',
+				'post_status'      => 'publish',
+				'numberposts'      => self::MAX_LOCAIS,
+				'orderby'          => 'title',
+				'order'            => 'ASC',
+				'fields'           => 'ids',
+				'no_found_rows'    => true,
+				'suppress_filters' => true,
+			]
+		);
+		$saida = [];
+		foreach ( $ids as $id ) {
+			$id = (int) $id;
+			if ( (int) get_post_meta( $id, '_agenda_mesclado_em', true ) > 0 ) {
+				continue;
+			}
+			$cidades = wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'names' ] );
+			$saida[] = [
+				'id'     => $id,
+				'nome'   => (string) get_post_field( 'post_title', $id ),
+				'cidade' => is_array( $cidades ) && $cidades ? (string) $cidades[0] : '',
+			];
+		}
+		return $saida;
+	}
+}

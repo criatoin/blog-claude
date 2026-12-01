@@ -14,8 +14,12 @@ final class Links {
 		return null === $relativa ? $url : add_query_arg( 'volta', rawurlencode( $relativa ), $url );
 	}
 
-	public static function enviar( int $editar = 0 ): string {
+	/** @param int $editar ID da submissão a editar; @param int $enviado ID do evento recém-enviado (tela de confirmação). */
+	public static function enviar( int $editar = 0, int $enviado = 0 ): string {
 		$url = home_url( '/agenda/enviar/' );
+		if ( $enviado > 0 ) {
+			return add_query_arg( 'enviado', $enviado, $url );
+		}
 		return $editar > 0 ? add_query_arg( 'editar', $editar, $url ) : $url;
 	}
 
