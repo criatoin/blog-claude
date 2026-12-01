@@ -18,10 +18,99 @@ final class Login {
 	/** @var array Resultado do POST desta requisição (passo, erro, valores). Vazio = estado normal da tela. */
 	private static array $resultado = [];
 
+	/** @var array<int,string> Último token de sessão emitido por usuário nesta requisição (para destruir o da sessão curta). */
+	private static array $ultimo_token = [];
+
 	public static function iniciar(): void {
 		add_action( 'agenda_maisblog_acesso_entrou', [ self::class, 'apos_login' ] );
 		add_action( 'agenda_maisblog_post_entrar', [ self::class, 'receber_post' ] );
 		add_filter( 'agenda_maisblog_render_entrar', [ self::class, 'render' ] );
+
+		// Política de autenticação do organizador: sessão longa, sem senha, sem "esqueci a senha".
+		add_action( 'set_logged_in_cookie', [ self::class, 'guardar_token' ], 10, 6 );
+		add_filter( 'auth_cookie_expiration', [ self::class, 'validade_do_cookie' ], 10, 3 );
+		add_filter( 'authenticate', [ self::class, 'recusar_senha' ], 30, 3 );
+		add_filter( 'allow_password_reset', [ self::class, 'permitir_reset' ], 10, 2 );
+		add_action( 'validate_password_reset', [ self::class, 'recusar_chave_de_reset' ], 10, 2 );
+		add_action( 'password_reset', [ self::class, 'interromper_reset' ] );
+	}
+
+	// --- Política de autenticação do organizador ------------------------------
+
+	/** Gancho `set_logged_in_cookie`: guarda o token mais recente de cada usuário (só em memória, só nesta requisição). */
+	public static function guardar_token( $cookie, $expire, $expiration, $user_id, $scheme = '', $token = '' ): void {
+		if ( is_string( $token ) && '' !== $token ) {
+			self::$ultimo_token[ (int) $user_id ] = $token;
+		}
+	}
+
+	/**
+	 * Organizador (só ele) que pede "lembrar" fica 90 dias. Equipe, assinante comum e quem não lembra: inalterado.
+	 *
+	 * @param int  $segundos Validade padrão.
+	 * @param int  $user_id  Usuário.
+	 * @param bool $lembrar  Marcou "lembrar".
+	 */
+	public static function validade_do_cookie( $segundos, $user_id, $lembrar = false ): int {
+		if ( $lembrar && Organizador::e_so_organizador( (int) $user_id ) ) {
+			return 90 * DAY_IN_SECONDS;
+		}
+		return (int) $segundos;
+	}
+
+	/** A conta não usa senha: organizador (só ele) e organizador bloqueado. Equipe nunca entra aqui. */
+	private static function sem_senha( int $id ): bool {
+		return Organizador::e_so_organizador( $id ) || ( Organizador::bloqueado( $id ) && ! Organizador::e_conta_da_equipe( $id ) );
+	}
+
+	/**
+	 * Filtro `authenticate` (depois de senha, e-mail e senha de aplicativo, que são a prioridade 20):
+	 * se a senha estava CERTA para uma conta sem senha, devolve exatamente o erro de "senha incorreta" do núcleo.
+	 * Assim wp-login.php, wp_signon, XML-RPC e REST respondem igual a uma senha errada (nada revela que a conta
+	 * é de organizador). O filtro `wp_authenticate_user` NÃO serve: roda antes da conferência da senha, e uma
+	 * resposta própria ali denunciaria a conta a quem só adivinhou o login.
+	 *
+	 * @param \WP_User|\WP_Error|null $usuario Resultado até aqui.
+	 * @param string                  $login   Login ou e-mail digitado.
+	 * @param string                  $senha   Senha digitada.
+	 */
+	public static function recusar_senha( $usuario, $login = '', $senha = '' ) {
+		// Sessão por cookie (senha vazia) não é login por senha: segue o fluxo do núcleo.
+		if ( ! ( $usuario instanceof \WP_User ) || '' === (string) $senha || ! self::sem_senha( (int) $usuario->ID ) ) {
+			return $usuario;
+		}
+		$login = (string) $login;
+		// Mesma mensagem do núcleo para o mesmo tipo de entrada (login ou e-mail), pedindo-a com uma senha que nunca confere.
+		$errada = strtolower( $login ) === strtolower( (string) $usuario->user_login )
+			? wp_authenticate_username_password( null, $login, wp_generate_password( 24 ) )
+			: wp_authenticate_email_password( null, $login, wp_generate_password( 24 ) );
+		return is_wp_error( $errada ) ? $errada : new \WP_Error( 'incorrect_password', __( '<strong>Error:</strong> The password you entered is incorrect.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+	}
+
+	/**
+	 * Filtro `allow_password_reset` (get_password_reset_key, usado por "esqueci a senha" e pelo painel): devolve um
+	 * WP_Error com a MESMA frase de "conta inexistente" do núcleo. Devolver só `false` faria o núcleo responder
+	 * "Password reset is not allowed for this user", o que denunciaria a conta. retrieve_password() repassa o erro como está.
+	 */
+	public static function permitir_reset( $permitir, $user_id ) {
+		if ( self::sem_senha( (int) $user_id ) ) {
+			return new \WP_Error( 'invalidcombo', __( '<strong>Error:</strong> There is no account with that username or email address.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		}
+		return $permitir;
+	}
+
+	/** Ação `validate_password_reset`: chave emitida antes de a conta virar organizador não conclui a troca de senha. */
+	public static function recusar_chave_de_reset( $erros, $usuario ): void {
+		if ( $erros instanceof \WP_Error && $usuario instanceof \WP_User && self::sem_senha( (int) $usuario->ID ) ) {
+			$erros->add( 'invalid_key', __( 'Invalid key.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		}
+	}
+
+	/** Ação `password_reset` (último recurso, dentro de reset_password()): interrompe antes de gravar a senha. */
+	public static function interromper_reset( $usuario ): void {
+		if ( $usuario instanceof \WP_User && self::sem_senha( (int) $usuario->ID ) ) {
+			wp_die( esc_html__( 'Invalid key.' ), '', [ 'response' => 403 ] ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+		}
 	}
 
 	// --- Depois do código verificado ---------------------------------------
@@ -49,7 +138,11 @@ final class Login {
 		}
 		delete_user_meta( $user_id, 'agenda_pre_criado' );
 		if ( ! $ja_era ) {
+			$curto = self::$ultimo_token[ $user_id ] ?? ''; // token da sessão curta aberta por Acesso::entrar()
 			wp_set_auth_cookie( $user_id, true, is_ssl() );
+			if ( '' !== $curto && ( self::$ultimo_token[ $user_id ] ?? '' ) !== $curto ) {
+				\WP_Session_Tokens::get_instance( $user_id )->destroy( $curto ); // só a sessão de 90 dias vale
+			}
 		}
 		do_action( 'agenda_maisblog_organizador_entrou', $user_id, $usuario->user_email );
 	}
