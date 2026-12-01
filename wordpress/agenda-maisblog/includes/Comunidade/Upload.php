@@ -28,6 +28,8 @@ final class Upload {
 	public const MAX_PIXELS = 24000000;
 	public const CAPA_MIN_W = 800;
 	public const CAPA_MIN_H = 450;
+	/** Maior lado gravado (igual ao big_image_size_threshold do núcleo): limita a memória dos tamanhos gerados. */
+	public const MAX_SALVA  = 2560;
 
 	/** Tipos aceitos => extensão gravada. */
 	private const TIPOS = [
@@ -40,6 +42,8 @@ final class Upload {
 		add_action( 'pre_get_posts', [ self::class, 'fora_da_biblioteca' ] );
 		add_filter( 'ajax_query_attachments_args', [ self::class, 'fora_da_biblioteca_ajax' ] );
 		add_filter( 'rest_attachment_query', [ self::class, 'fora_da_biblioteca_ajax' ] );
+		add_filter( 'map_meta_cap', [ self::class, 'proteger_anexo' ], 10, 4 );
+		add_filter( 'rest_pre_dispatch', [ self::class, 'rest_como_inexistente' ], 10, 3 );
 	}
 
 	private static function erro( string $codigo, string $mensagem ): \WP_Error {
@@ -157,17 +161,27 @@ final class Upload {
 		$apenas   = static function () use ( $editores ) {
 			return $editores;
 		};
+		// Nenhum mapeamento de formato de saída (ex.: jpeg => webp): o tipo gravado é o detectado.
+		$sem_mapa = static function () {
+			return [];
+		};
 		add_filter( 'wp_image_editors', $apenas, PHP_INT_MAX - 1 );
+		add_filter( 'image_editor_output_format', $sem_mapa, PHP_INT_MAX - 1 );
 		try {
 			return self::gravar( $real, $mime, $user_id );
 		} finally {
 			remove_filter( 'wp_image_editors', $apenas, PHP_INT_MAX - 1 );
+			remove_filter( 'image_editor_output_format', $sem_mapa, PHP_INT_MAX - 1 );
 		}
 	}
 
-	/** @return int|\WP_Error */
+	/**
+	 * Memória: o que pesa (decodificar, reduzir, regravar) acontece ANTES de existir o anexo; o editor é
+	 * liberado antes da geração dos tamanhos, que decodifica a imagem já reduzida (<= 2560 px).
+	 *
+	 * @return int|\WP_Error
+	 */
 	private static function gravar( string $real, string $mime, int $user_id ) {
-		$ext    = self::TIPOS[ $mime ];
 		$editor = wp_get_image_editor( $real, [ 'mime_type' => $mime ] );
 		if ( is_wp_error( $editor ) ) {
 			return 'image_no_editor' === $editor->get_error_code()
@@ -175,37 +189,47 @@ final class Upload {
 				: self::erro_tipo();
 		}
 		$editor->maybe_exif_rotate(); // aplica a orientação antes de o EXIF ser descartado na regravação
-
-		$nome  = 'agenda-' . wp_generate_password( 20, false ) . '.' . $ext;
-		$temp  = trailingslashit( get_temp_dir() ) . 'agenda-' . wp_generate_password( 20, false ) . '.' . $ext;
-		$salvo = $editor->save( $temp, $mime );
-		if ( is_wp_error( $salvo ) || empty( $salvo['path'] ) || ! is_file( $salvo['path'] ) ) {
-			if ( is_file( $temp ) ) {
-				wp_delete_file( $temp );
+		$tam = $editor->get_size();
+		if ( is_array( $tam ) && max( (int) $tam['width'], (int) $tam['height'] ) > self::MAX_SALVA ) {
+			if ( is_wp_error( $editor->resize( self::MAX_SALVA, self::MAX_SALVA, false ) ) ) {
+				return self::erro_tipo();
 			}
-			return self::erro_tipo();
 		}
-		$temp = $salvo['path'];
 
-		$arquivo = [
-			'name'     => $nome,
-			'tmp_name' => $temp,
-			'error'    => 0,
-			'size'     => filesize( $temp ),
-		];
-		$res     = wp_handle_sideload(
-			$arquivo,
-			[
-				'test_form' => false,
-				'mimes'     => [
-					'jpg|jpeg' => 'image/jpeg',
-					'png'      => 'image/png',
-					'webp'     => 'image/webp',
-				],
-			]
-		);
-		if ( is_file( $temp ) ) {
-			wp_delete_file( $temp );
+		$temp  = trailingslashit( get_temp_dir() ) . 'agenda-' . wp_generate_password( 20, false ) . '.' . self::TIPOS[ $mime ];
+		$salvo = null;
+		try {
+			$salvo = $editor->save( $temp, $mime );
+			unset( $editor ); // libera a imagem decodificada antes de gerar os tamanhos
+			gc_collect_cycles();
+			// Tipo e extensão vêm do que foi realmente gravado.
+			if ( is_wp_error( $salvo ) || empty( $salvo['path'] ) || ! is_file( $salvo['path'] ) || ! isset( self::TIPOS[ $salvo['mime-type'] ?? '' ] ) ) {
+				return self::erro_tipo();
+			}
+			$tipo    = $salvo['mime-type'];
+			$arquivo = [
+				'name'     => 'agenda-' . wp_generate_password( 20, false ) . '.' . self::TIPOS[ $tipo ],
+				'tmp_name' => $salvo['path'],
+				'error'    => 0,
+				'size'     => filesize( $salvo['path'] ),
+			];
+			$res     = wp_handle_sideload(
+				$arquivo,
+				[
+					'test_form' => false,
+					'mimes'     => [
+						'jpg|jpeg' => 'image/jpeg',
+						'png'      => 'image/png',
+						'webp'     => 'image/webp',
+					],
+				]
+			);
+		} finally {
+			foreach ( [ $temp, is_array( $salvo ) ? ( $salvo['path'] ?? '' ) : '' ] as $f ) {
+				if ( is_string( $f ) && '' !== $f && is_file( $f ) ) {
+					wp_delete_file( $f );
+				}
+			}
 		}
 		if ( ! is_array( $res ) || ! empty( $res['error'] ) || empty( $res['file'] ) ) {
 			return self::erro( 'agenda_upload_gravar', 'Não foi possível salvar a imagem. Tente de novo.' ); // sem detalhes do servidor
@@ -213,7 +237,7 @@ final class Upload {
 
 		$id = wp_insert_attachment(
 			[
-				'post_mime_type' => $mime,
+				'post_mime_type' => $tipo,
 				'post_title'     => self::TITULO,
 				'post_content'   => '',
 				'post_status'    => 'private',
@@ -226,15 +250,32 @@ final class Upload {
 			true
 		);
 		if ( is_wp_error( $id ) || ! $id ) {
-			wp_delete_file( $res['file'] );
+			self::apagar_arquivos( $res['file'] );
 			return self::erro( 'agenda_upload_gravar', 'Não foi possível salvar a imagem. Tente de novo.' );
 		}
-		update_post_meta( $id, self::META, $user_id );
-		$meta = wp_generate_attachment_metadata( $id, $res['file'] );
-		if ( is_array( $meta ) && $meta ) {
-			wp_update_attachment_metadata( $id, $meta );
+		// Tudo ou nada: se algo falhar daqui em diante, nem o anexo nem os arquivos ficam.
+		try {
+			update_post_meta( $id, self::META, $user_id );
+			$meta = wp_generate_attachment_metadata( $id, $res['file'] );
+			if ( is_array( $meta ) && $meta ) {
+				wp_update_attachment_metadata( $id, $meta );
+			}
+		} catch ( \Throwable $e ) {
+			wp_delete_attachment( (int) $id, true );
+			self::apagar_arquivos( $res['file'] );
+			return self::erro( 'agenda_upload_gravar', 'Não foi possível salvar a imagem. Tente de novo.' );
 		}
 		return (int) $id;
+	}
+
+	/** Apaga o arquivo e os tamanhos gerados (agenda-xxxx-NxM.ext, agenda-xxxx-scaled.ext): o nome é aleatório e único. */
+	private static function apagar_arquivos( string $arquivo ): void {
+		$info = pathinfo( $arquivo );
+		foreach ( array_merge( [ $arquivo ], (array) glob( $info['dirname'] . '/' . $info['filename'] . '-*.' . $info['extension'] ) ) as $f ) {
+			if ( is_string( $f ) && is_file( $f ) ) {
+				wp_delete_file( $f );
+			}
+		}
 	}
 
 	// --- Ciclo de vida -----------------------------------------------------
@@ -323,5 +364,48 @@ final class Upload {
 		}
 		$args['meta_query'] = self::sem_uploads( $args['meta_query'] ?? [] );
 		return $args;
+	}
+
+	// --- Uploads de evento restrito (patrocínio) -----------------------------
+
+	/**
+	 * O usuário NÃO pode ver/editar este upload? Vale só para anexos da comunidade e para quem não é o dono
+	 * do patrocínio nem o autor do envio: upload sem evento ou ligado a evento restrito fica só com o dono e o autor.
+	 */
+	public static function negado( int $anexo_id, int $user_id ): bool {
+		if ( $anexo_id <= 0 || 'attachment' !== get_post_type( $anexo_id ) || '' === (string) get_post_meta( $anexo_id, self::META, true ) ) {
+			return false;
+		}
+		if ( Patrocinio::e_dono( $user_id ) || ( $user_id > 0 && (int) get_post_field( 'post_author', $anexo_id ) === $user_id ) ) {
+			return false;
+		}
+		$pai = (int) get_post_field( 'post_parent', $anexo_id );
+		return ! self::e_evento( $pai ) || Patrocinio::restrito( $pai );
+	}
+
+	/** map_meta_cap: leitura, edição e exclusão do anexo seguem a regra de negado(); foto já publicada segue pública. */
+	public static function proteger_anexo( $caps, $cap, $user_id, $args ) {
+		if ( ! in_array( $cap, [ 'read_post', 'edit_post', 'delete_post' ], true ) || empty( $args[0] ) ) {
+			return $caps;
+		}
+		$id = is_object( $args[0] ) ? (int) ( $args[0]->ID ?? 0 ) : (int) $args[0];
+		if ( ! self::negado( $id, (int) $user_id ) ) {
+			return $caps;
+		}
+		if ( 'read_post' === $cap && 'publish' === get_post_status( $id ) ) {
+			return $caps;
+		}
+		return [ 'do_not_allow' ];
+	}
+
+	/** REST: item de upload negado responde exatamente como um ID inexistente (sem enumerar eventos restritos). */
+	public static function rest_como_inexistente( $resultado, $servidor, $request ) {
+		if ( null !== $resultado || ! $request instanceof \WP_REST_Request || ! preg_match( '#^/wp/v2/media/(\d+)(/|$)#', $request->get_route(), $m ) ) {
+			return $resultado;
+		}
+		if ( ! self::negado( (int) $m[1], get_current_user_id() ) || 'publish' === get_post_status( (int) $m[1] ) ) {
+			return $resultado;
+		}
+		return new \WP_Error( 'rest_post_invalid_id', __( 'Invalid post ID.' ), [ 'status' => 404 ] );
 	}
 }

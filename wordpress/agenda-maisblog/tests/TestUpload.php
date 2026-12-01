@@ -25,9 +25,12 @@ final class TestUpload extends AgendaTestCase {
 	}
 
 	public function tear_down(): void {
-		foreach ( glob( sys_get_temp_dir() . '/agtest-*' ) ?: [] as $f ) {
+		foreach ( array_merge( glob( sys_get_temp_dir() . '/agtest-*' ) ?: [], glob( get_temp_dir() . 'agenda-*' ) ?: [] ) as $f ) {
 			@unlink( $f );
 		}
+		$this->remove_added_uploads(); // arquivos gravados em wp-content/uploads por estes testes
+		remove_all_filters( 'image_editor_output_format' );
+		remove_all_filters( 'wp_generate_attachment_metadata' );
 		remove_all_filters( 'agenda_maisblog_e_upload' );
 		remove_all_filters( 'agenda_maisblog_upload_editores' );
 		remove_all_filters( 'wp_doing_ajax' );
@@ -529,5 +532,178 @@ final class TestUpload extends AgendaTestCase {
 		wp_set_current_user( $this->curador ); // curador não apaga evento em definitivo (Task 3), mas anexo sim
 		Upload::descartar( [ $a ] );
 		$this->assertNull( get_post( $a ) );
+	}
+	// --- Rodada 1: memória, atomicidade, saída do editor ---------------------
+
+	/** Processa e devolve [resultado, crescimento do pico de memória em bytes]. */
+	private function medir( string $caminho, string $papel = 'galeria' ): array {
+		gc_collect_cycles();
+		memory_reset_peak_usage();
+		$base = memory_get_usage();
+		$r    = $this->processar( $caminho, 'a', $papel );
+		return [ $r, memory_get_peak_usage() - $base ];
+	}
+
+	public function test_imagem_gigante_nao_estoura_memoria_e_e_reduzida_a_2560(): void {
+		$tipos = [ 'image/png', 'image/jpeg' ];
+		if ( $this->suporta_webp() ) {
+			$tipos[] = 'image/webp';
+		}
+		foreach ( $tipos as $mime ) {
+			$caminho = Fabrica::imagem( $mime, 6000, 4000 );
+			// Teto de 180 MB de crescimento: decodificar 6000x4000 no GD já custa ~96 MB (medido: ~165 MB com a
+			// correção; ~300 MB antes, com o editor vivo durante a geração dos tamanhos). Com ~57 MB de base cabe nos 256 MB.
+			[ $r, $pico ] = $this->medir( $caminho );
+			$this->assertIsInt( $r, $mime );
+			$this->assertLessThan( 180 * MB_IN_BYTES, $pico, $mime . ': pico ' . round( $pico / MB_IN_BYTES ) . ' MB' );
+			foreach ( $this->arquivos_do_anexo( $r ) as $f ) {
+				$info = wp_getimagesize( $f );
+				$this->assertLessThanOrEqual( 2560, max( $info[0], $info[1] ), $mime . ' ' . basename( $f ) );
+			}
+		}
+	}
+
+	public function test_capa_confere_as_dimensoes_originais_nao_as_reduzidas(): void {
+		// 3000x460 passa (>= 800x450) mas é gravada com 2560x393: o mínimo vale para o ORIGINAL.
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 460 ), 'a.jpg', 'capa' );
+		$this->assertIsInt( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
+		$this->assertLessThan( 450, wp_getimagesize( get_attached_file( $id ) )[1] );
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 449 ), 'a.jpg', 'capa' );
+		$this->assertWPError( $r );
+	}
+
+	public function test_falha_ao_gerar_metadados_nao_deixa_anexo_nem_arquivo(): void {
+		$dir      = wp_get_upload_dir()['path'];
+		$antes    = glob( $dir . '/agenda-*' ) ?: [];
+		$contagem = $this->contagem_de_anexos();
+		add_filter(
+			'wp_generate_attachment_metadata',
+			static function () {
+				throw new \RuntimeException( 'falha simulada' );
+			}
+		);
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 1200, 800 ) );
+		$this->assertWPError( $r );
+		$this->assertStringNotContainsString( ABSPATH, $r->get_error_message() );
+		$this->assertSame( $contagem, $this->contagem_de_anexos(), 'nenhum anexo restou' );
+		$this->assertSame( $antes, glob( $dir . '/agenda-*' ) ?: [], 'nenhum arquivo (nem tamanhos) restou' );
+	}
+
+	public function test_formato_de_saida_do_editor_nao_muda_o_tipo_gravado(): void {
+		if ( ! $this->suporta_webp() ) {
+			$this->markTestSkipped( 'GD sem WebP.' );
+		}
+		add_filter(
+			'image_editor_output_format',
+			static function () {
+				return [ 'image/jpeg' => 'image/webp' ];
+			}
+		);
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 300, 200 ) );
+		$this->assertIsInt( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
+		$this->assertSame( 'image/jpeg', get_post_mime_type( $id ) );
+		$this->assertMatchesRegularExpression( '/\.jpg$/', get_attached_file( $id ) );
+		$this->assertSame( 'image/jpeg', wp_getimagesize( get_attached_file( $id ) )['mime'] );
+		foreach ( $this->arquivos_do_anexo( $id ) as $f ) {
+			$this->assertSame( 'image/jpeg', wp_getimagesize( $f )['mime'], $f );
+		}
+	}
+
+	public function test_fora_da_biblioteca_ajax_direto(): void {
+		wp_set_current_user( $this->curador );
+		$a = Upload::fora_da_biblioteca_ajax( [ 'post_type' => 'attachment' ] );
+		$this->assertSame( [ [ 'key' => '_agenda_upload', 'compare' => 'NOT EXISTS' ] ], $a['meta_query'] );
+		$existente = [ 'relation' => 'OR', [ 'key' => 'x', 'compare' => 'EXISTS' ] ];
+		$b         = Upload::fora_da_biblioteca_ajax( [ 'meta_query' => $existente ] );
+		$this->assertSame( 'AND', $b['meta_query']['relation'] );
+		$this->assertSame( $existente, $b['meta_query'][0] );
+		$this->assertSame( 'NOT EXISTS', $b['meta_query'][1]['compare'] );
+		wp_set_current_user( $this->dono );
+		$this->assertSame( [ 'post_type' => 'attachment' ], Upload::fora_da_biblioteca_ajax( [ 'post_type' => 'attachment' ] ) );
+		$this->assertSame( 'x', Upload::fora_da_biblioteca_ajax( 'x' ) );
+	}
+
+	// --- Rodada 1: uploads de evento restrito -----------------------------
+
+	/** Evento pago de organizador (B3) é restrito. Devolve [evento, anexo] com o anexo vinculado. */
+	private function evento_restrito_com_foto( bool $restrito = true ): array {
+		$evento = Fabrica::evento( [ 'status' => 'pending', 'gratuito' => ! $restrito ] );
+		update_post_meta( $evento, '_agenda_origem', 'organizador' );
+		$this->assertSame( $restrito, \MaisBlog\Agenda\Patrocinio::restrito( $evento ) );
+		$anexo = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		Upload::vincular( $evento, [ $anexo ] );
+		return [ $evento, $anexo ];
+	}
+
+	public function test_curador_sem_patrocinio_nao_le_nem_edita_foto_de_evento_restrito(): void {
+		[ , $anexo ] = $this->evento_restrito_com_foto();
+		$this->assertTrue( user_can( $this->curador, 'read_private_posts' ), 'o papel comum alcançaria o anexo privado' );
+		foreach ( [ 'read_post', 'edit_post', 'delete_post' ] as $cap ) {
+			$this->assertFalse( user_can( $this->curador, $cap, $anexo ), $cap );
+			$this->assertTrue( user_can( $this->dono, $cap, $anexo ), 'dono: ' . $cap );
+		}
+		$this->assertTrue( user_can( $this->org, 'read_post', $anexo ), 'o autor lê o próprio envio' );
+	}
+
+	public function test_upload_de_evento_nao_restrito_segue_visivel_ao_curador(): void {
+		[ , $anexo ] = $this->evento_restrito_com_foto( false );
+		$this->assertTrue( user_can( $this->curador, 'read_post', $anexo ) );
+		$this->assertTrue( user_can( $this->curador, 'edit_post', $anexo ) );
+	}
+
+	public function test_upload_sem_evento_so_o_autor_e_o_dono_leem(): void {
+		$anexo = $this->processar( Fabrica::imagem( 'image/jpeg', 100, 100 ) );
+		$this->assertTrue( user_can( $this->org, 'read_post', $anexo ) );
+		$this->assertFalse( user_can( $this->curador, 'read_post', $anexo ) );
+		$this->assertTrue( user_can( $this->dono, 'read_post', $anexo ) );
+		$this->assertFalse( user_can( Fabrica::organizador(), 'read_post', $anexo ) );
+	}
+
+	public function test_foto_publicada_de_evento_restrito_continua_legivel_no_site(): void {
+		[ $evento, $anexo ] = $this->evento_restrito_com_foto();
+		\MaisBlog\Agenda\Guarda::publicando_validado( static fn() => wp_update_post( [ 'ID' => $evento, 'post_status' => 'publish' ] ) );
+		Upload::publicar( $evento, [ $anexo ] );
+		$this->assertSame( 'publish', get_post_status( $anexo ) );
+		$this->assertTrue( user_can( self::factory()->user->create( [ 'role' => 'subscriber' ] ), 'read_post', $anexo ) );
+	}
+
+	private function rest_item( int $id ): array {
+		$resp = rest_do_request( new \WP_REST_Request( 'GET', '/wp/v2/media/' . $id ) );
+		return [ $resp->get_status(), $resp->get_data() ];
+	}
+
+	public function test_rest_item_de_restrito_responde_como_inexistente(): void {
+		[ , $anexo ] = $this->evento_restrito_com_foto();
+		wp_set_current_user( $this->curador );
+		[ $st_inex, $d_inex ] = $this->rest_item( 99999999 );
+		[ $st, $d ]           = $this->rest_item( $anexo );
+		$this->assertSame( 404, $st_inex );
+		$this->assertSame( $st_inex, $st );
+		$this->assertSame( $d_inex['code'], $d['code'] );
+		$this->assertSame( 'rest_post_invalid_id', $d['code'] );
+		$this->assertSame( $d_inex['message'], $d['message'] );
+		$this->assertArrayNotHasKey( 'source_url', $d );
+		foreach ( [ 'PUT', 'DELETE' ] as $metodo ) {
+			$resp = rest_do_request( new \WP_REST_Request( $metodo, '/wp/v2/media/' . $anexo ) );
+			$this->assertSame( 404, $resp->get_status(), $metodo );
+		}
+		wp_set_current_user( $this->dono );
+		[ $st ] = $this->rest_item( $anexo );
+		$this->assertSame( 200, $st );
+	}
+
+	public function test_pagina_do_anexo_de_restrito_e_404_e_nao_redireciona_ao_arquivo(): void {
+		[ , $anexo ] = $this->evento_restrito_com_foto();
+		foreach ( [ '0', '1' ] as $paginas ) {
+			update_option( 'wp_attachment_pages_enabled', $paginas );
+			wp_set_current_user( $this->curador );
+			$this->go_to( home_url( '/?attachment_id=' . $anexo ) );
+			$this->assertTrue( is_404(), 'curador, paginas=' . $paginas );
+			$destino = redirect_canonical( home_url( '/?attachment_id=' . $anexo ), false );
+			$this->assertStringNotContainsString( basename( get_attached_file( $anexo ) ), (string) $destino );
+			wp_set_current_user( $this->dono );
+			$this->go_to( home_url( '/?attachment_id=' . $anexo ) );
+			$this->assertFalse( is_404(), 'dono vê, paginas=' . $paginas );
+		}
 	}
 }
