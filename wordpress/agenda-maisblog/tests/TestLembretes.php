@@ -94,6 +94,20 @@ final class TestLembretes extends AgendaTestCase {
 		$this->assertCount( 6, $this->emails() );
 	}
 
+	public function test_dia_e_reivindicado_atomicamente_mesmo_com_cache_velho(): void {
+		$this->assertTrue( Lembretes::reivindicar( '2026-12-10' ) );
+		// um segundo processo com o cache de opções desatualizado não pode reivindicar o mesmo dia
+		wp_cache_delete( Lembretes::OPCAO_DIA, 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		$obsoleto = static fn() => '2026-12-09'; // leitura obsoleta: este processo ainda vê o dia anterior
+		add_filter( 'pre_option_' . Lembretes::OPCAO_DIA, $obsoleto );
+		$this->assertFalse( Lembretes::reivindicar( '2026-12-10' ) );
+		remove_filter( 'pre_option_' . Lembretes::OPCAO_DIA, $obsoleto );
+		$this->assertTrue( Lembretes::reivindicar( '2026-12-11' ) ); // outro dia
+		$this->assertSame( '2026-12-11', get_option( Lembretes::OPCAO_DIA ) );
+	}
+
 	public function test_restrito_so_no_lembrete_do_dono(): void {
 		$this->pendente( 'Patrocinado Secreto', '2026-12-01 10:00:00', true );
 		$this->assertSame( 1, Lembretes::enviar( $this->agora() ) );

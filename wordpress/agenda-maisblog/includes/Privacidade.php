@@ -116,12 +116,15 @@ final class Privacidade {
 		$todos  = self::eventos( $email, $uid );
 		$tam    = self::por_pagina();
 		$fatia  = array_slice( $todos, ( $pagina - 1 ) * $tam, $tam );
-		$agente = get_current_user_id();
 		foreach ( $fatia as $id ) {
 			$autor   = $uid > 0 && (int) get_post_field( 'post_author', $id ) === $uid;
 			$contato = self::normalizar( (string) get_post_meta( $id, self::META_CONTATO, true ) ) === $email;
-			// Título de evento restrito: só para quem pode vê-lo; os dados do titular saem de qualquer forma.
-			$titulo = Patrocinio::pode_ver( $agente, $id ) ? (string) get_post_field( 'post_title', $id ) : sprintf( 'Evento #%d', $id );
+			// Só entra o que é do titular (autor ou contato): nada de evento de outra pessoa, restrito ou não.
+			if ( ! $autor && ! $contato ) {
+				continue;
+			}
+			// O título do evento do próprio titular sai sempre (é dado dele), mesmo restrito.
+			$titulo = (string) get_post_field( 'post_title', $id );
 			$campos = [
 				self::campo( __( 'Evento', 'agenda-maisblog' ), $titulo ),
 				self::campo( __( 'Situação', 'agenda-maisblog' ), get_post_status( $id ) ),
@@ -167,6 +170,7 @@ final class Privacidade {
 				$retido      = true;
 				$mensagens[] = __( 'A data do aceite do aviso de privacidade foi mantida como comprovante. Os eventos e a conta permanecem.', 'agenda-maisblog' );
 			}
+			$mensagens[] = __( 'A conta (nome e e-mail) permanece. Para eliminação completa, exclua o usuário em Usuários, atribuindo os eventos a outro usuário.', 'agenda-maisblog' );
 		}
 
 		// Nome/contato informados por curadores em nome do titular (e a cópia no snapshot). O que foi apagado

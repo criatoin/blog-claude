@@ -42,7 +42,7 @@ final class Cron {
 			try {
 				$rotina();
 			} catch ( \Throwable $e ) {
-				error_log( sprintf( 'agenda-maisblog: falha na rotina diária (%s): %s: %s em %s:%d', $nome, get_class( $e ), $e->getMessage(), $e->getFile(), $e->getLine() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				error_log( sprintf( 'agenda-maisblog: falha na rotina diária (%s): %s em %s:%d', $nome, get_class( $e ), $e->getFile(), $e->getLine() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- sem getMessage(): pode carregar dado pessoal
 			}
 		}
 	}
@@ -94,6 +94,11 @@ final class Cron {
 				if ( ! Comunidade\Organizador::e_so_organizador( $id ) ) {
 					continue;
 				}
+				// Entre a consulta e o delete a pessoa pode ter confirmado o acesso ou criado conteúdo: reconfere agora.
+				do_action( 'agenda_maisblog_limpeza_antes_de_apagar_conta', $id );
+				if ( '' !== (string) get_user_meta( $id, 'agenda_confirmado_em', true ) || $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->posts} WHERE post_author = %d LIMIT 1", $id ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					continue;
+				}
 				if ( wp_delete_user( $id ) ) {
 					Log::registrar( 0, 'conta_pre_criada_apagada', 'usuario', $id );
 					++$apagadas;
@@ -124,7 +129,7 @@ final class Cron {
 					"SELECT a.ID FROM {$wpdb->posts} a
 					INNER JOIN {$wpdb->postmeta} m ON m.post_id = a.ID AND m.meta_key = %s
 					LEFT JOIN {$wpdb->posts} e ON e.ID = a.post_parent
-					WHERE a.post_type = 'attachment' AND a.ID > %d AND (
+					WHERE a.post_type = 'attachment' AND a.post_status = 'private' AND a.ID > %d AND (
 						( a.post_parent = 0 AND a.post_date < %s )
 						OR ( a.post_parent > 0 AND e.ID IS NULL AND a.post_date < %s )
 						OR ( e.post_type = 'agenda_evento' AND e.post_status IN ( 'agenda_rejeitado', 'trash' ) AND e.post_modified < %s )
@@ -143,10 +148,33 @@ final class Cron {
 			}
 			$ids    = array_map( 'intval', $ids );
 			$ultimo = max( $ids );
-			Comunidade\Upload::descartar( $ids );
+			$apagar = [];
+			$pais   = [];
 			foreach ( $ids as $id ) {
-				if ( null === get_post( $id ) ) {
-					++$apagados;
+				$pai = (int) get_post_field( 'post_parent', $id );
+				// Imagem que outro post usa (destaque ou galeria) nunca é apagada.
+				if ( ! Comunidade\Upload::em_uso( $id, $pai ) ) {
+					$apagar[ $id ] = $pai;
+				}
+			}
+			Comunidade\Upload::descartar( array_keys( $apagar ) );
+			foreach ( $apagar as $id => $pai ) {
+				if ( null !== get_post( $id ) ) {
+					continue;
+				}
+				++$apagados;
+				if ( $pai > 0 ) {
+					$pais[ $pai ][] = $id;
+				}
+			}
+			// O reenvio trata o que está na meta do evento como "já dele": tira os IDs apagados.
+			foreach ( $pais as $pai => $removidos ) {
+				$galeria = get_post_meta( $pai, '_agenda_galeria', true );
+				if ( is_array( $galeria ) ) {
+					update_post_meta( $pai, '_agenda_galeria', array_values( array_diff( array_map( 'intval', $galeria ), $removidos ) ) );
+				}
+				if ( in_array( (int) get_post_meta( $pai, '_thumbnail_id', true ), $removidos, true ) ) {
+					delete_post_meta( $pai, '_thumbnail_id' );
 				}
 			}
 			if ( count( $ids ) < self::lote_limpeza() ) {

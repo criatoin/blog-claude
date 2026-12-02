@@ -86,7 +86,8 @@ final class TestPrivacidade extends AgendaTestCase {
 		$de_ter  = $this->de_terceiro( 'Joaquim da Silva', $this->email, 'Evento Em Meu Nome' );
 		$outro   = Fabrica::organizador( [ 'first_name' => 'Outra Pessoa', 'agenda_whatsapp' => '11911112222' ] );
 		wp_update_post( [ 'ID' => Fabrica::evento( [ 'titulo' => 'Evento Alheio', 'status' => 'pending' ] ), 'post_author' => $outro ] );
-		$this->de_terceiro( 'Fulano Alheio', 'alheio@example.org', 'Evento De Outro Terceiro' );
+		$alheio = $this->de_terceiro( 'Fulano Alheio', 'alheio@example.org', 'Evento De Outro Terceiro' );
+		wp_update_post( [ 'ID' => $alheio, 'post_status' => 'pending' ] );
 
 		$saida = Privacidade::exportar( $this->email );
 		$this->assertTrue( $saida['done'] );
@@ -101,6 +102,9 @@ final class TestPrivacidade extends AgendaTestCase {
 		$this->assertStringNotContainsString( '11911112222', $texto );
 		$this->assertStringNotContainsString( 'Evento Alheio', $texto );
 		$this->assertStringNotContainsString( 'Fulano Alheio', $texto );
+		$this->assertStringNotContainsString( 'Evento De Outro Terceiro', $texto );
+		$this->assertStringNotContainsString( '"agenda-evento-' . $alheio . '"', wp_json_encode( $saida ) );
+		$this->assertStringNotContainsString( '#' . $alheio, $texto );
 		$this->assertStringNotContainsString( 'alheio@example.org', $texto );
 		$this->assertStringNotContainsString( 'curador-priv@example.org', $texto ); // dado do curador (autor do cadastro)
 		unset( $meu, $de_ter );
@@ -117,15 +121,23 @@ final class TestPrivacidade extends AgendaTestCase {
 		$this->assertSame( [], Privacidade::exportar( 'ninguem@example.org' )['data'] );
 	}
 
-	public function test_exportador_nao_revela_titulo_de_restrito_a_quem_nao_e_dono(): void {
-		$id = $this->de_terceiro( 'Joaquim da Silva', 'joaquim@example.org', 'Patrocinado Secreto', true );
-		wp_set_current_user( $this->curador );
-		$texto = $this->texto( Privacidade::exportar( 'joaquim@example.org' ) );
-		$this->assertStringContainsString( 'Joaquim da Silva', $texto ); // o dado do titular sai
-		$this->assertStringNotContainsString( 'Patrocinado Secreto', $texto );
-		$this->assertStringContainsString( '#' . $id, $texto );
-		wp_set_current_user( $this->dono );
-		$this->assertStringContainsString( 'Patrocinado Secreto', $this->texto( Privacidade::exportar( 'joaquim@example.org' ) ) );
+	public function test_exportador_mostra_o_titulo_do_proprio_evento_do_titular_mesmo_restrito(): void {
+		// B3: evento PAGO do organizador é restrito ao dono; o titular tem direito de ver o próprio evento no export
+		$id = $this->do_organizador( 'Meu Show Pago Restrito' );
+		update_post_meta( $id, '_agenda_origem', 'organizador' );
+		update_post_meta( $id, '_agenda_gratuito', false );
+		$this->assertTrue( \MaisBlog\Agenda\Patrocinio::restrito( $id ) );
+		wp_set_current_user( $this->curador ); // não é dono
+		$this->assertStringContainsString( 'Meu Show Pago Restrito', $this->texto( Privacidade::exportar( $this->email ) ) );
+		$ter = $this->de_terceiro( 'Joaquim da Silva', 'joaquim@example.org', 'Patrocinado Do Joaquim', true );
+		$this->assertStringContainsString( 'Patrocinado Do Joaquim', $this->texto( Privacidade::exportar( 'joaquim@example.org' ) ) );
+		unset( $ter );
+	}
+
+	public function test_apagador_avisa_que_a_conta_permanece(): void {
+		$r = Privacidade::apagar( $this->email );
+		$this->assertStringContainsString( 'Usuários', implode( ' ', $r['messages'] ) );
+		$this->assertStringContainsString( 'atribuindo os eventos', implode( ' ', $r['messages'] ) );
 	}
 
 	public function test_exportacao_paginada(): void {

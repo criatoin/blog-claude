@@ -213,7 +213,9 @@ class TestCron extends AgendaTestCase {
 			remove_action( 'agenda_maisblog_cron_executando', $falha );
 			ini_set( 'error_log', (string) $antigo );
 		}
-		$this->assertStringContainsString( 'falha forcada', (string) file_get_contents( $arquivo ) );
+		$conteudo = (string) file_get_contents( $arquivo );
+		$this->assertStringContainsString( 'RuntimeException', $conteudo );
+		$this->assertStringNotContainsString( 'falha forcada', $conteudo ); // só classe e local: a mensagem pode carregar dado pessoal
 		unlink( $arquivo );
 	}
 
@@ -353,6 +355,85 @@ class TestCron extends AgendaTestCase {
 		$this->assertNull( get_post( $img_lixo ) );
 		$this->assertNotNull( get_post( $img_new ) ); // rejeitado há pouco: a imagem fica (privada) para o reenvio
 		$this->assertNotNull( get_post( $rej_old ) ); // o evento nunca é tocado
+	}
+
+	/** Evento aprovado (anexos `inherit`), com capa e galeria, movido para a lixeira há 8 dias. */
+	private function publicado_na_lixeira(): array {
+		$org = Fabrica::organizador();
+		$ev  = Fabrica::evento( [ 'status' => 'publish' ] );
+		$cap = Fabrica::capa( $ev, $org );
+		$gal = Fabrica::capa( $ev, $org );
+		update_post_meta( $ev, '_thumbnail_id', $cap );
+		update_post_meta( $ev, '_agenda_galeria', [ $gal ] );
+		foreach ( [ $cap, $gal ] as $a ) {
+			wp_update_post( [ 'ID' => $a, 'post_status' => 'inherit' ] );
+			$this->envelhecer_post( $a, 8 );
+		}
+		wp_trash_post( $ev );
+		$this->envelhecer_post( $ev, 8 );
+		return [ $ev, $cap, $gal ];
+	}
+
+	public function test_upload_aprovado_de_evento_na_lixeira_sobrevive_e_restaurar_mantem_a_capa(): void {
+		[ $ev, $cap, $gal ] = $this->publicado_na_lixeira();
+		$this->assertSame( 0, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNotNull( get_post( $cap ) );
+		$this->assertNotNull( get_post( $gal ) );
+		wp_untrash_post( $ev );
+		$this->assertSame( $cap, (int) get_post_meta( $ev, '_thumbnail_id', true ) );
+		$this->assertSame( [ $gal ], array_map( 'intval', (array) get_post_meta( $ev, '_agenda_galeria', true ) ) );
+	}
+
+	public function test_upload_nunca_aprovado_de_rejeitado_e_apagado_e_a_galeria_do_evento_e_podada(): void {
+		$org = Fabrica::organizador();
+		$ev  = Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$cap = Fabrica::capa( $ev, $org );
+		$g1  = Fabrica::capa( $ev, $org );
+		$g2  = Fabrica::capa( $ev, $org );
+		update_post_meta( $ev, '_agenda_galeria', [ $g1, $g2 ] );
+		foreach ( [ $cap, $g1, $g2 ] as $a ) {
+			$this->envelhecer_post( $a, 8 );
+		}
+		$this->envelhecer_post( $ev, 8 );
+		$this->assertSame( 3, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNull( get_post( $g1 ) );
+		$this->assertSame( [], (array) get_post_meta( $ev, '_agenda_galeria', true ) ); // o reenvio não referencia anexo apagado
+		$this->assertSame( '', (string) get_post_meta( $ev, '_thumbnail_id', true ) );
+	}
+
+	public function test_upload_usado_como_destaque_de_outro_post_sobrevive(): void {
+		$org   = Fabrica::organizador();
+		$ev    = Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$img   = Fabrica::capa( $ev, $org );
+		$outra = self::factory()->post->create( [ 'post_type' => 'post', 'post_status' => 'publish' ] );
+		update_post_meta( $outra, '_thumbnail_id', $img );
+		$orfa  = Fabrica::capa( 0, $org );
+		$outra2 = self::factory()->post->create( [ 'post_type' => 'post', 'post_status' => 'publish' ] );
+		update_post_meta( $outra2, '_agenda_galeria', [ $orfa ] );
+		$this->envelhecer_post( $ev, 8 );
+		$this->envelhecer_post( $img, 8 );
+		$this->envelhecer_post( $orfa, 8 );
+		$this->assertSame( 0, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNotNull( get_post( $img ) );
+		$this->assertNotNull( get_post( $orfa ) );
+	}
+
+	public function test_conta_que_confirmou_entre_a_consulta_e_o_delete_nao_e_apagada(): void {
+		$confirma = $this->pre_criada( 9 );
+		$escreve  = $this->pre_criada( 9 );
+		$espiao   = function ( $id ) use ( $confirma, $escreve ) {
+			if ( (int) $id === $confirma ) {
+				update_user_meta( $confirma, 'agenda_confirmado_em', '2026-12-01 10:00:00' );
+			}
+			if ( (int) $id === $escreve ) {
+				wp_update_post( [ 'ID' => Fabrica::evento( [ 'status' => 'pending' ] ), 'post_author' => $escreve ] );
+			}
+		};
+		add_action( 'agenda_maisblog_limpeza_antes_de_apagar_conta', $espiao );
+		$this->assertSame( 0, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		remove_action( 'agenda_maisblog_limpeza_antes_de_apagar_conta', $espiao );
+		$this->assertNotFalse( get_userdata( $confirma ) );
+		$this->assertNotFalse( get_userdata( $escreve ) );
 	}
 
 	public function test_limpeza_nao_toca_midia_comum(): void {

@@ -343,6 +343,23 @@ final class Upload {
 		}
 	}
 
+	/**
+	 * O anexo é destaque (`_thumbnail_id`) ou item de galeria (`_agenda_galeria`) de algum post que não seja $exceto?
+	 * Protege o reaproveitamento (ex.: o dono usou a imagem num artigo) contra apagamentos automáticos.
+	 */
+	public static function em_uso( int $id, int $exceto = 0 ): bool {
+		global $wpdb;
+		$usada = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT post_id FROM {$wpdb->postmeta} WHERE post_id <> %d AND ( ( meta_key = '_thumbnail_id' AND meta_value = %s ) OR ( meta_key = '_agenda_galeria' AND meta_value LIKE %s ) ) LIMIT 1",
+				$exceto,
+				(string) $id,
+				'%' . $wpdb->esc_like( 'i:' . $id . ';' ) . '%'
+			)
+		);
+		return null !== $usada;
+	}
+
 	/** Apaga em definitivo (arquivo e tamanhos). Anexos são livres da regra "curador não exclui agenda". */
 	public static function descartar( array $ids ): void {
 		foreach ( self::so_uploads( $ids ) as $id ) {

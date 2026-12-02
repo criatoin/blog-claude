@@ -282,18 +282,9 @@ final class Envio {
 
 	/** Anexos do próprio usuário, ligados só a este evento, que saíram dele: podem ser apagados (C1). */
 	private static function substituidas( int $user_id, int $evento_id, array $atuais, array $mantidas ): array {
-		global $wpdb;
 		$saem = [];
 		foreach ( array_diff( $atuais, $mantidas ) as $id ) {
-			$usada = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->prepare(
-					"SELECT post_id FROM {$wpdb->postmeta} WHERE post_id <> %d AND ( ( meta_key = '_thumbnail_id' AND meta_value = %s ) OR ( meta_key = '_agenda_galeria' AND meta_value LIKE %s ) ) LIMIT 1",
-					$evento_id,
-					(string) $id,
-					'%' . $wpdb->esc_like( 'i:' . $id . ';' ) . '%'
-				)
-			);
-			if ( null === $usada && Upload::pertence( (int) $id, $user_id ) && (int) get_post_field( 'post_parent', (int) $id ) === $evento_id ) {
+			if ( ! Upload::em_uso( (int) $id, $evento_id ) && Upload::pertence( (int) $id, $user_id ) && (int) get_post_field( 'post_parent', (int) $id ) === $evento_id ) {
 				$saem[] = (int) $id;
 			}
 		}

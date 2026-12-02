@@ -22,11 +22,11 @@ final class Lembretes {
 	public static function enviar( \DateTimeImmutable $agora ): int {
 		$agora = $agora->setTimezone( wp_timezone() );
 		$dia   = $agora->format( 'Y-m-d' );
-		if ( get_option( self::OPCAO_DIA ) === $dia ) {
+		// Reivindica o dia ANTES de enviar e de forma atômica: duas execuções sobrepostas enviam uma vez só,
+		// e uma falha no meio nunca vira reenvio em dobro no mesmo dia.
+		if ( ! self::reivindicar( $dia ) ) {
 			return 0;
 		}
-		// Marca antes de enviar: uma falha no meio nunca vira reenvio em dobro no mesmo dia.
-		update_option( self::OPCAO_DIA, $dia, false );
 
 		$candidatos = self::candidatos( $agora->modify( '-' . self::DIAS . ' days' )->format( 'Y-m-d H:i:s' ) );
 		if ( ! $candidatos ) {
@@ -42,6 +42,26 @@ final class Lembretes {
 		return $enviados;
 	}
 
+	/**
+	 * Reivindica o dia com um único UPDATE/INSERT no banco (não confia no cache de opções).
+	 *
+	 * @return bool true só para quem conseguiu gravar o dia.
+	 */
+	public static function reivindicar( string $dia ): bool {
+		global $wpdb;
+		$ganhou = false;
+		$linhas = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value <> %s", $dia, self::OPCAO_DIA, $dia ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( 1 === (int) $linhas ) {
+			$ganhou = true;
+		} elseif ( 0 === (int) $linhas ) {
+			// Sem linha ainda: INSERT IGNORE (a chave única de option_name decide quem ganha).
+			$ganhou = 1 === (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'no' )", self::OPCAO_DIA, $dia ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		wp_cache_delete( self::OPCAO_DIA, 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		return $ganhou;
+	}
 	/**
 	 * Pendentes cujo último envio (ou, sem ele, a data do post) é anterior ao limite.
 	 *
