@@ -223,7 +223,8 @@ final class Curadoria {
 		}
 		update_post_meta( $id, '_agenda_motivo_rejeicao', wp_slash( $motivo ) ); // update_post_meta faz wp_unslash: sem isto a barra invertida some
 		update_post_meta( $id, '_agenda_decisao', [ 'decisao' => 'rejeitado', 'por' => $ator, 'em' => current_time( 'mysql' ) ] );
-		Log::registrar( $ator, 'rejeitado', 'evento', $id, [ 'motivo' => $motivo ] );
+		// O texto do motivo (livre) pode conter dado pessoal: o log guarda só o tamanho. O texto fica na meta do evento.
+		Log::registrar( $ator, 'rejeitado', 'evento', $id, [ 'motivo_tamanho' => $tam ] );
 		$depois['avisar'] = 'organizador' === Guarda::origem( $id );
 		$depois['motivo'] = $motivo;
 		return true;

@@ -241,7 +241,8 @@ class TestCuradoria extends AgendaTestCase {
 		$this->assertSame( $this->curador, (int) $decisao['por'] );
 		$log = Log::da_entidade( 'evento', $e['id'] );
 		$this->assertSame( 'rejeitado', $log[0]->acao );
-		$this->assertSame( 'Sem endereço completo & sem hora' . "\n" . 'Corrija', $log[0]->dados['motivo'] );
+		$this->assertSame( mb_strlen( "Sem endereço completo & sem hora\nCorrija" ), $log[0]->dados['motivo_tamanho'] );
+		$this->assertArrayNotHasKey( 'motivo', $log[0]->dados ); // texto livre pode ter dado pessoal: o log guarda só o tamanho
 		$emails = $this->emails();
 		$this->assertCount( 1, $emails );
 		$this->assertSame( 'Seu evento precisa de ajustes', $emails[0]['subject'] );
@@ -533,7 +534,7 @@ class TestCuradoria extends AgendaTestCase {
 		$motivo = "Use C:\\pasta e d'água \\n";
 		$this->assertTrue( Curadoria::rejeitar( $e['id'], $this->curador, $this->v( $e['id'] ), $motivo ) );
 		$this->assertSame( $motivo, get_post_meta( $e['id'], '_agenda_motivo_rejeicao', true ) );
-		$this->assertSame( $motivo, Log::da_entidade( 'evento', $e['id'] )[0]->dados['motivo'] );
+		$this->assertSame( mb_strlen( $motivo ), Log::da_entidade( 'evento', $e['id'] )[0]->dados['motivo_tamanho'] );
 		$this->assertStringContainsString( 'C:\\pasta', $this->emails()[0]['message'] );
 	}
 

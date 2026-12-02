@@ -20,6 +20,7 @@ final class Plugin {
 		Comunidade\EnvioTela::iniciar();
 		Comunidade\Upload::iniciar();
 		add_action( 'admin_notices', [ Admin\Avisos::class, 'mostrar' ] );
+		Privacidade::iniciar();
 		Guarda::iniciar();
 		Patrocinio::iniciar();
 		Admin\EventoMetabox::iniciar();

@@ -121,9 +121,11 @@ class TestCron extends AgendaTestCase {
 
 	public function test_processa_em_lotes(): void {
 		global $wpdb;
+		add_filter( 'agenda_maisblog_cron_lote', static fn() => 5 );
+		$this->assertSame( 5, Cron::lote() );
 		$tabela = Instalador::tabela_ocorrencias();
 		$ids    = [];
-		for ( $i = 0; $i < Cron::LOTE + 1; $i++ ) {
+		for ( $i = 0; $i < 12; $i++ ) {
 			$ids[] = Fabrica::evento();
 		}
 		$valores = [];
@@ -131,10 +133,33 @@ class TestCron extends AgendaTestCase {
 			$valores[] = $wpdb->prepare( '(%d, %s, %s, 0)', $id, '2026-12-05 20:00:00', '2026-12-05 22:00:00' );
 		}
 		$wpdb->query( "INSERT INTO {$tabela} (evento_id, inicio, fim, cancelada) VALUES " . implode( ',', $valores ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		$this->assertSame( Cron::LOTE + 1, Cron::executar( $this->agora() ) );
-		$this->assertSame( '1', get_post_meta( $ids[ Cron::LOTE ], '_agenda_encerrado', true ) );
+		$limites = [];
+		$espiao  = static function ( $sql ) use ( &$limites ) {
+			if ( false !== strpos( $sql, '_agenda_encerrado' ) && preg_match( '/LIMIT (\d+)\s*$/', $sql, $m ) ) {
+				$limites[] = (int) $m[1];
+			}
+			return $sql;
+		};
+		add_filter( 'query', $espiao );
+		$this->assertSame( 12, Cron::executar( $this->agora() ) ); // 5 + 5 + 2: o lote filtrado vale nas consultas e nos laços
+		remove_filter( 'query', $espiao );
+		$this->assertNotEmpty( $limites );
+		$this->assertSame( [ 5 ], array_values( array_unique( $limites ) ) ); // nenhuma consulta usa o lote padrão
+		$this->assertSame( '1', get_post_meta( $ids[11], '_agenda_encerrado', true ) );
 		$this->assertSame( '1', get_post_meta( $ids[0], '_agenda_encerrado', true ) );
 		$this->assertSame( 0, Cron::executar( $this->agora() ) );
+
+		// reabrir também respeita o lote: todos ganham data futura
+		$wpdb->query( "UPDATE {$tabela} SET inicio = '2026-12-20 20:00:00', fim = '2026-12-20 22:00:00'" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		Cron::executar( $this->agora() );
+		$this->assertSame( 12, Cron::$ultimo_reabertos );
+		$this->assertSame( '', get_post_meta( $ids[11], '_agenda_encerrado', true ) );
+		remove_all_filters( 'agenda_maisblog_cron_lote' );
+	}
+
+	public function test_lote_padrao_e_o_da_constante(): void {
+		$this->assertSame( Cron::LOTE, Cron::lote() );
+		$this->assertSame( 50, Cron::lote_limpeza() );
 	}
 
 	public function test_agendamento_idempotente_e_horario_0300(): void {
@@ -226,5 +251,175 @@ class TestCron extends AgendaTestCase {
 		unlink( $arquivo );
 		$this->assertStringContainsString( 'RuntimeException', $log );
 		$this->assertStringContainsString( 'TestCron.php', $log );
+	}
+
+	// --- Limpeza: contas pré-criadas e uploads órfãos ---------------------------------------------
+
+	private function envelhecer_usuario( int $id, int $dias ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->users, [ 'user_registered' => gmdate( 'Y-m-d H:i:s', time() - $dias * DAY_IN_SECONDS ) ], [ 'ID' => $id ] );
+		clean_user_cache( $id );
+	}
+
+	private function envelhecer_post( int $id, int $dias ): void {
+		global $wpdb;
+		$quando = wp_date( 'Y-m-d H:i:s', time() - $dias * DAY_IN_SECONDS );
+		$wpdb->update(
+			$wpdb->posts,
+			[ 'post_date' => $quando, 'post_date_gmt' => get_gmt_from_date( $quando ), 'post_modified' => $quando, 'post_modified_gmt' => get_gmt_from_date( $quando ) ],
+			[ 'ID' => $id ]
+		);
+		clean_post_cache( $id );
+	}
+
+	private function pre_criada( int $dias, array $meta = [] ): int {
+		$id = Fabrica::organizador( [ 'agenda_pre_criado' => 1 ] + $meta, false );
+		$this->envelhecer_usuario( $id, $dias );
+		return $id;
+	}
+
+	private function agora_real(): \DateTimeImmutable {
+		return new \DateTimeImmutable( 'now', wp_timezone() );
+	}
+
+	public function test_conta_pre_criada_nunca_confirmada_apagada_apos_7_dias(): void {
+		$velha   = $this->pre_criada( 8 );
+		$recente = $this->pre_criada( 3 );
+		$confirm = $this->pre_criada( 30, [ 'agenda_confirmado_em' => '2026-11-01 10:00:00' ] );
+		$this->assertSame( 1, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		$this->assertFalse( get_userdata( $velha ) );
+		$this->assertNotFalse( get_userdata( $recente ) );
+		$this->assertNotFalse( get_userdata( $confirm ) );
+		$this->assertSame( 0, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+	}
+
+	public function test_assinante_preexistente_nunca_apagado(): void {
+		$assinante = self::factory()->user->create( [ 'role' => 'subscriber' ] ); // sem agenda_pre_criado
+		$this->envelhecer_usuario( $assinante, 400 );
+		$equipe = self::factory()->user->create( [ 'role' => 'editor' ] );
+		update_user_meta( $equipe, 'agenda_pre_criado', 1 ); // marca residual numa conta da equipe
+		$this->envelhecer_usuario( $equipe, 400 );
+		// conta de organizador antiga que NÃO foi pré-criada (sem a marca): nunca entra
+		$sem_marca = Fabrica::organizador( [], false );
+		$this->envelhecer_usuario( $sem_marca, 400 );
+		$this->assertSame( 0, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		$this->assertNotFalse( get_userdata( $assinante ) );
+		$this->assertNotFalse( get_userdata( $equipe ) );
+		$this->assertNotFalse( get_userdata( $sem_marca ) );
+	}
+
+	public function test_conta_com_post_nao_e_apagada(): void {
+		$com_evento = $this->pre_criada( 20 );
+		wp_update_post( [ 'ID' => Fabrica::evento( [ 'status' => 'pending' ] ), 'post_author' => $com_evento ] );
+		$this->assertSame( 0, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		$this->assertNotFalse( get_userdata( $com_evento ) );
+	}
+
+	public function test_upload_orfao_apagado_apos_7_dias_e_vinculado_nao(): void {
+		$org       = Fabrica::organizador();
+		$orfao_old = Fabrica::capa( 0, $org );
+		$this->envelhecer_post( $orfao_old, 8 );
+		$orfao_new = Fabrica::capa( 0, $org );
+		$this->envelhecer_post( $orfao_new, 3 );
+		$pendente = Fabrica::evento( [ 'status' => 'pending' ] );
+		$no_pend  = Fabrica::capa( $pendente, $org );
+		$this->envelhecer_post( $pendente, 30 );
+		$this->envelhecer_post( $no_pend, 30 );
+		$no_ar     = Fabrica::evento( [ 'status' => 'publish' ] );
+		$publicado = Fabrica::capa( $no_ar, $org );
+		$this->envelhecer_post( $no_ar, 30 );
+		$this->envelhecer_post( $publicado, 30 );
+		$this->assertSame( 1, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNull( get_post( $orfao_old ) );
+		$this->assertNotNull( get_post( $orfao_new ) );
+		$this->assertNotNull( get_post( $no_pend ) );
+		$this->assertNotNull( get_post( $publicado ) );
+	}
+
+	public function test_upload_de_rejeitado_apagado_depois_de_7_dias(): void {
+		$org      = Fabrica::organizador();
+		$rej_old  = Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$img_old  = Fabrica::capa( $rej_old, $org );
+		$rej_new  = Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$img_new  = Fabrica::capa( $rej_new, $org );
+		$lixo     = Fabrica::evento( [ 'status' => 'trash' ] );
+		$img_lixo = Fabrica::capa( $lixo, $org );
+		$this->envelhecer_post( $rej_old, 8 );
+		$this->envelhecer_post( $lixo, 8 );
+		$this->envelhecer_post( $img_old, 8 );
+		$this->envelhecer_post( $img_lixo, 8 );
+		$this->assertSame( 2, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNull( get_post( $img_old ) );
+		$this->assertNull( get_post( $img_lixo ) );
+		$this->assertNotNull( get_post( $img_new ) ); // rejeitado há pouco: a imagem fica (privada) para o reenvio
+		$this->assertNotNull( get_post( $rej_old ) ); // o evento nunca é tocado
+	}
+
+	public function test_limpeza_nao_toca_midia_comum(): void {
+		$comum = wp_insert_attachment( [ 'post_mime_type' => 'image/jpeg', 'post_title' => 'Logo', 'post_status' => 'inherit' ] );
+		update_post_meta( $comum, '_wp_attached_file', '2020/01/logo.jpg' ); // mídia comum tem outras metas, só não a da comunidade
+		$this->envelhecer_post( $comum, 400 );
+		$rej      =Fabrica::evento( [ 'status' => 'agenda_rejeitado' ] );
+		$comum_ev = wp_insert_attachment( [ 'post_mime_type' => 'image/jpeg', 'post_title' => 'Foto da equipe', 'post_status' => 'inherit', 'post_parent' => $rej ] );
+		update_post_meta( $comum_ev, '_wp_attached_file', '2020/01/equipe.jpg' );
+		$this->envelhecer_post( $rej, 40 );
+		$this->envelhecer_post( $comum_ev, 40 );
+		$this->assertSame( 0, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertNotNull( get_post( $comum ) );
+		$this->assertNotNull( get_post( $comum_ev ) );
+	}
+
+	public function test_rotinas_idempotentes_e_em_lotes(): void {
+		add_filter( 'agenda_maisblog_limpeza_lote', static fn() => 2 );
+		$this->assertSame( 2, Cron::lote_limpeza() );
+		$org     = Fabrica::organizador();
+		$contas  = [];
+		$uploads = [];
+		for ( $i = 0; $i < 5; $i++ ) {
+			$contas[] = $this->pre_criada( 9 );
+			$up       = Fabrica::capa( 0, $org );
+			$this->envelhecer_post( $up, 9 );
+			$uploads[] = $up;
+		}
+		$this->assertSame( 5, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		$this->assertSame( 5, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		$this->assertSame( 0, Cron::limpar_contas_pre_criadas( $this->agora_real() ) );
+		$this->assertSame( 0, Cron::limpar_uploads_orfaos( $this->agora_real() ) );
+		foreach ( $contas as $c ) {
+			$this->assertFalse( get_userdata( $c ) );
+		}
+		foreach ( $uploads as $u ) {
+			$this->assertNull( get_post( $u ) );
+		}
+		remove_all_filters( 'agenda_maisblog_limpeza_lote' );
+	}
+
+	public function test_rodar_executa_as_limpezas_e_uma_falha_nao_derruba_a_outra(): void {
+		$conta  = $this->pre_criada( 9 );
+		$org    = Fabrica::organizador();
+		$upload = Fabrica::capa( 0, $org );
+		$this->envelhecer_post( $upload, 9 );
+		Cron::rodar();
+		$this->assertFalse( get_userdata( $conta ) );
+		$this->assertNull( get_post( $upload ) );
+
+		// falha na limpeza de contas: os uploads ainda são limpos
+		$this->pre_criada( 9 );
+		$upload2 = Fabrica::capa( 0, $org );
+		$this->envelhecer_post( $upload2, 9 );
+		$arquivo = tempnam( sys_get_temp_dir(), 'cronlog' );
+		$antigo  = ini_set( 'error_log', $arquivo );
+		$falha   = static function () {
+			throw new \RuntimeException( 'falha na conta' );
+		};
+		add_action( 'delete_user', $falha );
+		try {
+			Cron::rodar();
+		} finally {
+			remove_action( 'delete_user', $falha );
+			ini_set( 'error_log', (string) $antigo );
+			unlink( $arquivo );
+		}
+		$this->assertNull( get_post( $upload2 ) );
 	}
 }

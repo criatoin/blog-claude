@@ -16,19 +16,144 @@ final class Cron {
 	/** Máximo de eventos processados por consulta. */
 	public const LOTE = 500;
 
+	/** Lote das rotinas de limpeza (contas e uploads). */
+	public const LOTE_LIMPEZA = 50;
+
+	/** Dias até uma conta pré-criada nunca confirmada ou um upload sem uso ser apagado. */
+	private const DIAS_LIMPEZA = 7;
+
 	/** Teto de segurança de iterações por execução. */
 	private const MAX_VOLTAS = 20;
 
 	/** Quantos eventos a última execução reabriu (para testes/diagnóstico). */
 	public static int $ultimo_reabertos = 0;
 
-	/** Hook do WP-Cron. Nunca propaga exceção. */
+	/** Hook do WP-Cron. Nunca propaga exceção: cada rotina roda isolada, uma falha não impede as seguintes. */
 	public static function rodar(): void {
-		try {
-			self::executar( new \DateTimeImmutable( 'now', wp_timezone() ) );
-		} catch ( \Throwable $e ) {
-			error_log( sprintf( 'agenda-maisblog: falha na tarefa diária: %s: %s em %s:%d', get_class( $e ), $e->getMessage(), $e->getFile(), $e->getLine() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		$agora = new \DateTimeImmutable( 'now', wp_timezone() );
+		foreach (
+			[
+				'tarefa diária'      => static fn() => self::executar( $agora ),
+				'lembrete'           => static fn() => Lembretes::enviar( $agora ),
+				'contas pré-criadas' => static fn() => self::limpar_contas_pre_criadas( $agora ),
+				'uploads órfãos'     => static fn() => self::limpar_uploads_orfaos( $agora ),
+			] as $nome => $rotina
+		) {
+			try {
+				$rotina();
+			} catch ( \Throwable $e ) {
+				error_log( sprintf( 'agenda-maisblog: falha na rotina diária (%s): %s: %s em %s:%d', $nome, get_class( $e ), $e->getMessage(), $e->getFile(), $e->getLine() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			}
 		}
+	}
+
+	/** Máximo de eventos por consulta (filtrável: `agenda_maisblog_cron_lote`). */
+	public static function lote(): int {
+		return max( 1, (int) apply_filters( 'agenda_maisblog_cron_lote', self::LOTE ) );
+	}
+
+	/** Tamanho do lote das rotinas de limpeza (filtrável: `agenda_maisblog_limpeza_lote`). */
+	public static function lote_limpeza(): int {
+		return max( 1, (int) apply_filters( 'agenda_maisblog_limpeza_lote', self::LOTE_LIMPEZA ) );
+	}
+
+	/**
+	 * Apaga contas PRÉ-CRIADAS (marca agenda_pre_criado) que nunca foram confirmadas (sem agenda_confirmado_em),
+	 * sem nenhum post e com mais de 7 dias. Nada mais é apagado: assinante preexistente, equipe, conta que já
+	 * entrou ou que já tem conteúdo ficam. Idempotente, em lotes.
+	 *
+	 * @return int Contas apagadas.
+	 */
+	public static function limpar_contas_pre_criadas( \DateTimeImmutable $agora ): int {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		$limite  = gmdate( 'Y-m-d H:i:s', $agora->getTimestamp() - self::DIAS_LIMPEZA * DAY_IN_SECONDS );
+		$apagadas = 0;
+		$ultimo  = 0;
+		for ( $volta = 0; $volta < self::MAX_VOLTAS; $volta++ ) {
+			$ids = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT u.ID FROM {$wpdb->users} u
+					INNER JOIN {$wpdb->usermeta} pc ON pc.user_id = u.ID AND pc.meta_key = 'agenda_pre_criado' AND pc.meta_value NOT IN ( '', '0' )
+					WHERE u.ID > %d AND u.user_registered < %s
+					AND NOT EXISTS ( SELECT 1 FROM {$wpdb->usermeta} c WHERE c.user_id = u.ID AND c.meta_key = 'agenda_confirmado_em' AND c.meta_value <> '' )
+					AND NOT EXISTS ( SELECT 1 FROM {$wpdb->posts} p WHERE p.post_author = u.ID )
+					ORDER BY u.ID ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$ultimo,
+					$limite,
+					self::lote_limpeza()
+				)
+			);
+			if ( ! $ids ) {
+				break;
+			}
+			foreach ( $ids as $id ) {
+				$id     = (int) $id;
+				$ultimo = $id;
+				// Só quem é apenas organizador (a equipe nunca é apagada, mesmo com marca residual).
+				if ( ! Comunidade\Organizador::e_so_organizador( $id ) ) {
+					continue;
+				}
+				if ( wp_delete_user( $id ) ) {
+					Log::registrar( 0, 'conta_pre_criada_apagada', 'usuario', $id );
+					++$apagadas;
+				}
+			}
+			if ( count( $ids ) < self::lote_limpeza() ) {
+				break;
+			}
+		}
+		return $apagadas;
+	}
+
+	/**
+	 * Apaga uploads da comunidade (meta _agenda_upload) que ninguém usa: sem evento há mais de 7 dias, ou ligados
+	 * a evento rejeitado/na lixeira há mais de 7 dias (a imagem de rejeitado fica privada até lá, para o reenvio).
+	 * Nunca toca mídia comum nem upload de evento pendente, publicado ou cancelado (cancelado segue no ar).
+	 *
+	 * @return int Anexos apagados.
+	 */
+	public static function limpar_uploads_orfaos( \DateTimeImmutable $agora ): int {
+		global $wpdb;
+		$limite   = $agora->setTimezone( wp_timezone() )->modify( '-' . self::DIAS_LIMPEZA . ' days' )->format( 'Y-m-d H:i:s' );
+		$apagados = 0;
+		$ultimo   = 0;
+		for ( $volta = 0; $volta < self::MAX_VOLTAS; $volta++ ) {
+			$ids = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT a.ID FROM {$wpdb->posts} a
+					INNER JOIN {$wpdb->postmeta} m ON m.post_id = a.ID AND m.meta_key = %s
+					LEFT JOIN {$wpdb->posts} e ON e.ID = a.post_parent
+					WHERE a.post_type = 'attachment' AND a.ID > %d AND (
+						( a.post_parent = 0 AND a.post_date < %s )
+						OR ( a.post_parent > 0 AND e.ID IS NULL AND a.post_date < %s )
+						OR ( e.post_type = 'agenda_evento' AND e.post_status IN ( 'agenda_rejeitado', 'trash' ) AND e.post_modified < %s )
+					)
+					ORDER BY a.ID ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					Comunidade\Upload::META,
+					$ultimo,
+					$limite,
+					$limite,
+					$limite,
+					self::lote_limpeza()
+				)
+			);
+			if ( ! $ids ) {
+				break;
+			}
+			$ids    = array_map( 'intval', $ids );
+			$ultimo = max( $ids );
+			Comunidade\Upload::descartar( $ids );
+			foreach ( $ids as $id ) {
+				if ( null === get_post( $id ) ) {
+					++$apagados;
+				}
+			}
+			if ( count( $ids ) < self::lote_limpeza() ) {
+				break;
+			}
+		}
+		return $apagados;
 	}
 
 	/**
@@ -60,7 +185,7 @@ final class Cron {
 				++$gravou;
 			}
 			// Lote inteiro sem gravar: os mesmos candidatos voltariam; repetir não adianta.
-			if ( 0 === $gravou || count( $lote ) < self::LOTE ) {
+			if ( 0 === $gravou || count( $lote ) < self::lote() ) {
 				break;
 			}
 		}
@@ -78,7 +203,7 @@ final class Cron {
 				++self::$ultimo_reabertos;
 				++$gravou;
 			}
-			if ( 0 === $gravou || count( $lote ) < self::LOTE ) {
+			if ( 0 === $gravou || count( $lote ) < self::lote() ) {
 				break;
 			}
 		}
@@ -119,7 +244,7 @@ final class Cron {
 				ORDER BY p.ID ASC LIMIT %d"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 
-		return (array) $wpdb->get_results( $wpdb->prepare( $sql, $limite, self::LOTE ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return (array) $wpdb->get_results( $wpdb->prepare( $sql, $limite, self::lote() ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	/** Agenda a tarefa diária às 03:00 (horário do site), se ainda não estiver agendada. */
