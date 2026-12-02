@@ -107,7 +107,7 @@ final class Guarda {
 	}
 
 	private static function msg_fila(): string {
-		return __( 'Eventos enviados pela comunidade são aprovados pela Fila.', 'agenda-maisblog' );
+		return __( 'Eventos enviados pela comunidade são aprovados pela lista de Pendentes.', 'agenda-maisblog' );
 	}
 
 	/**

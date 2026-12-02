@@ -216,6 +216,16 @@ final class Tipos {
 		$def( $ev, '_agenda_motivo_rejeicao', 'string', $area );
 		$def( $ev, '_agenda_aprovado_por', 'integer', $int );
 		$def( $ev, '_agenda_aprovado_em', 'string', $dt );
+		$def(
+			$ev,
+			'_agenda_decisao',
+			'array',
+			static fn( $v ) => is_array( $v ) ? [
+				'decisao' => in_array( $v['decisao'] ?? '', [ 'aprovado', 'rejeitado' ], true ) ? $v['decisao'] : '',
+				'por'     => absint( $v['por'] ?? 0 ),
+				'em'      => $dt( $v['em'] ?? '' ),
+			] : []
+		); // quem decidiu e quando (aprovado ou rejeitado)
 		$def( $ev, '_agenda_origem', 'string', $enum( [ 'curador', 'organizador' ], 'curador' ) );
 		$def( $ev, '_agenda_enviado_em', 'string', $dt ); // quando o organizador enviou (ou reenviou) o evento
 		$def( $ev, '_agenda_revisao', 'integer', $int );

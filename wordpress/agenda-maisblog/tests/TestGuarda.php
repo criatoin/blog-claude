@@ -188,7 +188,7 @@ class TestGuarda extends AgendaTestCase {
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		$this->assertSame( 'pending', get_post_status( $id ) );
 		$this->assertNotContains( 'publish', $vistos ); // Barrado antes de gravar, não desfeito depois.
-		$this->assertStringContainsString( 'Eventos enviados pela comunidade são aprovados pela Fila.', $this->avisos( $id ) );
+		$this->assertStringContainsString( 'Eventos enviados pela comunidade são aprovados pela lista de Pendentes.', $this->avisos( $id ) );
 		$this->assertTrue( Guarda::foi_revertido( $id ) );
 
 		// Também fora do painel (qualquer contexto).

@@ -24,5 +24,6 @@ final class Plugin {
 		Patrocinio::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();
+		Admin\ListaPendentes::iniciar();
 	}
 }

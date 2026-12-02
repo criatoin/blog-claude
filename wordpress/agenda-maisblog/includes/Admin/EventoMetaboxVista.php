@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda\Admin;
 
+use MaisBlog\Agenda\Guarda;
 use MaisBlog\Agenda\Ocorrencias;
 
 defined( 'ABSPATH' ) || exit;
@@ -28,6 +29,7 @@ final class EventoMetaboxVista {
 		wp_nonce_field( EventoMetabox::NONCE_ACAO . '_' . $id, EventoMetabox::NONCE_CAMPO );
 		?>
 		<div class="agenda-metabox">
+			<?php self::renderizar_origem( $id, $curador ); ?>
 			<p><em><?php esc_html_e( 'O título, a descrição (texto puro) e a imagem de capa ficam nas caixas padrão do WordPress.', 'agenda-maisblog' ); ?></em></p>
 
 			<p>
@@ -108,6 +110,24 @@ final class EventoMetaboxVista {
 
 			<?php self::renderizar_ocorrencias( $post ); ?>
 		</div>
+		<?php
+	}
+
+	/** Evento enviado pela comunidade: quem enviou e quando (só para curadores). */
+	private static function renderizar_origem( int $id, bool $curador ): void {
+		if ( ! $curador || ! $id || 'organizador' !== Guarda::origem( $id ) ) {
+			return;
+		}
+		$autor  = get_userdata( (int) get_post_field( 'post_author', $id ) );
+		$nome   = $autor ? ( trim( $autor->first_name . ' ' . $autor->last_name ) ?: (string) $autor->display_name ) : '';
+		$quando = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) get_post_meta( $id, '_agenda_enviado_em', true ), wp_timezone() );
+		?>
+		<p class="agenda-metabox__origem">
+			<strong><?php esc_html_e( 'Enviado pela comunidade', 'agenda-maisblog' ); ?></strong>
+			<?php
+			echo esc_html( ( '' !== $nome ? ' ' . __( 'por', 'agenda-maisblog' ) . ' ' . $nome : '' ) . ( $quando ? ' ' . __( 'em', 'agenda-maisblog' ) . ' ' . $quando->format( 'd/m/Y H:i' ) : '' ) );
+			?>
+		</p>
 		<?php
 	}
 
