@@ -409,10 +409,21 @@ class TestCuradoria extends AgendaTestCase {
 		$this->assertSame( 'draft', get_post_status( $e['id'] ) );
 	}
 
+	/** Roda $fn com o error_log do PHP num arquivo temporário (restaurado SEMPRE) e devolve o conteúdo. */
+	private function com_log_de_erro( callable $fn ): string {
+		$antigo = ini_get( 'error_log' );
+		$arq    = sys_get_temp_dir() . '/agtest-errlog-' . wp_generate_password( 8, false ) . '.log';
+		ini_set( 'error_log', $arq );
+		try {
+			$fn();
+			return (string) @file_get_contents( $arq );
+		} finally {
+			ini_set( 'error_log', (string) $antigo );
+			@unlink( $arq );
+		}
+	}
+
 	public function test_email_que_lanca_nao_desfaz_a_decisao(): void {
-		$log_antigo = ini_get( 'error_log' );
-		$log_teste  = sys_get_temp_dir() . '/agtest-errlog-' . wp_generate_password( 8, false ) . '.log';
-		ini_set( 'error_log', $log_teste );
 		add_filter(
 			'pre_wp_mail',
 			static function () {
@@ -424,35 +435,192 @@ class TestCuradoria extends AgendaTestCase {
 		add_action( 'agenda_maisblog_conteudo_mudou', static function () use ( &$mudou ) {
 			++$mudou;
 		} );
-		$e = $this->comunidade();
-		$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
-		$this->assertSame( 'publish', get_post_status( $e['id'] ) );
-		$this->assertSame( 'aprovado', Log::da_entidade( 'evento', $e['id'] )[0]->acao );
-		$this->assertSame( 1, $mudou );
-
-		$e2 = $this->comunidade();
-		$this->assertTrue( Curadoria::rejeitar( $e2['id'], $this->curador, $this->v( $e2['id'] ), 'motivo' ) );
-		$this->assertSame( 'agenda_rejeitado', get_post_status( $e2['id'] ) );
-		$this->assertStringContainsString( 'RuntimeException', (string) file_get_contents( $log_teste ) );
-		$this->assertStringNotContainsString( 'smtp caiu', (string) file_get_contents( $log_teste ) );
-		ini_set( 'error_log', (string) $log_antigo );
-		@unlink( $log_teste );
+		$log = $this->com_log_de_erro(
+			function () use ( &$mudou ) {
+				$e = $this->comunidade();
+				$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
+				$this->assertSame( 'publish', get_post_status( $e['id'] ) );
+				$this->assertSame( 'aprovado', Log::da_entidade( 'evento', $e['id'] )[0]->acao );
+				$this->assertSame( 1, $mudou );
+				$e2 = $this->comunidade();
+				$this->assertTrue( Curadoria::rejeitar( $e2['id'], $this->curador, $this->v( $e2['id'] ), 'motivo' ) );
+				$this->assertSame( 'agenda_rejeitado', get_post_status( $e2['id'] ) );
+			}
+		);
+		$this->assertStringContainsString( 'RuntimeException', $log );
+		$this->assertStringNotContainsString( 'smtp caiu', $log );
 	}
 
 	public function test_gancho_de_conteudo_que_lanca_nao_desfaz_a_aprovacao(): void {
-		$log_antigo = ini_get( 'error_log' );
-		$log_teste  = sys_get_temp_dir() . '/agtest-errlog-' . wp_generate_password( 8, false ) . '.log';
-		ini_set( 'error_log', $log_teste );
 		add_action( 'agenda_maisblog_conteudo_mudou', static function () {
 			throw new \RuntimeException( 'cache caiu' );
 		} );
-		$e = $this->comunidade();
-		$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
-		$this->assertSame( 'publish', get_post_status( $e['id'] ) );
-		$this->assertCount( 1, $this->emails(), 'o e-mail sai mesmo assim' );
-		ini_set( 'error_log', (string) $log_antigo );
-		@unlink( $log_teste );
+		$this->com_log_de_erro(
+			function () {
+				$e = $this->comunidade();
+				$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
+				$this->assertSame( 'publish', get_post_status( $e['id'] ) );
+				$this->assertCount( 1, $this->emails(), 'o e-mail sai mesmo assim' );
+			}
+		);
 	}
+
+	// --- Rodada de correção 1 --------------------------------------------
+
+	/** Evento pendente do CURADOR (autor = ele) com a capa trocada para o anexo de OUTRO envio. */
+	private function evento_do_curador_com_capa( int $capa ): array {
+		$e = $this->comunidade();
+		wp_update_post( [ 'ID' => $e['id'], 'post_author' => $this->curador ] );
+		wp_update_post( [ 'ID' => $e['local'], 'post_author' => $this->curador ] );
+		update_post_meta( $e['id'], '_thumbnail_id', $capa );
+		return $e;
+	}
+
+	public function test_capa_de_outro_envio_recusa_a_aprovacao(): void {
+		$alheio = $this->comunidade( [ 'pediu' => true ] ); // evento restrito de outra pessoa, imagem privada
+		$e      = $this->evento_do_curador_com_capa( $alheio['capa'] );
+		$r      = Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) );
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_imagem_alheia', $r->get_error_code() );
+		$this->assertSame( 'A imagem do evento não pertence a este envio.', $r->get_error_message() );
+		$this->assertSame( 'private', get_post( $alheio['capa'] )->post_status );
+		$this->assertSame( $alheio['id'], (int) get_post_field( 'post_parent', $alheio['capa'] ) );
+		$this->assertSame( 'pending', get_post_status( $e['id'] ) );
+		$this->assertSame( 'pending', get_post_status( $e['local'] ), 'nada é aprovado' );
+		$this->assertSame( [], $this->emails() );
+		$this->assertSame( [], Log::da_entidade( 'evento', $e['id'] ) );
+	}
+
+	public function test_galeria_com_anexo_alheio_recusa_e_nao_publica_a_capa_propria(): void {
+		$alheio = $this->comunidade( [ 'pediu' => true ] );
+		$e      = $this->comunidade();
+		update_post_meta( $e['id'], '_agenda_galeria', [ $e['galeria'], $alheio['galeria'] ] );
+		$r = Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) );
+		$this->assertSame( 'agenda_imagem_alheia', $r->get_error_code() );
+		$this->assertSame( 'private', get_post( $e['capa'] )->post_status, 'a capa legítima também fica como estava' );
+		$this->assertSame( 'private', get_post( $alheio['galeria'] )->post_status );
+		$this->assertSame( $alheio['id'], (int) get_post_field( 'post_parent', $alheio['galeria'] ) );
+	}
+
+	public function test_o_dono_tambem_nao_publica_imagem_alheia(): void {
+		$alheio = $this->comunidade( [ 'pediu' => true ] );
+		$e      = $this->evento_do_curador_com_capa( $alheio['capa'] );
+		$r      = Curadoria::aprovar( $e['id'], $this->dono, $this->v( $e['id'] ) );
+		$this->assertSame( 'agenda_imagem_alheia', $r->get_error_code() );
+		$this->assertSame( 'private', get_post( $alheio['capa'] )->post_status );
+	}
+
+	public function test_anexo_solto_do_proprio_autor_e_publicado(): void {
+		$e     = $this->comunidade();
+		$solto = Fabrica::capa( 0, $this->org ); // enviado e ainda sem pai
+		update_post_meta( $e['id'], '_agenda_galeria', [ $e['galeria'], $solto ] );
+		$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
+		$this->assertSame( 'inherit', get_post( $solto )->post_status );
+		$this->assertSame( $e['id'], (int) get_post_field( 'post_parent', $solto ) );
+	}
+
+	public function test_upload_publicar_ignora_anexo_alheio(): void {
+		$alheio = $this->comunidade( [ 'pediu' => true ] );
+		$e      = $this->comunidade();
+		\MaisBlog\Agenda\Comunidade\Upload::publicar( $e['id'], [ $alheio['capa'], $e['capa'] ] );
+		$this->assertSame( 'private', get_post( $alheio['capa'] )->post_status );
+		$this->assertSame( $alheio['id'], (int) get_post_field( 'post_parent', $alheio['capa'] ) );
+		$this->assertSame( 'inherit', get_post( $e['capa'] )->post_status );
+	}
+
+	public function test_motivo_com_barra_e_aspas_volta_igual(): void {
+		$e      = $this->comunidade();
+		$motivo = "Use C:\\pasta e d'água \\n";
+		$this->assertTrue( Curadoria::rejeitar( $e['id'], $this->curador, $this->v( $e['id'] ), $motivo ) );
+		$this->assertSame( $motivo, get_post_meta( $e['id'], '_agenda_motivo_rejeicao', true ) );
+		$this->assertSame( $motivo, Log::da_entidade( 'evento', $e['id'] )[0]->dados['motivo'] );
+		$this->assertStringContainsString( 'C:\\pasta', $this->emails()[0]['message'] );
+	}
+
+	public function test_motivo_longo_tem_mensagem_propria(): void {
+		$e = $this->comunidade();
+		$r = Curadoria::rejeitar( $e['id'], $this->curador, $this->v( $e['id'] ), str_repeat( 'á', 1001 ) );
+		$this->assertSame( 'agenda_motivo', $r->get_error_code() );
+		$this->assertSame( 'O motivo pode ter no máximo 1000 caracteres.', $r->get_error_message() );
+		$this->assertTrue( Curadoria::rejeitar( $e['id'], $this->curador, $this->v( $e['id'] ), str_repeat( 'á', 1000 ) ) );
+	}
+
+	public function test_falha_depois_de_publicar_nao_vira_erro(): void {
+		// Upload::publicar lança (gancho de terceiro) com o evento JÁ no ar: a aprovação segue de pé.
+		$mudou = 0;
+		add_action( 'agenda_maisblog_conteudo_mudou', static function () use ( &$mudou ) {
+			++$mudou;
+		} );
+		$e     = $this->comunidade();
+		$tocou = 0;
+		add_filter(
+			'wp_insert_attachment_data',
+			static function ( $dados ) use ( &$tocou ) {
+				if ( 'attachment' === ( $dados['post_type'] ?? '' ) ) {
+					++$tocou;
+					throw new \RuntimeException( 'gancho caiu' );
+				}
+				return $dados;
+			}
+		);
+		$this->com_log_de_erro(
+			function () use ( $e ) {
+				$this->assertTrue( Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) ) );
+			}
+		);
+		$this->assertGreaterThan( 0, $tocou, 'o gancho do anexo realmente foi acionado' );
+		$this->assertSame( 'publish', get_post_status( $e['id'] ) );
+		$this->assertContains( 'aprovado', wp_list_pluck( Log::da_entidade( 'evento', $e['id'] ), 'acao' ) );
+		$this->assertSame( 1, $mudou );
+		$this->assertCount( 1, $this->emails() );
+		$this->assertTrue( Curadoria::organizador_avisado() );
+	}
+
+
+	public function test_falha_ao_publicar_devolve_o_local_para_pendente(): void {
+		add_filter(
+			'wp_insert_post_data',
+			static function ( $dados ) {
+				if ( 'agenda_evento' === ( $dados['post_type'] ?? '' ) && 'publish' === ( $dados['post_status'] ?? '' ) ) {
+					throw new \RuntimeException( 'gancho caiu' );
+				}
+				return $dados;
+			}
+		);
+		$e = $this->comunidade();
+		$r = null;
+		$this->com_log_de_erro(
+			function () use ( $e, &$r ) {
+				$r = Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) );
+			}
+		);
+		$this->assertWPError( $r );
+		$this->assertSame( 'agenda_publicar', $r->get_error_code() );
+		$this->assertSame( 'pending', get_post_status( $e['id'] ) );
+		$this->assertSame( 'pending', get_post_status( $e['local'] ), 'o local aprovado só para esta publicação volta a pendente' );
+		$this->assertSame( [], $this->emails() );
+		$this->assertSame( [], wp_list_pluck( Log::da_entidade( 'evento', $e['id'] ), 'acao' ) );
+	}
+
+	public function test_organizador_avisado_so_quando_o_email_saiu(): void {
+		$e = $this->comunidade();
+		Curadoria::aprovar( $e['id'], $this->curador, $this->v( $e['id'] ) );
+		$this->assertTrue( Curadoria::organizador_avisado() );
+
+		$e2 = $this->comunidade();
+		remove_all_filters( 'pre_wp_mail' );
+		add_filter( 'pre_wp_mail', '__return_false' );
+		Curadoria::aprovar( $e2['id'], $this->curador, $this->v( $e2['id'] ) );
+		$this->assertFalse( Curadoria::organizador_avisado() );
+
+		$this->capturar_emails();
+		$e3 = $this->comunidade();
+		Curadoria::rejeitar( $e3['id'], $this->curador, $this->v( $e3['id'] ), 'x' );
+		$this->assertTrue( Curadoria::organizador_avisado() );
+		Curadoria::aprovar( 99999999, $this->curador, 'x' );
+		$this->assertFalse( Curadoria::organizador_avisado(), 'chamada que falha zera o aviso' );
+	}
+
 
 	public function test_emails_saem_depois_de_soltar_a_trava(): void {
 		global $wpdb;

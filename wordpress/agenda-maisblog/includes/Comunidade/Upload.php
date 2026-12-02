@@ -314,12 +314,31 @@ final class Upload {
 		}
 	}
 
-	/** Aprovação: os anexos seguem a visibilidade do evento (`inherit`). */
+	/**
+	 * Upload da comunidade que NÃO pertence a este envio: já está ligado a outro post, ou está solto mas foi
+	 * enviado por alguém que não é o autor do evento. Anexo que não é upload da comunidade nunca conta.
+	 *
+	 * @return int[] IDs estranhos entre os informados.
+	 */
+	public static function estranhos( int $evento_id, array $ids ): array {
+		$autor = (int) get_post_field( 'post_author', $evento_id );
+		return array_values(
+			array_filter(
+				self::so_uploads( $ids ),
+				static function ( $id ) use ( $evento_id, $autor ) {
+					$pai = (int) get_post_field( 'post_parent', $id );
+					return ! ( $pai === $evento_id || ( 0 === $pai && $autor > 0 && (int) get_post_field( 'post_author', $id ) === $autor ) );
+				}
+			)
+		);
+	}
+
+	/** Aprovação: os anexos DESTE envio seguem a visibilidade do evento (`inherit`); anexo de outro envio nunca é tocado. */
 	public static function publicar( int $evento_id, array $ids ): void {
 		if ( ! self::e_evento( $evento_id ) ) {
 			return;
 		}
-		foreach ( self::so_uploads( $ids ) as $id ) {
+		foreach ( array_diff( self::so_uploads( $ids ), self::estranhos( $evento_id, $ids ) ) as $id ) {
 			wp_update_post( [ 'ID' => $id, 'post_parent' => $evento_id, 'post_status' => 'inherit' ] );
 		}
 	}

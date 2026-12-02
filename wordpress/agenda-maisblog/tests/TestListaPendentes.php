@@ -85,18 +85,22 @@ class TestListaPendentes extends AgendaTestCase {
 		return $args;
 	}
 
-	/** Roda a consulta como PRINCIPAL da lista de eventos do painel. */
+	/**
+	 * Roda a consulta pelo caminho REAL do edit.php: wp_edit_posts_query() lê $_GET e põe orderby=modified
+	 * (e order=ASC) na visão "pending" quando a URL não pede ordem, ANTES do pre_get_posts.
+	 */
 	private function principal( array $args ): array {
 		global $wp_the_query, $wp_query;
+		require_once ABSPATH . 'wp-admin/includes/post.php';
 		set_current_screen( 'edit-agenda_evento' );
-		$antigo_the   = $wp_the_query;
-		$antigo_q     = $wp_query;
-		$wp_the_query = new \WP_Query();
-		$wp_query     = $wp_the_query;
-		$wp_the_query->query( $args + [ 'post_type' => 'agenda_evento', 'post_status' => 'pending', 'fields' => 'ids' ] );
-		$ids          = array_map( 'intval', $wp_the_query->posts );
+		$antigo_the = $wp_the_query;
+		$antigo_q   = $wp_query;
+		$_GET       = $args + [ 'post_type' => 'agenda_evento', 'post_status' => 'pending' ];
+		wp_edit_posts_query();
+		$ids          = array_map( 'intval', wp_list_pluck( $GLOBALS['wp_query']->posts, 'ID' ) );
 		$wp_the_query = $antigo_the;
 		$wp_query     = $antigo_q;
+		$_GET         = [];
 		return $ids;
 	}
 
@@ -190,6 +194,33 @@ class TestListaPendentes extends AgendaTestCase {
 		$this->assertSame( 'publish', get_post_status( $id ) );
 		$this->assertStringContainsString( 'notice-success', $this->avisos() );
 		$this->assertSame( $this->curador, (int) Log::da_entidade( 'evento', $id )[0]->ator_user_id );
+	}
+
+	public function test_aviso_so_fala_de_email_quando_o_email_saiu(): void {
+		$org = $this->pendente();
+		$this->preparar_aprovar( $this->curador, $org );
+		$this->redirecionar( [ ListaPendentes::class, 'tratar_aprovar' ] );
+		$this->assertStringContainsString( 'avisado por e-mail', $this->avisos() );
+
+		$curador_ev = $this->pendente( [ 'origem' => 'curador' ] );
+		$this->preparar_aprovar( $this->curador, $curador_ev );
+		$this->redirecionar( [ ListaPendentes::class, 'tratar_aprovar' ] );
+		$html = $this->avisos();
+		$this->assertStringContainsString( 'notice-success', $html );
+		$this->assertStringNotContainsString( 'e-mail', $html );
+
+		$falha = $this->pendente();
+		remove_all_filters( 'pre_wp_mail' );
+		add_filter( 'pre_wp_mail', '__return_false' ); // o SMTP recusou
+		$this->preparar_aprovar( $this->curador, $falha );
+		$this->redirecionar( [ ListaPendentes::class, 'tratar_aprovar' ] );
+		$this->assertStringNotContainsString( 'e-mail', $this->avisos() );
+		$this->assertSame( 'publish', get_post_status( $falha ) );
+
+		$rej = $this->pendente();
+		$this->preparar_rejeitar( $this->curador, $rej, 'motivo' );
+		$this->redirecionar( [ ListaPendentes::class, 'tratar_rejeitar' ] );
+		$this->assertStringNotContainsString( 'e-mail', $this->avisos() );
 	}
 
 	public function test_handler_aprovar_sem_nonce_nao_aprova(): void {
@@ -370,11 +401,24 @@ class TestListaPendentes extends AgendaTestCase {
 		$meio   = $this->pendente( [ 'titulo' => 'Meio', 'enviado_em' => '2026-11-30 12:00:00' ] );
 		$sem    = $this->pendente( [ 'titulo' => 'Sem meta', 'origem' => 'curador' ] );
 		delete_post_meta( $sem, '_agenda_enviado_em' );
+		// Um curador mexeu no mais antigo agora: a ordem por "modificado" do núcleo o jogaria para o fim.
+		wp_update_post( [ 'ID' => $sem, 'edit_date' => true, 'post_date' => '2026-11-30 06:00:00', 'post_date_gmt' => '2026-11-30 06:00:00' ] );
+		wp_update_post( [ 'ID' => $cedo, 'post_content' => 'editado agora' ] );
 		wp_set_current_user( $this->curador );
 		$ids = $this->principal( [] );
-		$this->assertContains( $sem, $ids, 'evento sem a meta continua aparecendo' );
-		$this->assertSame( [ $cedo, $meio, $tarde ], array_values( array_intersect( $ids, [ $tarde, $cedo, $meio ] ) ) );
-		$this->assertCount( 4, $ids );
+		$this->assertSame( [ $cedo, $sem, $meio, $tarde ], $ids, 'por envio (sem a meta vale o post_date), não por modificação' );
+	}
+
+	public function test_eventos_sem_a_meta_tem_ordem_deterministica(): void {
+		$a = $this->pendente( [ 'origem' => 'curador' ] );
+		$b = $this->pendente( [ 'origem' => 'curador' ] );
+		foreach ( [ $a => '2026-11-30 09:00:00', $b => '2026-11-30 08:00:00' ] as $id => $data ) {
+			delete_post_meta( $id, '_agenda_enviado_em' );
+			wp_update_post( [ 'ID' => $id, 'edit_date' => true, 'post_date' => $data, 'post_date_gmt' => $data ] );
+			update_post_meta( $id, '_zz_outra_meta', 'ZZZ' . $id ); // meta qualquer não pode ser usada para ordenar
+		}
+		wp_set_current_user( $this->curador );
+		$this->assertSame( [ $b, $a ], array_values( array_intersect( $this->principal( [] ), [ $a, $b ] ) ) );
 	}
 
 	public function test_ordem_escolhida_pelo_curador_e_respeitada(): void {

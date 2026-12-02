@@ -18,7 +18,6 @@ final class ListaPendentes {
 
 	private const PAI   = 'edit.php?post_type=agenda_evento';
 	private const TELA  = 'agenda-rejeitar';
-	private const CLAUS = 'agenda_enviado_em';
 
 	public static function iniciar(): void {
 		add_action( 'admin_menu', [ self::class, 'registrar_menu' ] );
@@ -92,28 +91,30 @@ final class ListaPendentes {
 	}
 
 	/**
-	 * Na visão "Pendentes" (sem ordem escolhida): mais antigo primeiro, pelo envio, desempate pela data do post.
-	 * A cláusula é OR (existe / não existe): evento sem a meta (ex.: criado por curador) continua aparecendo.
+	 * Na visão "Pendentes" sem ordem pedida na URL: mais antigo primeiro, pela data de ENVIO (sem a meta vale o
+	 * post_date), desempate por post_date e ID. Não dá para olhar o orderby da consulta: no edit.php o núcleo
+	 * (wp_edit_posts_query) já o põe em "modified" ANTES do pre_get_posts; o que vale é o $_GET do curador.
+	 * Sem meta_query: evento sem a meta continua aparecendo e nenhuma outra meta entra na ordem.
 	 */
 	public static function ordenar_pendentes( \WP_Query $q ): void {
 		if ( ! is_admin() || ! $q->is_main_query() || 'agenda_evento' !== $q->get( 'post_type' ) || 'pending' !== $q->get( 'post_status' ) ) {
 			return;
 		}
-		if ( '' !== $q->get( 'orderby' ) && [] !== $q->get( 'orderby' ) ) {
-			return; // o curador escolheu uma ordem
+		if ( isset( $_GET['orderby'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return; // o curador clicou numa coluna: a ordem é dele
 		}
-		$existente = $q->get( 'meta_query' );
-		$nova      = [ 'relation' => 'AND' ];
-		if ( is_array( $existente ) && $existente ) {
-			$nova[] = $existente;
+		$q->set( 'agenda_ordem_envio', true );
+		add_filter( 'posts_orderby', [ self::class, 'sql_ordem_envio' ], 10, 2 );
+	}
+
+	/** ORDER BY da fila: envio (ou post_date) ASC, depois post_date e ID. Só para a consulta marcada. */
+	public static function sql_ordem_envio( $orderby, $q ) {
+		global $wpdb;
+		if ( ! $q instanceof \WP_Query || true !== $q->get( 'agenda_ordem_envio' ) ) {
+			return $orderby;
 		}
-		$nova[] = [
-			'relation'          => 'OR',
-			self::CLAUS         => [ 'key' => '_agenda_enviado_em', 'compare' => 'EXISTS' ],
-			self::CLAUS . '_sem' => [ 'key' => '_agenda_enviado_em', 'compare' => 'NOT EXISTS' ],
-		];
-		$q->set( 'meta_query', $nova ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-		$q->set( 'orderby', [ self::CLAUS => 'ASC', 'date' => 'ASC' ] );
+		remove_filter( 'posts_orderby', [ self::class, 'sql_ordem_envio' ], 10 );
+		return "COALESCE( ( SELECT MIN( m.meta_value ) FROM {$wpdb->postmeta} m WHERE m.post_id = {$wpdb->posts}.ID AND m.meta_key = '_agenda_enviado_em' ), {$wpdb->posts}.post_date ) ASC, {$wpdb->posts}.post_date ASC, {$wpdb->posts}.ID ASC";
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -191,7 +192,7 @@ final class ListaPendentes {
 		if ( is_wp_error( $r ) ) {
 			Avisos::adicionar( $ator, 0, $r->get_error_message(), 'error' );
 		} else {
-			Avisos::adicionar( $ator, 0, __( 'Evento aprovado e publicado. O organizador foi avisado por e-mail.', 'agenda-maisblog' ), 'success' );
+			Avisos::adicionar( $ator, 0, Curadoria::organizador_avisado() ? __( 'Evento aprovado e publicado. O organizador foi avisado por e-mail.', 'agenda-maisblog' ) : __( 'Evento aprovado e publicado.', 'agenda-maisblog' ), 'success' );
 		}
 		self::voltar( Links::pendentes() );
 	}
@@ -210,7 +211,7 @@ final class ListaPendentes {
 			// Sem motivo: volta para a própria tela (o evento já passou por pode_ver, nada vaza); o resto volta à lista.
 			self::voltar( 'agenda_motivo' === $r->get_error_code() ? self::url_rejeitar( $id ) : Links::pendentes() );
 		}
-		Avisos::adicionar( $ator, 0, __( 'Evento rejeitado. O organizador recebeu o motivo por e-mail.', 'agenda-maisblog' ), 'success' );
+		Avisos::adicionar( $ator, 0, Curadoria::organizador_avisado() ? __( 'Evento rejeitado. O organizador recebeu o motivo por e-mail.', 'agenda-maisblog' ) : __( 'Evento rejeitado.', 'agenda-maisblog' ), 'success' );
 		self::voltar( Links::pendentes() );
 	}
 }

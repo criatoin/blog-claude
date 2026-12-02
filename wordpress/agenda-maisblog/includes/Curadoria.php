@@ -69,16 +69,26 @@ final class Curadoria {
 		return null;
 	}
 
+	/** O e-mail da última decisão desta requisição saiu de fato? (a tela só afirma "avisado por e-mail" se sim) */
+	private static bool $avisou = false;
+
+	public static function organizador_avisado(): bool {
+		return self::$avisou;
+	}
+
 	/**
-	 * Aprova um evento pendente: valida, regenera as datas, aprova o local novo (nessa ordem: se a validação
-	 * falha, o local continua pendente), publica pelo bypass delimitado e publica os anexos da comunidade.
+	 * Aprova um evento pendente: valida (inclusive de quem são as imagens), regenera as datas, aprova o local
+	 * novo e publica pelo bypass delimitado (nessa ordem: se a validação falha, o local continua pendente).
+	 * Tudo que vem DEPOIS de o evento estar no ar (metas, anexos, log, aviso de conteúdo, e-mail) é guardado
+	 * passo a passo: uma exceção ali nunca vira "falha" nem desfaz a aprovação já pública.
 	 *
 	 * @param array $opcoes liberar (bool): só o dono, em evento restrito: dispensa o pedido de patrocínio.
 	 * @return true|\WP_Error
 	 */
 	public static function aprovar( int $id, int $ator, string $versao, array $opcoes = [] ) {
-		$depois = [ 'avisar' => false ];
-		$r      = Trava::executar(
+		self::$avisou = false;
+		$depois       = [ 'avisar' => false ];
+		$r            = Trava::executar(
 			'evento_' . $id,
 			static function () use ( $id, $ator, $versao, $opcoes, &$depois ) {
 				return self::aprovar_travado( $id, $ator, $versao, $opcoes, $depois );
@@ -89,7 +99,9 @@ final class Curadoria {
 		}
 		self::seguro( static fn() => do_action( 'agenda_maisblog_conteudo_mudou', $id ) );
 		if ( $depois['avisar'] ) {
-			self::seguro( static fn() => Emails::aprovado( $id ) );
+			self::seguro( static function () use ( $id ) {
+				self::$avisou = (bool) Emails::aprovado( $id );
+			} );
 		}
 		return true;
 	}
@@ -105,11 +117,19 @@ final class Curadoria {
 		if ( is_wp_error( $ok ) ) {
 			return $ok;
 		}
+		// Imagem da comunidade que é de outro envio (ex.: capa trocada pelo ID de um anexo privado alheio) recusa a aprovação inteira.
+		$galeria = get_post_meta( $id, '_agenda_galeria', true );
+		$anexos  = array_merge( [ (int) get_post_thumbnail_id( $id ) ], is_array( $galeria ) ? array_map( 'intval', $galeria ) : [] );
+		if ( Upload::estranhos( $id, $anexos ) ) {
+			return new \WP_Error( 'agenda_imagem_alheia', __( 'A imagem do evento não pertence a este envio.', 'agenda-maisblog' ) );
+		}
 		try { // a regra pode ter mudado pelo metabox enquanto o evento esperava: as datas valem a regra de agora
 			Ocorrencias::sincronizar( $id, Recorrencia::gerar( $campos['regra'], wp_timezone() ) );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			return new \WP_Error( 'agenda_ocorrencias', __( 'Não foi possível gerar as datas do evento.', 'agenda-maisblog' ) );
 		}
+
+		// Local novo e publicação formam um bloco só: se o evento não for ao ar, o local volta a pendente.
 		$local          = (int) $campos['local_id'];
 		$local_aprovado = false;
 		if ( 'pending' === get_post_status( $local ) ) {
@@ -119,29 +139,42 @@ final class Curadoria {
 			}
 			$local_aprovado = true;
 		}
-
-		Guarda::publicando_validado( static fn() => wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] ) );
+		try {
+			Guarda::publicando_validado( static fn() => wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] ) );
+		} catch ( \Throwable $e ) {
+			error_log( 'agenda-maisblog: publicacao do evento falhou (' . get_class( $e ) . ')' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
+		clean_post_cache( $id );
 		if ( 'publish' !== get_post_status( $id ) ) {
+			if ( $local_aprovado ) {
+				self::seguro( static fn() => wp_update_post( [ 'ID' => $local, 'post_status' => 'pending' ] ) );
+			}
 			return new \WP_Error( 'agenda_publicar', __( 'Não foi possível publicar o evento.', 'agenda-maisblog' ) );
 		}
 
-		$agora = current_time( 'mysql' );
-		update_post_meta( $id, '_agenda_aprovado_por', $ator );
-		update_post_meta( $id, '_agenda_aprovado_em', $agora );
-		update_post_meta( $id, '_agenda_decisao', [ 'decisao' => 'aprovado', 'por' => $ator, 'em' => $agora ] );
-		update_post_meta( $id, '_agenda_validado', $ator );
-		delete_post_meta( $id, '_agenda_motivo_rejeicao' );
-
-		$galeria = get_post_meta( $id, '_agenda_galeria', true );
-		Upload::publicar( $id, array_merge( [ (int) get_post_thumbnail_id( $id ) ], is_array( $galeria ) ? array_map( 'intval', $galeria ) : [] ) );
-
-		// "Aprovar e liberar": só o dono, e só o pedido de patrocínio (nunca o que torna o evento pago).
-		if ( ! empty( $opcoes['liberar'] ) && Patrocinio::e_dono( $ator ) && get_post_meta( $id, '_agenda_pediu_patrocinio', true ) ) {
-			delete_post_meta( $id, '_agenda_pediu_patrocinio' );
-			Log::registrar( $ator, 'patrocinio_dispensado', 'evento', $id );
-		}
-		Log::registrar( $ator, 'aprovado', 'evento', $id, [ 'local_aprovado' => $local_aprovado ] );
+		// Daqui em diante o evento JÁ está no ar: cada passo é isolado e nenhum vira erro.
 		$depois['avisar'] = 'organizador' === Guarda::origem( $id );
+		$agora            = current_time( 'mysql' );
+		self::seguro(
+			static function () use ( $id, $ator, $agora ) {
+				update_post_meta( $id, '_agenda_aprovado_por', $ator );
+				update_post_meta( $id, '_agenda_aprovado_em', $agora );
+				update_post_meta( $id, '_agenda_decisao', [ 'decisao' => 'aprovado', 'por' => $ator, 'em' => $agora ] );
+				update_post_meta( $id, '_agenda_validado', $ator );
+				delete_post_meta( $id, '_agenda_motivo_rejeicao' );
+			}
+		);
+		self::seguro( static fn() => Upload::publicar( $id, $anexos ) );
+		// "Aprovar e liberar": só o dono, e só o pedido de patrocínio (nunca o que torna o evento pago).
+		self::seguro(
+			static function () use ( $id, $ator, $opcoes ) {
+				if ( ! empty( $opcoes['liberar'] ) && Patrocinio::e_dono( $ator ) && get_post_meta( $id, '_agenda_pediu_patrocinio', true ) ) {
+					delete_post_meta( $id, '_agenda_pediu_patrocinio' );
+					Log::registrar( $ator, 'patrocinio_dispensado', 'evento', $id );
+				}
+			}
+		);
+		self::seguro( static fn() => Log::registrar( $ator, 'aprovado', 'evento', $id, [ 'local_aprovado' => $local_aprovado ] ) );
 		return true;
 	}
 
@@ -152,8 +185,9 @@ final class Curadoria {
 	 * @return true|\WP_Error
 	 */
 	public static function rejeitar( int $id, int $ator, string $versao, string $motivo ) {
-		$depois = [ 'avisar' => false, 'motivo' => '' ];
-		$r      = Trava::executar(
+		self::$avisou = false;
+		$depois       = [ 'avisar' => false, 'motivo' => '' ];
+		$r            = Trava::executar(
 			'evento_' . $id,
 			static function () use ( $id, $ator, $versao, $motivo, &$depois ) {
 				return self::rejeitar_travado( $id, $ator, $versao, $motivo, $depois );
@@ -163,7 +197,9 @@ final class Curadoria {
 			return $r;
 		}
 		if ( $depois['avisar'] ) {
-			self::seguro( static fn() => Emails::rejeitado( $id, $depois['motivo'] ) );
+			self::seguro( static function () use ( $id, $depois ) {
+				self::$avisou = (bool) Emails::rejeitado( $id, $depois['motivo'] );
+			} );
 		}
 		return true;
 	}
@@ -175,14 +211,17 @@ final class Curadoria {
 		}
 		$motivo = trim( sanitize_textarea_field( str_replace( "\r\n", "\n", $motivo ) ) );
 		$tam    = mb_strlen( $motivo );
-		if ( $tam < 1 || $tam > self::MOTIVO_MAX ) {
+		if ( $tam < 1 ) {
 			return new \WP_Error( 'agenda_motivo', __( 'Escreva o motivo da rejeição.', 'agenda-maisblog' ) );
+		}
+		if ( $tam > self::MOTIVO_MAX ) {
+			return new \WP_Error( 'agenda_motivo', __( 'O motivo pode ter no máximo 1000 caracteres.', 'agenda-maisblog' ) );
 		}
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'agenda_rejeitado' ] );
 		if ( 'agenda_rejeitado' !== get_post_status( $id ) ) {
 			return new \WP_Error( 'agenda_rejeitar', __( 'Não foi possível rejeitar o evento.', 'agenda-maisblog' ) );
 		}
-		update_post_meta( $id, '_agenda_motivo_rejeicao', $motivo );
+		update_post_meta( $id, '_agenda_motivo_rejeicao', wp_slash( $motivo ) ); // update_post_meta faz wp_unslash: sem isto a barra invertida some
 		update_post_meta( $id, '_agenda_decisao', [ 'decisao' => 'rejeitado', 'por' => $ator, 'em' => current_time( 'mysql' ) ] );
 		Log::registrar( $ator, 'rejeitado', 'evento', $id, [ 'motivo' => $motivo ] );
 		$depois['avisar'] = 'organizador' === Guarda::origem( $id );
