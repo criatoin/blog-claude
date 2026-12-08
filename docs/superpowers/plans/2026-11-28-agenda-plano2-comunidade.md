@@ -63,7 +63,7 @@ O plugin estava grande demais; o MVP entrega o ciclo completo **organizador envi
 - Marcação BEM e variáveis CSS existentes; **sem investimento visual**.
 - Limites (constantes, filtráveis): envios 5 eventos novos/organizador/24 h (consumidos só em sucesso); 30 imagens/usuário/24 h; busca de locais 30/min/usuário; pedidos de alteração 3/evento/24 h; contas pré-criadas 10/IP/hora; imagem ≤ 5 MB, JPG/PNG/WebP, capa ≥ 800×450, ≤ 6000 px/lado e ≤ 24 MP; galeria ≤ 4; título ≤ 120; descrição ≤ 5000; motivo de rejeição e pedido de alteração 1–1000.
 
-### ⚠ DECISÃO DO DONO EM ABERTO — não "corrigir" por conta própria
+### ✅ Decisão do dono B3 (resolvida em 30/11/2026)
 
 **B3 — DECIDIDO PELO DANILLO (30/11/2026): só o dono aprova eventos pagos.** Evento **pago** (`_agenda_gratuito` ≠ '1') de origem **organizador** é **restrito ao dono**, mesmo sem pedido de patrocínio: some para os outros curadores (fila, lista, e-mails, URL direta) exatamente como um patrocinado. Implementação: **uma condição** em `Patrocinio::restrito()` ("origem organizador e não gratuito"), feita na **Task 7**; `_agenda_gratuito` e `_agenda_origem` passam a ser chaves-fonte do `_agenda_restrito` derivado (recalculado quando mudam). Eventos cadastrados por curador continuam como antes (pago de terceiro já exige `agenda_patrocinio`). O teste da Task 13 passa a ser `test_pago_da_comunidade_restrito_ao_dono`.
 
@@ -128,7 +128,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 6: Rotas da comunidade, links e o papel do organizador
+### ✅ Task 6: Rotas da comunidade, links e o papel do organizador
 
 **Files:**
 - Create: `includes/Comunidade/Links.php`, `Comunidade/Paginas.php`, `Comunidade/Organizador.php`, `templates/comunidade.php`, `tests/TestPaginasComunidade.php`, `tests/TestOrganizador.php`
@@ -148,7 +148,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 7: Trava, limites, e-mails e título para o autor
+### ✅ Task 7: Trava, limites, e-mails e título para o autor
 
 **Files:**
 - Create: `includes/Trava.php`, `includes/Comunidade/Limite.php`, `includes/Emails.php`, `templates/emails/layout.php`, `tests/TestTrava.php`, `tests/TestEmails.php`
@@ -169,7 +169,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 8: Login integrado e primeiro acesso — executar como **8a** (`Acesso`, código próprio) e **8b** (tela e perfil) [decisão: `provedor = proprio`]
+### ✅ Task 8: Login integrado e primeiro acesso — executar como **8a** (`Acesso`, código próprio) e **8b** (tela e perfil) [decisão: `provedor = proprio`]
 
 **Files:**
 - Create: `includes/Comunidade/Login.php`, `includes/Vista/EntrarVista.php`, `tests/TestLogin.php`
@@ -198,7 +198,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 9: Upload seguro de imagens
+### ✅ Task 9: Upload seguro de imagens
 
 **Files:**
 - Create: `includes/Comunidade/Upload.php`, `tests/TestUpload.php`
@@ -218,7 +218,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 10: Locais — busca endurecida, endpoint e aprovação de local pendente
+### ✅ Task 10: Locais — busca endurecida, endpoint e aprovação de local pendente
 
 **Files:**
 - Create: `includes/Comunidade/LocaisApi.php`, `tests/TestLocaisApi.php`
@@ -237,7 +237,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 11: Envio — regras de domínio (`Envio`)
+### ✅ Task 11: Envio — regras de domínio (`Envio`)
 
 **Files:**
 - Create: `includes/Comunidade/Envio.php`, `tests/TestEnvio.php`
@@ -259,7 +259,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 12: Tela de envio (formulário público)
+### ✅ Task 12: Tela de envio (formulário público)
 
 **Files:**
 - Create: `includes/Comunidade/EnvioTela.php`, `includes/Vista/EnvioVista.php`, `assets/comunidade.js`, `tests/TestEnvioTela.php`
@@ -279,7 +279,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 13: Curadoria na lista nativa — Aprovar e Rejeitar
+### ✅ Task 13: Curadoria na lista nativa — Aprovar e Rejeitar
 
 **Files:**
 - Create: `includes/Curadoria.php`, `includes/Admin/ListaPendentes.php`, `includes/Admin/RejeitarVista.php`, `tests/TestCuradoria.php`, `tests/TestListaPendentes.php`
@@ -302,7 +302,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 14: Cancelamento de série registrado, "Reativar" e vínculo por e-mail
+### ⛔ (REMOVIDA DO MVP) Task 14: Cancelamento de série registrado, "Reativar" e vínculo por e-mail
 
 **Files:**
 - Create: `tests/TestReativar.php`
@@ -322,7 +322,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 15: "Meus eventos" — status, pré-visualização, cancelar e pedir alteração
+### ⛔ (REMOVIDA DO MVP) Task 15: "Meus eventos" — status, pré-visualização, cancelar e pedir alteração
 
 **Files:**
 - Create: `includes/Comunidade/MeusEventos.php`, `includes/Vista/MeusEventosVista.php`, `tests/TestMeusEventos.php`
@@ -344,7 +344,7 @@ Decisão do Danillo após pesquisa própria e a nossa: **nenhum plugin de tercei
 
 ---
 
-### Task 16: Lembrete diário de pendentes, dados pessoais (LGPD) e fechamento
+### ✅ Task 16: Lembrete diário de pendentes, dados pessoais (LGPD) e fechamento
 
 **Files:**
 - Create: `includes/Lembretes.php`, `includes/Privacidade.php`, `tests/TestLembretes.php`, `tests/TestPrivacidade.php`
