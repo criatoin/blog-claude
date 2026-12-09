@@ -30,5 +30,6 @@ final class Plugin {
 		Admin\ListaPendentes::iniciar();
 		Admin\Configuracoes::iniciar();
 		Integracoes\Cache::iniciar();
+		Integracoes\DoisFatores::iniciar();
 	}
 }
