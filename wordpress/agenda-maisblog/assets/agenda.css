@@ -236,3 +236,9 @@
 .agenda-form--enviar textarea.agenda-form__entrada { resize: vertical; }
 .agenda-contato { margin: var(--agenda-esp-3) 0; }
 .agenda-contato__link { font-weight: 700; }
+
+/* Convite para o público enviar evento (topo da lista) */
+.agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2); margin: 0 0 var(--agenda-esp-3); padding: var(--agenda-esp-2) var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }
+
+/* Convite para o público enviar evento (topo da lista) */
+.agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2); margin: 0 0 var(--agenda-esp-3); padding: var(--agenda-esp-2) var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }

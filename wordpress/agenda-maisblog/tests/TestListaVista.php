@@ -34,6 +34,20 @@ final class TestListaVista extends AgendaTestCase {
 		return Publico::render_lista( $f + [ 'agora' => $this->agora ] );
 	}
 
+	// --- Chamada para o público enviar evento -----------------------------
+
+	public function test_lista_tem_botao_para_divulgar_evento(): void {
+		Fabrica::evento( [ 'titulo' => 'Show de Natal', 'regra' => $this->regra( '2026-12-20' ) ] );
+		$html = $this->lista();
+		$this->assertStringContainsString( 'class="agenda__chamada"', $html );
+		$this->assertStringContainsString( 'href="' . esc_url( Links::enviar() ) . '"', $html );
+	}
+
+	public function test_lista_vazia_e_calendario_tambem_tem_o_botao(): void {
+		$this->assertStringContainsString( esc_url( Links::enviar() ), $this->lista( [ 'cidade' => 'americana' ] ), 'lista sem eventos' );
+		$this->assertStringContainsString( esc_url( Links::enviar() ), $this->lista( [ 'visao' => 'mes' ] ), 'visão do mês' );
+	}
+
 	// --- Cartão ------------------------------------------------------------
 
 	public function test_card_tem_bloco_de_data_dia_e_mes(): void {

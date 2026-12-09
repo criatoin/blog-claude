@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda\Vista;
 
+use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Consulta;
 use MaisBlog\Agenda\Destaques;
 use MaisBlog\Agenda\Tipos;
@@ -20,7 +21,7 @@ final class ListaVista {
 		$calendario = in_array( $visao, [ 'mes', 'semana' ], true );
 		if ( $calendario ) {
 			$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
-			return '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>'
+			return '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>' . self::chamada()
 				. Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] )
 				. Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] )
 				. self::destaques( $f )
@@ -30,7 +31,7 @@ final class ListaVista {
 		$r      = Consulta::ocorrencias( array_diff_key( $f, [ 'visao' => 1, 'mes' => 1, 'semana' => 1 ] ) + [ 'por_pagina' => $pp ] );
 
 		$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
-		$html   = '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>';
+		$html   = '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>' . self::chamada();
 		$html  .= Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] );
 		$html  .= Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] );
 		$html  .= self::destaques( $f );
@@ -44,6 +45,12 @@ final class ListaVista {
 		$html .= '<p class="agenda__contagem">' . esc_html( sprintf( /* translators: %d: total */ _n( '%d evento encontrado', '%d eventos encontrados', $r['total'], 'agenda-maisblog' ), $r['total'] ) ) . '</p>';
 		$html .= self::grupos( $r['itens'] );
 		return $html . self::paginacao( $f, $cidade, $pagina, (int) ceil( $r['total'] / $pp ) );
+	}
+
+	/** Convite aberto: qualquer pessoa envia um evento (entra com código por e-mail) e a curadoria aprova. */
+	private static function chamada(): string {
+		return '<p class="agenda__chamada"><span>' . esc_html__( 'Vai rolar um evento na região?', 'agenda-maisblog' ) . '</span> '
+			. '<a class="agenda__botao" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Divulgue grátis na agenda', 'agenda-maisblog' ) . '</a></p>';
 	}
 
 	/** Vitrine do topo (destaque regional e de cidade); some quando nenhum casa com os filtros. */
