@@ -45,3 +45,6 @@ Ponto de retomada. Leia este arquivo primeiro; os detalhes estão nos registros 
 
 ## Regras do ambiente (CLAUDE.md global)
 Não tocar n8n, PostgreSQL do n8n nem serviços do Coolify de outros projetos; ações destrutivas só com autorização explícita. Tokens não vão para commits.
+
+## Atualização 09/12/2026 — Plano 3 executado
+Tasks 1–8 do Plano 3 prontas (plugin 0.3.0). O checklist acima virou o roteiro detalhado em `2026-12-09-agenda-lancamento-checklist.md` (passo a passo da instalação, com "feito quando"). Já resolvido no código: IP real e contato (Agenda › Configurações), exclusões do WP Rocket e limpeza pontual de cache. Continuam dependendo de ação no servidor/dono: PHP com GD+WebP e exif, uploads sem listagem, cron do sistema, SMTP, 2FA da equipe, migração do evento existente. Próximo: revisão final no Opus e só então autorização para instalar.

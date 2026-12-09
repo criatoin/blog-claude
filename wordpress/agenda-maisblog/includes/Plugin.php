@@ -28,5 +28,7 @@ final class Plugin {
 		Admin\PatrocinioMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();
 		Admin\ListaPendentes::iniciar();
+		Admin\Configuracoes::iniciar();
+		Integracoes\Cache::iniciar();
 	}
 }
