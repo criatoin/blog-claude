@@ -12,6 +12,11 @@ defined( 'ABSPATH' ) || exit;
  */
 final class DivulgarVista {
 
+	/** Envolve cada valor em reais (já escapado) num span que não quebra linha entre "R$" e o número. */
+	private static function valores( string $html ): string {
+		return (string) preg_replace( '/R\$\s?\d+(?:[.,]\d+)?/u', '<span class="agenda-divulgar__valor">$0</span>', $html );
+	}
+
 	public static function render(): string {
 		$planos = [
 			[
@@ -59,7 +64,7 @@ final class DivulgarVista {
 			$html .= '<div class="agenda-divulgar__cabeca"><h2 class="agenda-divulgar__nome">' . esc_html( $p['nome'] ) . '</h2>'
 				. ( $p['destaque'] ? '<span class="agenda-divulgar__selo">' . esc_html__( 'Mais visibilidade', 'agenda-maisblog' ) . '</span>' : '' ) . '</div>'
 				. '<p class="agenda-divulgar__valor"><strong>' . esc_html( $p['valor'] ) . '</strong>' . ( '' !== $p['unidade'] ? ' <small>' . esc_html( $p['unidade'] ) . '</small>' : '' ) . '</p>'
-				. '<p class="agenda-divulgar__exemplo">' . esc_html( $p['exemplo'] ) . '</p><ul class="agenda-divulgar__inclui">';
+				. '<p class="agenda-divulgar__exemplo">' . self::valores( esc_html( $p['exemplo'] ) ) . '</p><ul class="agenda-divulgar__inclui">';
 			foreach ( $p['inclui'] as $item ) {
 				$html .= '<li>' . esc_html( $item ) . '</li>';
 			}
@@ -67,13 +72,13 @@ final class DivulgarVista {
 		}
 		$html .= '</ul>'
 			. '<div class="agenda-divulgar__calculo"><h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Como calcular', 'agenda-maisblog' ) . '</h2>'
-			. '<p class="agenda-divulgar__calculo-exemplo">' . esc_html__( 'Exemplo com ingresso de R$ 40', 'agenda-maisblog' ) . '</p><ul class="agenda-divulgar__colunas">';
+			. '<p class="agenda-divulgar__calculo-exemplo">' . self::valores( esc_html__( 'Exemplo com ingresso de R$ 40', 'agenda-maisblog' ) ) . '</p><ul class="agenda-divulgar__colunas">';
 		foreach ( [
 			[ __( 'Evento pago', 'agenda-maisblog' ), __( 'R$ 40', 'agenda-maisblog' ) ],
 			[ __( 'Destaque na cidade', 'agenda-maisblog' ), __( 'R$ 80', 'agenda-maisblog' ) ],
 			[ __( 'Destaque na região', 'agenda-maisblog' ), __( 'R$ 120', 'agenda-maisblog' ) ],
 		] as $coluna ) {
-			$html .= '<li class="agenda-divulgar__coluna"><span class="agenda-divulgar__coluna-nome">' . esc_html( $coluna[0] ) . '</span><strong class="agenda-divulgar__coluna-valor">' . esc_html( $coluna[1] ) . '</strong></li>';
+			$html .= '<li class="agenda-divulgar__coluna"><span class="agenda-divulgar__coluna-nome">' . esc_html( $coluna[0] ) . '</span><strong class="agenda-divulgar__coluna-valor">' . self::valores( esc_html( $coluna[1] ) ) . '</strong></li>';
 		}
 		$html .= '</ul><p class="agenda-divulgar__calculo-nota">' . esc_html__( 'O valor é sempre o da entrada inteira do seu evento.', 'agenda-maisblog' ) . '</p></div>'
 			. '<h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Como funciona', 'agenda-maisblog' ) . '</h2><ol class="agenda-divulgar__passos">';

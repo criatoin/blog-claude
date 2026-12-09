@@ -29,6 +29,16 @@ final class TestDivulgar extends AgendaTestCase {
 		parent::tear_down();
 	}
 
+	public function test_valores_em_reais_nao_quebram_linha(): void {
+		$html = DivulgarVista::render();
+		foreach ( [ 'R$ 40', 'R$ 80', 'R$ 120' ] as $v ) {
+			$this->assertStringContainsString( '<span class="agenda-divulgar__valor">' . $v . '</span>', $html, $v );
+		}
+		// 3 exemplos dos cartões (40→40, 40→80, 40→120) = 6 valores; "Como calcular" = 1 no texto + 3 nas colunas.
+		$this->assertSame( 10, substr_count( $html, '<span class="agenda-divulgar__valor">' ) );
+		$this->assertStringContainsString( '<p class="agenda-divulgar__exemplo">Ex.: ingresso de <span class="agenda-divulgar__valor">R$ 40</span> → <span class="agenda-divulgar__valor">R$ 120</span></p>', $html );
+	}
+
 	public function test_link_termina_em_como_divulgar(): void {
 		$this->assertStringEndsWith( '/agenda/como-divulgar/', Links::como_divulgar() );
 	}
@@ -41,12 +51,13 @@ final class TestDivulgar extends AgendaTestCase {
 		$this->assertSame( '', Publico::pagina_comunidade() );
 		$this->assertSame( AGENDA_MAISBLOG_DIR . 'templates/divulgar.php', Publico::template( 'original.php' ) );
 		$this->assertStringContainsString( 'Como divulgar', (string) Publico::titulo( 'x' ) );
-		$html = DivulgarVista::render();
+		$html  = DivulgarVista::render();
+		$texto = wp_strip_all_tags( $html ); // os valores em reais vêm dentro de spans (0.3.7)
 		foreach ( [ 'Grátis', '1 ingresso', '2 ingressos', '3 ingressos', 'inteira', 'R$ 40', 'R$ 80', 'R$ 120', 'Ex.: ingresso de R$ 40 → R$ 80', 'Ex.: ingresso de R$ 40 → R$ 120', 'Como funciona', 'dados por e-mail', 'Mais visibilidade', 'Precisa mudar, cancelar algo ou tem dúvida?' ] as $t ) {
-			$this->assertStringContainsString( $t, $html, $t );
+			$this->assertStringContainsString( $t, $texto, $t );
 		}
 		foreach ( [ 'Envie', 'Revisão', 'Pagamento', 'No ar', 'Exemplo com ingresso de R$ 40', 'Evento pago', 'Destaque na cidade', 'Destaque na região', 'O valor é sempre o da entrada inteira do seu evento.' ] as $t ) {
-			$this->assertStringContainsString( $t, $html, $t );
+			$this->assertStringContainsString( $t, $texto, $t );
 		}
 		$this->assertSame( 4, substr_count( $html, 'class="agenda-divulgar__passo"' ) );
 		$this->assertSame( 3, substr_count( $html, 'class="agenda-divulgar__coluna"' ) );

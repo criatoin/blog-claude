@@ -48,6 +48,131 @@ final class TestListaVista extends AgendaTestCase {
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $this->lista( [ 'visao' => 'mes' ] ), 'visão do mês' );
 	}
 
+// --- Evento primeiro no celular (0.3.7) --------------------------------
+
+	private function varios( int $n ): void {
+		for ( $i = 1; $i <= $n; $i++ ) {
+			Fabrica::evento( [ 'titulo' => 'Evento ' . $i, 'regra' => $this->regra( '2026-12-' . sprintf( '%02d', 9 + $i ) ) ] );
+		}
+	}
+
+	/** Posição do n-ésimo (1-based) card na lista. */
+	private function pos_card( string $html, int $n ): int {
+		$p = -1;
+		for ( $i = 0; $i < $n; $i++ ) {
+			$p = strpos( $html, '<article class="agenda__card', $p + 1 );
+			$this->assertNotFalse( $p, 'card ' . ( $i + 1 ) );
+		}
+		return (int) $p;
+	}
+
+	public function test_ordem_do_topo_titulo_cidades_filtros_e_primeiro_card(): void {
+		$this->varios( 2 );
+		$html = $this->lista();
+		$ordem = [];
+		foreach ( [ 'agenda__titulo"', 'agenda__cidades', 'agenda__visoes', 'agenda__filtros-caixa', 'agenda__card' ] as $marca ) {
+			$p = strpos( $html, $marca );
+			$this->assertNotFalse( $p, $marca );
+			$ordem[ $marca ] = $p;
+		}
+		$vistos = array_values( $ordem );
+		$ordenado = $vistos;
+		sort( $ordenado );
+		$this->assertSame( $ordenado, $vistos, 'título, cidades, visões, Filtrar e só então o primeiro card' );
+		$this->assertLessThan( strpos( $html, 'agenda__card' ), strpos( $html, 'agenda__filtros-caixa' ) );
+	}
+
+	public function test_link_divulgar_no_topo_com_a_url_de_enviar(): void {
+		$this->varios( 1 );
+		foreach ( [ [], [ 'cidade' => 'americana' ], [ 'visao' => 'mes' ] ] as $f ) {
+			$html = $this->lista( $f );
+			$this->assertMatchesRegularExpression( '#<a class="agenda__titulo-acao" href="' . preg_quote( esc_url( Links::enviar() ), '#' ) . '">\+ Divulgar evento</a>#', $html );
+			$this->assertLessThan( strpos( $html, 'agenda__cidades' ), strpos( $html, 'agenda__titulo-acao' ) );
+		}
+	}
+
+	public function test_chamada_entra_depois_do_terceiro_card(): void {
+		$this->varios( 5 );
+		$html = $this->lista();
+		$this->assertSame( 1, substr_count( $html, 'class="agenda__chamada"' ) );
+		$chamada = strpos( $html, 'class="agenda__chamada"' );
+		$this->assertGreaterThan( $this->pos_card( $html, 3 ), $chamada );
+		$this->assertLessThan( $this->pos_card( $html, 4 ), $chamada );
+		$this->assertGreaterThan( strpos( $html, 'agenda__filtros-caixa' ), $chamada, 'a faixa saiu do topo' );
+	}
+
+	public function test_chamada_com_poucos_eventos_vai_depois_do_ultimo_card(): void {
+		$this->varios( 2 );
+		$html = $this->lista();
+		$this->assertSame( 1, substr_count( $html, 'class="agenda__chamada"' ) );
+		$this->assertGreaterThan( $this->pos_card( $html, 2 ), strpos( $html, 'class="agenda__chamada"' ) );
+	}
+
+	public function test_chamada_no_meio_do_dia_fica_entre_grupos(): void {
+		// 2 eventos no dia 10 e 2 no dia 11: o 3º card é o 1º do segundo grupo; a faixa vem depois do grupo inteiro.
+		foreach ( [ '2026-12-10', '2026-12-10', '2026-12-11', '2026-12-11' ] as $i => $dia ) {
+			Fabrica::evento( [ 'titulo' => 'Dia ' . $i, 'regra' => $this->regra( $dia, sprintf( '%02d:00', 18 + $i ) ) ] );
+		}
+		$html = $this->lista();
+		$chamada = strpos( $html, 'class="agenda__chamada"' );
+		$this->assertSame( 2, substr_count( substr( $html, 0, $chamada ), '<section class="agenda__grupo">' ), 'depois de 2 grupos inteiros' );
+		$this->assertSame( 4, substr_count( $html, '<article class="agenda__card' ) );
+		$this->assertSame( 0, substr_count( substr( $html, $chamada ), '<article class="agenda__card' ) );
+	}
+
+	public function test_chamada_na_lista_vazia_vem_depois_da_mensagem(): void {
+		$html = $this->lista( [ 'cidade' => 'americana' ] );
+		$this->assertSame( 1, substr_count( $html, 'class="agenda__chamada"' ) );
+		$this->assertGreaterThan( strpos( $html, 'Nenhum evento encontrado' ), strpos( $html, 'class="agenda__chamada"' ) );
+	}
+
+	public function test_chamada_nas_grades_vem_depois_da_grade(): void {
+		$this->varios( 1 );
+		foreach ( [ 'mes' => 'agenda__grade', 'semana' => 'agenda__semana-colunas' ] as $visao => $marca ) {
+			$html = $this->lista( [ 'visao' => $visao ] );
+			$this->assertSame( 1, substr_count( $html, 'class="agenda__chamada"' ), $visao );
+			$this->assertGreaterThan( strpos( $html, $marca ), strpos( $html, 'class="agenda__chamada"' ), $visao );
+		}
+	}
+
+	public function test_botao_filtrar_sem_filtro_fica_fechado_e_sem_numero(): void {
+		$this->varios( 1 );
+		$html = $this->lista();
+		$this->assertMatchesRegularExpression( '#<details class="agenda__filtros-caixa">#', $html, 'sem open' );
+		$this->assertMatchesRegularExpression( '#</svg>Filtrar</summary>#', $html );
+		$this->assertStringNotContainsString( 'Filtrar (', $html );
+		$this->assertStringNotContainsString( 'agenda__filtros-limpar', $html );
+		$this->assertStringContainsString( 'aria-hidden="true"', substr( $html, strpos( $html, '<summary' ), 200 ), 'ícone decorativo' );
+	}
+
+	public function test_botao_filtrar_conta_categoria_e_preco(): void {
+		$this->varios( 1 );
+		$html = $this->lista( [ 'categoria' => 'show', 'preco' => 'gratuito' ] );
+		$this->assertStringContainsString( '</svg>Filtrar (2)</summary>', $html );
+		$this->assertStringContainsString( '<details class="agenda__filtros-caixa" open>', $html );
+	}
+
+	public function test_filtrar_nao_conta_cidade_nem_periodo_proximos_e_abre_com_busca(): void {
+		$this->varios( 1 );
+		$html = $this->lista( [ 'cidade' => 'americana', 'periodo' => 'proximos' ] );
+		$this->assertStringNotContainsString( 'Filtrar (', $html );
+		$this->assertStringNotContainsString( 'filtros-caixa" open', $html );
+		$html = $this->lista( [ 'q' => 'show' ] );
+		$this->assertStringContainsString( '</svg>Filtrar (1)</summary>', $html );
+		$this->assertStringContainsString( '<details class="agenda__filtros-caixa" open>', $html );
+		$html = $this->lista( [ 'periodo' => 'hoje' ] );
+		$this->assertStringContainsString( 'Filtrar (1)', $html );
+		$html = $this->lista( [ 'visao' => 'mes', 'periodo' => 'hoje' ] );
+		$this->assertStringNotContainsString( 'Filtrar (', $html, 'o período não vale nas grades' );
+	}
+
+	public function test_limpar_so_com_filtro_ativo_e_leva_a_lista_da_cidade(): void {
+		$this->varios( 1 );
+		$this->assertStringNotContainsString( 'agenda__filtros-limpar', $this->lista( [ 'cidade' => 'americana' ] ) );
+		$html = $this->lista( [ 'cidade' => 'americana', 'preco' => 'pago' ] );
+		$this->assertStringContainsString( '<a class="agenda__filtros-limpar" href="' . esc_url( \MaisBlog\Agenda\Vista\Formato::url_lista( 'americana' ) ) . '">Limpar</a>', $html );
+	}
+
 	// --- Cartão ------------------------------------------------------------
 
 	public function test_card_tem_bloco_de_data_dia_e_mes(): void {

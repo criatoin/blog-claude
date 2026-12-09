@@ -133,3 +133,20 @@
 
 	Array.prototype.forEach.call( document.querySelectorAll( '[data-agenda-carrossel]' ), iniciar );
 }() );
+
+/* Filtros e cidades: no computador a caixa "Filtrar" já abre; no celular a cidade atual fica visível na faixa rolável. Sem JS tudo funciona. */
+( function () {
+	'use strict';
+	var caixa = document.querySelector( 'details.agenda__filtros-caixa' );
+	if ( caixa && window.matchMedia && window.matchMedia( '(min-width: 760px)' ).matches ) {
+		caixa.open = true; // só no carregamento: depois quem manda é o clique.
+	}
+	var atual = document.querySelector( '.agenda__cidades a[aria-current="page"]' );
+	if ( atual && atual.scrollIntoView ) {
+		try {
+			atual.scrollIntoView( { inline: 'center', block: 'nearest', behavior: 'instant' } );
+		} catch ( e ) {
+			atual.scrollIntoView( { inline: 'center', block: 'nearest' } );
+		}
+	}
+}() );

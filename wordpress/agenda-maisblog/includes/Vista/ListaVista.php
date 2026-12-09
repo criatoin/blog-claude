@@ -21,30 +21,36 @@ final class ListaVista {
 		$calendario = in_array( $visao, [ 'mes', 'semana' ], true );
 		if ( $calendario ) {
 			$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
-			return '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>' . self::chamada()
+			return self::topo( $titulo )
 				. Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] )
-				. Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] )
 				. self::destaques( $f )
-				. ( 'mes' === $visao ? CalendarioVista::mes( $f ) : CalendarioVista::semana( $f ) );
+				. ( 'mes' === $visao ? CalendarioVista::mes( $f ) : CalendarioVista::semana( $f ) )
+				. self::chamada();
 		}
 		// visao, mes e semana só dizem como mostrar: nunca vão para Consulta.
 		$r      = Consulta::ocorrencias( array_diff_key( $f, [ 'visao' => 1, 'mes' => 1, 'semana' => 1 ] ) + [ 'por_pagina' => $pp ] );
 
 		$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
-		$html   = '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>' . self::chamada();
+		$html   = self::topo( $titulo );
 		$html  .= Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] );
-		$html  .= Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] );
 		$html  .= self::destaques( $f );
 		$html  .= Formato::parte( 'semana', [ 'f' => $f, 'cidade' => $cidade, 'hoje' => self::hoje( $f ) ] );
 
 		if ( 0 === $r['total'] ) {
 			return $html . '<div class="agenda__vazio"><p>' . esc_html__( 'Nenhum evento encontrado para esse filtro.', 'agenda-maisblog' ) . '</p>'
-				. '<p><a href="' . esc_url( Formato::url_lista( null ) ) . '">' . esc_html__( 'Ver todos os eventos', 'agenda-maisblog' ) . '</a></p></div>';
+				. '<p><a href="' . esc_url( Formato::url_lista( null ) ) . '">' . esc_html__( 'Ver todos os eventos', 'agenda-maisblog' ) . '</a></p></div>'
+				. self::chamada();
 		}
 
 		$html .= '<p class="agenda__contagem">' . esc_html( sprintf( /* translators: %d: total */ _n( '%d evento encontrado', '%d eventos encontrados', $r['total'], 'agenda-maisblog' ), $r['total'] ) ) . '</p>';
-		$html .= self::grupos( $r['itens'] );
+		$html .= self::grupos( $r['itens'], self::chamada() ); // a faixa entra depois do 3º card (ou no fim, se houver menos).
 		return $html . self::paginacao( $f, $cidade, $pagina, (int) ceil( $r['total'] / $pp ) );
+	}
+
+	/** Linha do título: "Agenda" à esquerda e o link pequeno de divulgar à direita (quebra para baixo se não couber). */
+	private static function topo( string $titulo ): string {
+		return '<div class="agenda__titulo-linha"><h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>'
+			. '<a class="agenda__titulo-acao" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( '+ Divulgar evento', 'agenda-maisblog' ) . '</a></div>';
 	}
 
 	/** Convite aberto: qualquer pessoa envia um evento (entra com código por e-mail) e a curadoria aprova. */
@@ -67,21 +73,31 @@ final class ListaVista {
 		return $agora->format( 'Y-m-d' );
 	}
 
-	/** Cards agrupados por dia (itens já ordenados por início). */
-	public static function grupos( array $itens ): string {
+	/**
+	 * Cards agrupados por dia (itens já ordenados por início). $apos_terceiro (HTML pronto) entra entre os grupos,
+	 * depois do grupo que contém o 3º card; com 3 cards ou menos, entra no fim. Vazio = não insere nada.
+	 */
+	public static function grupos( array $itens, string $apos_terceiro = '' ): string {
 		$por_dia = [];
 		foreach ( $itens as $item ) {
 			$por_dia[ substr( $item['inicio'], 0, 10 ) ][] = $item;
 		}
-		$html = '';
+		$html     = '';
+		$contados = 0;
+		$inserido = '' === $apos_terceiro;
 		foreach ( $por_dia as $dia => $do_dia ) {
 			$html .= '<section class="agenda__grupo"><h2 class="agenda__dia">' . esc_html( Formato::dia_extenso( (string) $dia ) ) . '</h2><div class="agenda__cards">';
 			foreach ( $do_dia as $item ) {
 				$html .= Formato::parte( 'card', [ 'item' => $item ] );
 			}
 			$html .= '</div></section>';
+			$contados += count( $do_dia );
+			if ( ! $inserido && $contados >= 3 ) {
+				$html    .= $apos_terceiro;
+				$inserido = true;
+			}
 		}
-		return $html;
+		return $inserido ? $html : $html . $apos_terceiro;
 	}
 
 	private static function paginacao( array $f, ?string $cidade, int $pagina, int $paginas ): string {
