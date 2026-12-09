@@ -1,5 +1,7 @@
 # Agenda +blog — checklist de lançamento (roteiro da sessão de instalação)
 
+> **Andamento 09/12/2026:** feitos backup (§0), §1, §2, §3, §4, §5 e §6 (exceto: cron de sistema NÃO se aplica, DISABLE_WP_CRON não foi definido; e a conferência de spam do e-mail, que é do dono). Faltam §7 (curadores, 2FA, privacidade), §8 e §9. Detalhes: "Instalação 09/12" no registro de execução do Plano 3.
+
 > **Esta sessão só acontece com autorização explícita do dono.** Nada aqui foi feito no site: o plugin `agenda-maisblog` 0.3.0 existe só na pasta local e na branch `feature/agenda-maisblog`. Cada item abaixo tem um "feito quando" que dá para conferir.
 
 ## 0. Antes de tocar em qualquer coisa
