@@ -16,6 +16,9 @@ final class Lembretes {
 	/** Dias de espera até um pendente entrar no lembrete. */
 	private const DIAS = 2;
 
+	/** Máximo de pendentes considerados por lembrete. */
+	private const TETO = 2000;
+
 	/**
 	 * @return int Quantos e-mails saíram (0 se nada a lembrar ou se já rodou hoje).
 	 */
@@ -69,15 +72,27 @@ final class Lembretes {
 	 */
 	private static function candidatos( string $limite ): array {
 		global $wpdb;
-		$ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT p.ID FROM {$wpdb->posts} p
-				WHERE p.post_type = 'agenda_evento' AND p.post_status = 'pending'
-				AND COALESCE( ( SELECT MAX( m.meta_value ) FROM {$wpdb->postmeta} m WHERE m.post_id = p.ID AND m.meta_key = '_agenda_enviado_em' AND m.meta_value <> '' ), p.post_date ) < %s
-				ORDER BY p.post_date ASC, p.ID ASC LIMIT 200", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$limite
-			)
-		);
-		return array_map( 'intval', (array) $ids );
+		// Percorre em lotes até o fim (teto TETO): um corte fixo curto deixaria o restrito do dono, que vem depois
+		// de muitos comuns, de fora do lembrete dele.
+		$lote  = Cron::lote();
+		$todos = [];
+		for ( $deslocamento = 0; $deslocamento < self::TETO; $deslocamento += $lote ) {
+			$ids = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT p.ID FROM {$wpdb->posts} p
+					WHERE p.post_type = 'agenda_evento' AND p.post_status = 'pending'
+					AND COALESCE( ( SELECT MAX( m.meta_value ) FROM {$wpdb->postmeta} m WHERE m.post_id = p.ID AND m.meta_key = '_agenda_enviado_em' AND m.meta_value <> '' ), p.post_date ) < %s
+					ORDER BY p.post_date ASC, p.ID ASC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$limite,
+					min( $lote, self::TETO - $deslocamento ),
+					$deslocamento
+				)
+			);
+			$todos = array_merge( $todos, array_map( 'intval', (array) $ids ) );
+			if ( count( (array) $ids ) < $lote ) {
+				break;
+			}
+		}
+		return $todos;
 	}
 }

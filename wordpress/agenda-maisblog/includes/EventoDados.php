@@ -182,7 +182,9 @@ final class EventoDados {
 		if ( is_array( $edicao ) && $edicao ) {
 			$token = isset( $edicao['token'] ) && is_scalar( $edicao['token'] ) ? (string) $edicao['token'] : self::canonico( $edicao );
 		}
-		return md5( get_post_status( $post_id ) . '|' . (int) get_post_meta( $post_id, self::META_REVISAO, true ) . '|' . $token );
+		// Título, conteúdo e capa entram: Quick Edit e troca de capa por AJAX não mexem na revisão, mas invalidam o link "Aprovar" antigo.
+		$conteudo = md5( get_post_field( 'post_title', $post_id ) . '|' . get_post_field( 'post_content', $post_id ) . '|' . (int) get_post_meta( $post_id, '_thumbnail_id', true ) );
+		return md5( get_post_status( $post_id ) . '|' . (int) get_post_meta( $post_id, self::META_REVISAO, true ) . '|' . $token . '|' . $conteudo );
 	}
 
 	/** Forma comparável: arrays com chaves ordenadas, tudo em JSON. */

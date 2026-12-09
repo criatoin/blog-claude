@@ -30,6 +30,7 @@ final class Login {
 		add_action( 'set_logged_in_cookie', [ self::class, 'guardar_token' ], 10, 6 );
 		add_filter( 'auth_cookie_expiration', [ self::class, 'validade_do_cookie' ], 10, 3 );
 		add_filter( 'authenticate', [ self::class, 'recusar_senha' ], 30, 3 );
+		add_filter( 'check_password', [ self::class, 'recusar_senha_do_organizador' ], 10, 4 );
 		add_filter( 'allow_password_reset', [ self::class, 'permitir_reset' ], 10, 2 );
 		add_action( 'validate_password_reset', [ self::class, 'recusar_chave_de_reset' ], 10, 2 );
 		add_action( 'password_reset', [ self::class, 'interromper_reset' ] );
@@ -83,6 +84,21 @@ final class Login {
 		$erro   = wp_authenticate_email_password( $erro, $login, $errada );
 		$erro   = wp_authenticate_application_password( $erro, $login, $errada );
 		return is_wp_error( $erro ) ? $erro : new \WP_Error( 'incorrect_password', __( '<strong>Error:</strong> The password you entered is incorrect.' ) ); // phpcs:ignore WordPress.WP.I18n.MissingArgDomain
+	}
+
+	/**
+	 * Filtro `check_password`: para conta sem senha (organizador, organizador bloqueado) a conferência SEMPRE falha,
+	 * qualquer que seja a senha ou o caminho que chegou aqui (login, REST, XML-RPC, app). Só acrescenta às defesas
+	 * de `recusar_senha`; equipe nunca é afetada.
+	 *
+	 * @param bool       $confere Resultado até aqui.
+	 * @param string     $senha   Senha em texto.
+	 * @param string     $hash    Hash guardado.
+	 * @param string|int $user_id Usuário ('' quando o núcleo não o conhece).
+	 */
+	public static function recusar_senha_do_organizador( $confere, $senha = '', $hash = '', $user_id = 0 ) {
+		unset( $senha, $hash );
+		return $confere && ! ( (int) $user_id > 0 && Organizador::sem_senha( (int) $user_id ) );
 	}
 
 	/**

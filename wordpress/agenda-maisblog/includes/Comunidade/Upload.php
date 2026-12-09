@@ -44,6 +44,7 @@ final class Upload {
 		add_filter( 'rest_attachment_query', [ self::class, 'fora_da_biblioteca_ajax' ] );
 		add_filter( 'map_meta_cap', [ self::class, 'proteger_anexo' ], 10, 4 );
 		add_filter( 'rest_pre_dispatch', [ self::class, 'rest_como_inexistente' ], 10, 3 );
+		add_action( 'wp_ajax_set-post-thumbnail', [ self::class, 'guardar_destaque_ajax' ], 0 );
 	}
 
 	private static function erro( string $codigo, string $mensagem ): \WP_Error {
@@ -168,7 +169,7 @@ final class Upload {
 		add_filter( 'wp_image_editors', $apenas, PHP_INT_MAX - 1 );
 		add_filter( 'image_editor_output_format', $sem_mapa, PHP_INT_MAX - 1 );
 		try {
-			return self::gravar( $real, $mime, $user_id );
+			return self::gravar( $real, $mime, $user_id, 'capa' === $papel );
 		} finally {
 			remove_filter( 'wp_image_editors', $apenas, PHP_INT_MAX - 1 );
 			remove_filter( 'image_editor_output_format', $sem_mapa, PHP_INT_MAX - 1 );
@@ -181,7 +182,7 @@ final class Upload {
 	 *
 	 * @return int|\WP_Error
 	 */
-	private static function gravar( string $real, string $mime, int $user_id ) {
+	private static function gravar( string $real, string $mime, int $user_id, bool $capa = false ) {
 		$editor = wp_get_image_editor( $real, [ 'mime_type' => $mime ] );
 		if ( is_wp_error( $editor ) ) {
 			return 'image_no_editor' === $editor->get_error_code()
@@ -190,6 +191,10 @@ final class Upload {
 		}
 		$editor->maybe_exif_rotate(); // aplica a orientação antes de o EXIF ser descartado na regravação
 		$tam = $editor->get_size();
+		// A rotação EXIF troca largura e altura: o mínimo da capa vale para a imagem JÁ girada (a que será exibida).
+		if ( $capa && is_array( $tam ) && ( (int) $tam['width'] < self::CAPA_MIN_W || (int) $tam['height'] < self::CAPA_MIN_H ) ) {
+			return self::erro( 'agenda_upload_pequena', 'A capa precisa ter pelo menos 800 × 450 pixels.' );
+		}
 		if ( is_array( $tam ) && max( (int) $tam['width'], (int) $tam['height'] ) > self::MAX_SALVA ) {
 			if ( is_wp_error( $editor->resize( self::MAX_SALVA, self::MAX_SALVA, false ) ) ) {
 				return self::erro_tipo();
@@ -417,6 +422,26 @@ final class Upload {
 		}
 		$pai = (int) get_post_field( 'post_parent', $anexo_id );
 		return ! self::e_evento( $pai ) || Patrocinio::restrito( $pai );
+	}
+
+	/**
+	 * `set-post-thumbnail` (admin-ajax) devolve o HTML da miniatura do anexo escolhido: recusa, como o núcleo recusa
+	 * sem permissão (-1), upload da comunidade que não é deste evento e evento que o usuário não pode ver.
+	 */
+	public static function guardar_destaque_ajax(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- só recusa; quem aceita (núcleo) confere o nonce.
+		$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
+		$anexo   = isset( $_POST['thumbnail_id'] ) ? (int) $_POST['thumbnail_id'] : 0;
+		// phpcs:enable
+		if ( $post_id <= 0 ) {
+			return;
+		}
+		if ( self::e_evento( $post_id ) && ! Patrocinio::pode_ver( get_current_user_id(), $post_id ) ) {
+			wp_die( -1 );
+		}
+		if ( $anexo > 0 && self::estranhos( $post_id, [ $anexo ] ) ) {
+			wp_die( -1 );
+		}
 	}
 
 	/** map_meta_cap: leitura, edição e exclusão do anexo seguem a regra de negado(); foto já publicada segue pública. */

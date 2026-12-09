@@ -37,21 +37,25 @@ final class Limite {
 	}
 
 	/** Grava o contador (mesmo formato de um transiente do núcleo, para a limpeza de expirados) e limpa os caches de opções. */
-	private static function gravar( string $chave, int $n, int $ate ): void {
+	private static function gravar( string $chave, int $n, int $ate ): bool {
 		global $wpdb;
 		$nome  = self::transiente( $chave );
 		$valor = [ 'n' => $n, 'ate' => $ate ];
 		if ( wp_using_ext_object_cache() ) {
-			wp_cache_set( $nome, $valor, 'transient', max( 1, $ate - time() ) );
-			return;
+			return (bool) wp_cache_set( $nome, $valor, 'transient', max( 1, $ate - time() ) );
 		}
 		$linhas = [ '_transient_' . $nome => maybe_serialize( $valor ), '_transient_timeout_' . $nome => (string) $ate ];
+		$ok = true;
 		foreach ( $linhas as $opcao => $conteudo ) {
-			$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", $opcao, $conteudo ) );
+			// Falha ao gravar (banco cheio, somente leitura, desconexão) não pode liberar: o chamador recusa.
+			if ( false === $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", $opcao, $conteudo ) ) ) {
+				$ok = false;
+			}
 			wp_cache_delete( $opcao, 'options' );
 		}
 		wp_cache_delete( 'notoptions', 'options' );
 		wp_cache_delete( 'alloptions', 'options' );
+		return $ok;
 	}
 
 	/** Gasta uma unidade. false = limite atingido (ou trava ocupada): nada é gasto. */
@@ -64,8 +68,7 @@ final class Limite {
 					return false;
 				}
 				$ate = $atual['ate'] > 0 ? $atual['ate'] : time() + max( 1, $janela_s );
-				self::gravar( $chave, $atual['n'] + 1, $ate );
-				return true;
+				return self::gravar( $chave, $atual['n'] + 1, $ate );
 			}
 		);
 		return true === $r;

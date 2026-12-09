@@ -219,7 +219,7 @@ class TestLoginSenha extends AgendaTestCase {
 
 	public function test_login_por_senha_recusado_para_organizador(): void {
 		$id = $this->organizador( 'senha-conhecida-123' );
-		$this->assertTrue( wp_check_password( 'senha-conhecida-123', get_userdata( $id )->user_pass, $id ) ); // a senha estaria certa
+		$this->assertTrue( wp_check_password( 'senha-conhecida-123', get_userdata( $id )->user_pass ) ); // a senha estaria certa (sem o ID o filtro do organizador não entra)
 		foreach ( [ $this->login_de( $id ), $this->email_de( $id ) ] as $entrada ) {
 			$r = wp_authenticate( $entrada, 'senha-conhecida-123' );
 			$this->assertWPError( $r, $entrada );
@@ -376,7 +376,7 @@ class TestLoginSenha extends AgendaTestCase {
 		$id = $this->organizador();
 		wp_set_password( 'definida-por-outro-fluxo-1', $id );
 		clean_user_cache( $id );
-		$this->assertTrue( wp_check_password( 'definida-por-outro-fluxo-1', get_userdata( $id )->user_pass, $id ) );
+		$this->assertTrue( wp_check_password( 'definida-por-outro-fluxo-1', get_userdata( $id )->user_pass ) );
 		$this->assertWPError( wp_authenticate( $this->login_de( $id ), 'definida-por-outro-fluxo-1' ) );
 		$this->assertWPError( wp_authenticate( $this->email_de( $id ), 'definida-por-outro-fluxo-1' ) );
 	}
