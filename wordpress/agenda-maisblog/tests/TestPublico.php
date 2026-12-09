@@ -547,16 +547,16 @@ class TestPublico extends AgendaTestCase {
 		$this->assertFalse( is_404() );
 	}
 
-	public function test_sitemap_nao_lista_tipos_da_agenda(): void {
+	/** Desde o Plano 3 o sitemap lista eventos e locais (só os públicos: ver TestSeo). */
+	public function test_sitemap_lista_os_tipos_da_agenda_so_publicos(): void {
 		$tipos = apply_filters( 'wp_sitemaps_post_types', get_post_types( [ 'public' => true ], 'objects' ) );
-		$this->assertArrayNotHasKey( 'agenda_evento', $tipos );
-		$this->assertArrayNotHasKey( 'agenda_local', $tipos );
+		$this->assertArrayHasKey( 'agenda_evento', $tipos );
+		$this->assertArrayHasKey( 'agenda_local', $tipos );
 		$this->assertArrayHasKey( 'post', $tipos );
 
-		$provedor = wp_sitemaps_get_server()->registry->get_provider( 'posts' );
-		$sub      = array_keys( $provedor->get_object_subtypes() );
-		$this->assertNotContains( 'agenda_evento', $sub );
-		$this->assertNotContains( 'agenda_local', $sub );
+		$args = apply_filters( 'wp_sitemaps_posts_query_args', [ 'post_status' => [ 'publish', 'private' ] ], 'agenda_evento' );
+		$this->assertSame( 'publish', $args['post_status'] );
+		$this->assertFalse( $args['has_password'] );
 	}
 
 	public function test_oembed_nao_resolve_evento_nao_visivel(): void {

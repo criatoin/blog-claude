@@ -38,7 +38,6 @@ final class Publico {
 		add_filter( 'pre_handle_404', [ self::class, 'sem_404_na_lista' ], 10, 2 );
 		add_filter( 'body_class', [ self::class, 'classes_do_corpo' ] );
 		add_filter( 'wp_insert_post_data', [ self::class, 'zerar_senha' ] );
-		add_filter( 'wp_sitemaps_post_types', [ self::class, 'fora_do_sitemap' ] );
 		add_filter( 'oembed_request_post_id', [ self::class, 'oembed_so_visivel' ] );
 		add_action( 'template_redirect', [ self::class, 'bloquear_listagem_nativa' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'redirecionar_cidade' ], 1 );
@@ -134,12 +133,6 @@ final class Publico {
 			$dados['post_password'] = '';
 		}
 		return $dados;
-	}
-
-	/** O sitemap do núcleo não filtra por visibilidade; o da agenda virá de Consulta (Plano 3). */
-	public static function fora_do_sitemap( $tipos ) {
-		unset( $tipos['agenda_evento'], $tipos['agenda_local'] );
-		return $tipos;
 	}
 
 	public static function local_visivel( int $id ): bool {

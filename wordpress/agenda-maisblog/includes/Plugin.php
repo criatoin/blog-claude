@@ -23,6 +23,7 @@ final class Plugin {
 		Privacidade::iniciar();
 		Guarda::iniciar();
 		Patrocinio::iniciar();
+		Seo::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\PatrocinioMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();
