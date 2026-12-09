@@ -238,7 +238,7 @@ final class Envio {
 			return new \WP_Error( 'agenda_local_novo', 'Para um local novo, informe nome, rua, número e bairro.' );
 		}
 		if ( ! isset( Tipos::CIDADES[ $novo['cidade'] ] ) ) {
-			return new \WP_Error( 'agenda_local_novo', 'O local precisa ficar em Americana, Santa Bárbara d\'Oeste, Nova Odessa ou Sumaré.' );
+			return new \WP_Error( 'agenda_local_novo', 'O local precisa ficar em Americana, Santa Bárbara d\'Oeste ou Nova Odessa.' );
 		}
 		return [ 'local_id' => 0, 'novo_local' => $novo ];
 	}

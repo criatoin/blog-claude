@@ -24,7 +24,7 @@ class TestInstalador extends \MaisBlog\Agenda\Tests\AgendaTestCase {
 	public function test_ativar_duas_vezes_nao_duplica() {
 		Instalador::ativar();
 		Instalador::ativar();
-		$this->assertCount( 4, get_terms( [ 'taxonomy' => 'agenda_cidade', 'hide_empty' => false ] ) );
+		$this->assertCount( 3, get_terms( [ 'taxonomy' => 'agenda_cidade', 'hide_empty' => false ] ) );
 		$this->assertCount( 9, get_terms( [ 'taxonomy' => 'agenda_categoria', 'hide_empty' => false ] ) );
 	}
 

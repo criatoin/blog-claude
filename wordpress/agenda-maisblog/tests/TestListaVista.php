@@ -110,10 +110,10 @@ final class TestListaVista extends AgendaTestCase {
 	// --- Alternador de visões ---------------------------------------------
 
 	public function test_alternador_preserva_filtros_e_marca_visao_atual(): void {
-		$html = $this->lista( [ 'cidade' => 'sumare', 'categoria' => 'show', 'visao' => 'mes' ] );
+		$html = $this->lista( [ 'cidade' => 'nova-odessa', 'categoria' => 'show', 'visao' => 'mes' ] );
 		$this->assertStringContainsString( 'class="agenda__visoes"', $html );
-		$this->assertMatchesRegularExpression( '~<a[^>]*href="[^"]*/agenda/sumare/\?categoria=show&#038;visao=mes"[^>]*aria-current="page"~', $html );
-		$this->assertMatchesRegularExpression( '~<a[^>]*href="[^"]*/agenda/sumare/\?categoria=show&#038;visao=semana"~', $html );
+		$this->assertMatchesRegularExpression( '~<a[^>]*href="[^"]*/agenda/nova-odessa/\?categoria=show&#038;visao=mes"[^>]*aria-current="page"~', $html );
+		$this->assertMatchesRegularExpression( '~<a[^>]*href="[^"]*/agenda/nova-odessa/\?categoria=show&#038;visao=semana"~', $html );
 		$this->assertSame( 1, preg_match_all( '#<nav class="agenda__visoes".*?</nav>#s', $html, $m ) );
 		$this->assertSame( 1, substr_count( $m[0][0], 'aria-current="page"' ) );
 	}

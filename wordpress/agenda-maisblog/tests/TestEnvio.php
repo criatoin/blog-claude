@@ -196,7 +196,7 @@ final class TestEnvio extends AgendaTestCase {
 
 	public function test_local_novo_entra_pendente_junto_com_cidade(): void {
 		$antes = $this->contar( 'agenda_local' );
-		$r     = $this->enviar_ok( [ 'local_id' => 0, 'novo_local' => $this->novo_local( [ 'cidade' => 'sumare' ] ) ] );
+		$r     = $this->enviar_ok( [ 'local_id' => 0, 'novo_local' => $this->novo_local( [ 'cidade' => 'nova-odessa' ] ) ] );
 		$this->assertSame( $antes + 1, $this->contar( 'agenda_local' ) );
 		$lid = (int) get_post_meta( $r['evento_id'], '_agenda_local_id', true );
 		$this->assertGreaterThan( 0, $lid );
@@ -204,7 +204,7 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertSame( 'pending', get_post_status( $lid ) );
 		$this->assertSame( $this->org, (int) get_post_field( 'post_author', $lid ) );
 		$this->assertSame( 'Espaço Cultural Novo', get_post_field( 'post_title', $lid ) );
-		$this->assertSame( [ 'sumare' ], wp_get_object_terms( $lid, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
+		$this->assertSame( [ 'nova-odessa' ], wp_get_object_terms( $lid, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
 		$this->assertSame( 'Rua das Flores', get_post_meta( $lid, '_agenda_rua', true ) );
 		$this->assertSame( '120', get_post_meta( $lid, '_agenda_numero', true ) );
 		$this->assertSame( 'Centro', get_post_meta( $lid, '_agenda_bairro', true ) );

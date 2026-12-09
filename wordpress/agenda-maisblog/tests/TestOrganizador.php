@@ -29,7 +29,7 @@ class TestOrganizador extends AgendaTestCase {
 		return $sobre + [
 			'nome'              => 'Maria da Silva',
 			'whatsapp'          => '(19) 99999-8888',
-			'cidade'            => 'sumare',
+			'cidade'            => 'nova-odessa',
 			'voce_e'            => 'artista',
 			'aceite_privacidade' => '1',
 		];
@@ -58,7 +58,7 @@ class TestOrganizador extends AgendaTestCase {
 		// O e-mail é normalizado dentro do método: espaço, tab, quebra de linha e caixa não escondem a equipe.
 		$email = get_userdata( $curador )->user_email;
 		foreach ( [ ' ' . $email . ' ', "	" . $email . "
-", "
+", "
 " . $email, strtoupper( $email ), ucfirst( $email ) . ' ' ] as $variante ) {
 			$this->assertTrue( Organizador::e_conta_da_equipe( $variante ), json_encode( $variante ) );
 		}
@@ -146,7 +146,7 @@ class TestOrganizador extends AgendaTestCase {
 		$this->assertSame( 'Maria da Silva', get_user_meta( $id, 'first_name', true ) );
 		$this->assertSame( 'Maria da Silva', get_userdata( $id )->display_name );
 		$this->assertSame( '19999998888', get_user_meta( $id, 'agenda_whatsapp', true ) );
-		$this->assertSame( 'sumare', get_user_meta( $id, 'agenda_cidade', true ) );
+		$this->assertSame( 'nova-odessa', get_user_meta( $id, 'agenda_cidade', true ) );
 		$this->assertSame( 'artista', get_user_meta( $id, 'agenda_voce_e', true ) );
 		$this->assertNotSame( '', (string) get_user_meta( $id, 'agenda_privacidade_em', true ) );
 		$this->assertTrue( Organizador::perfil_completo( $id ) );

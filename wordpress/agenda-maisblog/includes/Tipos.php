@@ -10,7 +10,6 @@ final class Tipos {
 		'americana'            => 'Americana',
 		'santa-barbara-doeste' => "Santa Bárbara d'Oeste",
 		'nova-odessa'          => 'Nova Odessa',
-		'sumare'               => 'Sumaré',
 	];
 
 	public const CATEGORIAS = [ 'Show', 'Teatro', 'Festa', 'Infantil', 'Gastronomia', 'Esporte', 'Cultura', 'Curso/Oficina', 'Feira' ];

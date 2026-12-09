@@ -4,6 +4,8 @@
 Respostas: (1)–(4) aprovadas como propostas: Poppins local; tabela de cores das categorias; até 3 destaques com rodízio diário estável; semana começa na segunda. (5) R4 e (6) R5: o dono não viu essas duas no protótipo (são fluxo, não visual) e liberou seguir; **Ruling: adotadas as propostas, "sim" nas duas** — se errado, custa mudar um redirecionamento e uma linha de texto.
 Ajuste pedido: remover do protótipo o botão "Ver estado vazio" (era só demonstração; o estado vazio aparece ao tocar num dia sem eventos). Feito.
 
+Cidades: Americana, Santa Bárbara d'Oeste e Nova Odessa (Sumaré fora por ora, pedido do dono em 09/12/2026; volta acrescentando uma linha em `Tipos::CIDADES`).
+
 Protótipo clicável: `prototipo/index.html` (autocontido, dados fictícios, sem rede).
 
 ## Princípio

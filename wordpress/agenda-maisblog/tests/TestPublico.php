@@ -80,14 +80,14 @@ class TestPublico extends AgendaTestCase {
 	}
 
 	public function test_cidade_query_redireciona_301_para_caminho(): void {
-		$this->go_to( '/agenda/?cidade=sumare&preco=gratuito' );
-		$_GET = [ 'cidade' => 'sumare', 'preco' => 'gratuito' ]; // o go_to não preenche $_GET
+		$this->go_to( '/agenda/?cidade=nova-odessa&preco=gratuito' );
+		$_GET = [ 'cidade' => 'nova-odessa', 'preco' => 'gratuito' ]; // o go_to não preenche $_GET
 		try {
 			Publico::redirecionar_cidade();
 			$this->fail( 'Deveria redirecionar.' );
 		} catch ( RedirecionamentoCapturado $r ) {
 			$this->assertSame( 301, $r->status );
-			$this->assertSame( home_url( '/agenda/sumare/?preco=gratuito' ), $r->destino );
+			$this->assertSame( home_url( '/agenda/nova-odessa/?preco=gratuito' ), $r->destino );
 		}
 	}
 
@@ -217,7 +217,7 @@ class TestPublico extends AgendaTestCase {
 			$this->assertStringContainsString( $trecho, $html );
 		}
 		$this->assertStringContainsString( 'Todas as cidades', $html );
-		$this->assertStringContainsString( 'Sumaré', $html );
+		$this->assertStringContainsString( 'Nova Odessa', $html );
 	}
 
 	// --- Evento ------------------------------------------------------------
@@ -458,7 +458,7 @@ class TestPublico extends AgendaTestCase {
 		$this->assertEqualsCanonicalizing( [ 'q', 'preco', 'pagina' ], array_keys( $p ) );
 
 		preg_match_all( '/<li><a href="([^"]+)"/', $html, $abas );
-		$this->assertCount( 5, $abas[1] );
+		$this->assertCount( 4, $abas[1] );
 		foreach ( $abas[1] as $href ) {
 			$p = $this->params( $href );
 			$this->assertSame( $q, $p['q'] );
@@ -468,7 +468,7 @@ class TestPublico extends AgendaTestCase {
 
 	public function test_redirecionamento_de_cidade_mantem_q_intacto(): void {
 		$this->go_to( '/agenda/' );
-		$_GET = [ 'cidade' => 'sumare', 'q' => 'x&preco=pago #a' ];
+		$_GET = [ 'cidade' => 'nova-odessa', 'q' => 'x&preco=pago #a' ];
 		try {
 			Publico::redirecionar_cidade();
 			$this->fail( 'Deveria redirecionar.' );
@@ -490,8 +490,8 @@ class TestPublico extends AgendaTestCase {
 		$this->assertNotContains( 'home', $classes );
 		$this->assertNotContains( 'blog', $classes );
 
-		$this->go_to( '/agenda/sumare/' );
-		$this->assertContains( 'agenda-cidade-sumare', get_body_class() );
+		$this->go_to( '/agenda/nova-odessa/' );
+		$this->assertContains( 'agenda-cidade-nova-odessa', get_body_class() );
 		$this->assertFalse( is_404() );
 	}
 
@@ -583,7 +583,7 @@ class TestPublico extends AgendaTestCase {
 	// --- I7: agenda_pagina só vale nas rotas registradas --------------------
 
 	public function test_query_string_agenda_pagina_na_home_nao_sequestra(): void {
-		$this->go_to( home_url( '/?agenda_pagina=lista&agenda_cidade=sumare' ) );
+		$this->go_to( home_url( '/?agenda_pagina=lista&agenda_cidade=nova-odessa' ) );
 		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
 		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
 		$this->assertTrue( is_home() );
@@ -614,9 +614,9 @@ class TestPublico extends AgendaTestCase {
 	}
 
 	public function test_query_string_nao_troca_a_cidade_da_rota(): void {
-		$this->go_to( home_url( '/agenda/americana/?agenda_cidade=sumare' ) );
+		$this->go_to( home_url( '/agenda/americana/?agenda_cidade=nova-odessa' ) );
 		$this->assertSame( 'americana', get_query_var( 'agenda_cidade' ) );
-		$this->go_to( home_url( '/agenda/?agenda_cidade=sumare' ) );
+		$this->go_to( home_url( '/agenda/?agenda_cidade=nova-odessa' ) );
 		$this->assertSame( '', get_query_var( 'agenda_cidade' ) );
 		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
 	}

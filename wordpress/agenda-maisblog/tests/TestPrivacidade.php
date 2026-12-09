@@ -26,7 +26,7 @@ final class TestPrivacidade extends AgendaTestCase {
 			[
 				'first_name'      => 'Marilda Quintino',
 				'agenda_whatsapp' => '19987654321',
-				'agenda_cidade'   => 'sumare',
+				'agenda_cidade'   => 'nova-odessa',
 				'agenda_voce_e'   => 'artista',
 				'agenda_optin'    => 1,
 				'agenda_optin_em' => '2026-11-30 12:00:00',

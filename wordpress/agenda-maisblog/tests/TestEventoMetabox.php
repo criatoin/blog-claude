@@ -150,7 +150,7 @@ class TestEventoMetabox extends AgendaTestCase {
 		$r  = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => '' ] ), $this->curador );
 		$this->assertWPError( $r );
 		$this->assertSame( 'agenda_sem_cidade', $r->get_error_code() );
-		$r = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => [ 'americana', 'sumare' ] ] ), $this->curador );
+		$r = EventoMetabox::salvar( $id, $this->dados( [ 'cidade' => [ 'americana', 'nova-odessa' ] ] ), $this->curador );
 		$this->assertSame( 'agenda_sem_cidade', $r->get_error_code() );
 	}
 

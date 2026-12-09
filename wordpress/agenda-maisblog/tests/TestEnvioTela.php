@@ -368,13 +368,13 @@ final class TestEnvioTela extends AgendaTestCase {
 	// --- Local ---------------------------------------------------------------------------
 
 	public function test_select_de_locais_so_tem_publicados_e_sem_endereco(): void {
-		$this->criar_local( 'Casa Publicada', 'sumare', 'publish', [ '_agenda_rua' => 'Rua Secreta', '_agenda_numero' => '777', '_agenda_cep' => '13400-000' ] );
-		$this->criar_local( 'Casa Pendente', 'sumare', 'pending' );
-		$this->criar_local( 'Casa Rascunho', 'sumare', 'draft' );
-		$mesclado = $this->criar_local( 'Casa Mesclada', 'sumare', 'publish', [ '_agenda_mesclado_em' => $this->local ] );
+		$this->criar_local( 'Casa Publicada', 'nova-odessa', 'publish', [ '_agenda_rua' => 'Rua Secreta', '_agenda_numero' => '777', '_agenda_cep' => '13400-000' ] );
+		$this->criar_local( 'Casa Pendente', 'nova-odessa', 'pending' );
+		$this->criar_local( 'Casa Rascunho', 'nova-odessa', 'draft' );
+		$mesclado = $this->criar_local( 'Casa Mesclada', 'nova-odessa', 'publish', [ '_agenda_mesclado_em' => $this->local ] );
 		$html = $this->abrir();
 		$this->assertStringContainsString( 'Casa Publicada', $html );
-		$this->assertStringContainsString( 'Sumaré', $html );
+		$this->assertStringContainsString( 'Nova Odessa', $html );
 		$this->assertStringContainsString( 'Teatro Municipal', $html );
 		$this->assertStringContainsString( 'value="' . $this->local . '"', $html );
 		foreach ( [ 'Casa Pendente', 'Casa Rascunho', 'Casa Mesclada', 'Rua Secreta', '13400-000', '777' ] as $nao ) {
@@ -407,18 +407,18 @@ final class TestEnvioTela extends AgendaTestCase {
 
 	public function test_cidade_do_evento_alinha_com_a_do_local_novo(): void {
 		$destino = $this->postar(
-			$this->agenda_valida( [ 'local_id' => 'novo', 'novo_local' => [ 'nome' => 'Praça Sumareense', 'rua' => 'Rua A', 'numero' => '1', 'bairro' => 'Centro', 'cidade' => 'sumare' ] ] ),
+			$this->agenda_valida( [ 'local_id' => 'novo', 'novo_local' => [ 'nome' => 'Praça Sumareense', 'rua' => 'Rua A', 'numero' => '1', 'bairro' => 'Centro', 'cidade' => 'nova-odessa' ] ] ),
 			[],
 			[ 'agenda_capa' => $this->arquivo() ]
 		);
 		$id = $this->id_do_evento( (string) $destino );
-		$this->assertSame( [ 'sumare' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
+		$this->assertSame( [ 'nova-odessa' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
 	}
 
 	public function test_cidade_do_evento_vem_do_local_publicado(): void {
-		$sumare = $this->criar_local( 'Casa Sumaré', 'sumare' );
-		$id     = $this->id_do_evento( (string) $this->postar( $this->agenda_valida( [ 'local_id' => (string) $sumare ] ), [], [ 'agenda_capa' => $this->arquivo() ] ) );
-		$this->assertSame( [ 'sumare' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
+		$odessa = $this->criar_local( 'Casa Nova Odessa', 'nova-odessa' );
+		$id     = $this->id_do_evento( (string) $this->postar( $this->agenda_valida( [ 'local_id' => (string) $odessa ] ), [], [ 'agenda_capa' => $this->arquivo() ] ) );
+		$this->assertSame( [ 'nova-odessa' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
 	}
 
 	public function test_local_novo_incompleto_volta_com_erro_no_campo_do_local(): void {
@@ -671,11 +671,11 @@ final class TestEnvioTela extends AgendaTestCase {
 	public function test_locais_mesclados_nao_gastam_vagas_do_limite_e_o_selecionado_sempre_aparece(): void {
 		add_filter( 'agenda_maisblog_envio_max_locais', static fn() => 2 );
 		foreach ( [ 'Aaa Mesclado 1', 'Aaa Mesclado 2', 'Aaa Mesclado 3' ] as $nome ) {
-			$this->criar_local( $nome, 'sumare', 'publish', [ '_agenda_mesclado_em' => $this->local ] );
+			$this->criar_local( $nome, 'nova-odessa', 'publish', [ '_agenda_mesclado_em' => $this->local ] );
 		}
-		$this->criar_local( 'Zeta 1', 'sumare' );
-		$this->criar_local( 'Zeta 2', 'sumare' );
-		$ultimo = $this->criar_local( 'Zeta 3', 'sumare' );
+		$this->criar_local( 'Zeta 1', 'nova-odessa' );
+		$this->criar_local( 'Zeta 2', 'nova-odessa' );
+		$ultimo = $this->criar_local( 'Zeta 3', 'nova-odessa' );
 		$html   = EnvioVista::render( [], [], 0 );
 		$this->assertStringContainsString( 'Teatro Municipal', $html, 'os mesclados não ocupam as 2 vagas' );
 		$this->assertStringContainsString( 'Zeta 1', $html );

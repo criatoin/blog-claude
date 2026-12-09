@@ -151,11 +151,11 @@ class TestLocais extends AgendaTestCase {
 		update_post_meta( $id, '_agenda_cep', '13465000' );
 		update_post_meta( $id, '_agenda_rua', 'Rua Secreta' );
 		update_post_meta( $id, '_agenda_numero', '77' );
-		wp_set_object_terms( $id, 'sumare', 'agenda_cidade' );
+		wp_set_object_terms( $id, 'nova-odessa', 'agenda_cidade' );
 		$r = Locais::buscar( 'casa' );
 		$this->assertSame( [ 'id', 'nome', 'cidade' ], array_keys( $r[0] ) );
 		$this->assertSame( 'Casa de Shows', $r[0]['nome'] );
-		$this->assertSame( 'Sumaré', $r[0]['cidade'] );
+		$this->assertSame( 'Nova Odessa', $r[0]['cidade'] );
 		$this->assertStringNotContainsString( 'Secreta', (string) wp_json_encode( $r ) );
 	}
 
@@ -210,7 +210,7 @@ class TestLocais extends AgendaTestCase {
 
 	/* --------------------------- aprovar_pendente --------------------- */
 
-	private function pendente( string $titulo = 'Local Novo', array $cidades = [ 'sumare' ], string $status = 'pending' ): int {
+	private function pendente( string $titulo = 'Local Novo', array $cidades = [ 'nova-odessa' ], string $status = 'pending' ): int {
 		$id = $this->local( $titulo, $status );
 		if ( $cidades ) {
 			wp_set_object_terms( $id, $cidades, 'agenda_cidade' );
@@ -240,7 +240,7 @@ class TestLocais extends AgendaTestCase {
 	}
 
 	public function test_aprovar_pendente_exige_uma_cidade(): void {
-		foreach ( [ [], [ 'sumare', 'americana' ] ] as $cidades ) {
+		foreach ( [ [], [ 'nova-odessa', 'americana' ] ] as $cidades ) {
 			$id = $this->pendente( 'X' . count( $cidades ), $cidades );
 			$r  = Locais::aprovar_pendente( $id, $this->curador );
 			$this->assertWPError( $r );
@@ -273,8 +273,8 @@ class TestLocais extends AgendaTestCase {
 		$evento = Fabrica::evento( [ 'status' => 'pending' ] );
 		$casos  = [
 			'evento'    => $evento,
-			'lixeira'   => $this->pendente( 'Lixo', [ 'sumare' ], 'trash' ),
-			'rascunho'  => $this->pendente( 'Rasc', [ 'sumare' ], 'draft' ),
+			'lixeira'   => $this->pendente( 'Lixo', [ 'nova-odessa' ], 'trash' ),
+			'rascunho'  => $this->pendente( 'Rasc', [ 'nova-odessa' ], 'draft' ),
 			'inexiste'  => 999999,
 			'zero'      => 0,
 		];
@@ -453,10 +453,10 @@ class TestLocais extends AgendaTestCase {
 
 		$_POST = [];
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
-		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'sumare', 'rua' => 'Rua A', 'bairro' => 'Centro' ] );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'nova-odessa', 'rua' => 'Rua A', 'bairro' => 'Centro' ] );
 		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
 		$this->assertSame( 'publish', get_post_status( $id ) );
-		$this->assertSame( 'sumare', wp_get_object_terms( $id, 'agenda_cidade' )[0]->slug );
+		$this->assertSame( 'nova-odessa', wp_get_object_terms( $id, 'agenda_cidade' )[0]->slug );
 		$this->assertSame( 'Rua A', get_post_meta( $id, '_agenda_rua', true ) );
 		$this->assertSame( 'Centro', get_post_meta( $id, '_agenda_bairro', true ) );
 	}
@@ -477,13 +477,13 @@ class TestLocais extends AgendaTestCase {
 
 	public function test_salvar_sem_nonce_ou_sem_cap_nao_faz_nada(): void {
 		$id = $this->local( 'Intocado' );
-		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'sumare', 'rua' => 'X' ] );
+		$this->preparar_save( $id, $this->curador, [ 'cidade' => 'nova-odessa', 'rua' => 'X' ] );
 		unset( $_POST[ LocalMetabox::NONCE_CAMPO ] );
 		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
 		$this->assertSame( '', get_post_meta( $id, '_agenda_rua', true ) );
 
 		$org = self::factory()->user->create( [ 'role' => 'agenda_organizador' ] );
-		$this->preparar_save( $id, $org, [ 'cidade' => 'sumare', 'rua' => 'X' ] );
+		$this->preparar_save( $id, $org, [ 'cidade' => 'nova-odessa', 'rua' => 'X' ] );
 		LocalMetabox::ao_salvar_post( $id, get_post( $id ) );
 		$this->assertSame( '', get_post_meta( $id, '_agenda_rua', true ) );
 	}
@@ -529,7 +529,7 @@ class TestLocais extends AgendaTestCase {
 	public function test_guarda_publicacao_local_com_cidade_permite(): void {
 		$this->contexto_externo();
 		$id = $this->local( 'Com Cidade Guarda', 'draft' );
-		wp_set_object_terms( $id, 'sumare', 'agenda_cidade' );
+		wp_set_object_terms( $id, 'nova-odessa', 'agenda_cidade' );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		$this->assertSame( 'publish', get_post_status( $id ) );
 	}
@@ -537,7 +537,7 @@ class TestLocais extends AgendaTestCase {
 	public function test_guarda_local_com_duas_cidades_volta_para_rascunho(): void {
 		$this->contexto_externo();
 		$id = $this->local( 'Duas Cidades', 'draft' );
-		wp_set_object_terms( $id, [ 'sumare', 'americana' ], 'agenda_cidade' );
+		wp_set_object_terms( $id, [ 'nova-odessa', 'americana' ], 'agenda_cidade' );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		$this->assertSame( 'draft', get_post_status( $id ) );
 	}

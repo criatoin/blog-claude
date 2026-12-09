@@ -52,11 +52,11 @@ class TestConsulta extends AgendaTestCase {
 	public function test_filtro_cidade_categoria_preco(): void {
 		$regra = $this->unico( '2026-12-10' );
 		$a     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'americana', 'categoria' => 'musica', 'gratuito' => true ] );
-		$b     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'sumare', 'categoria' => 'teatro', 'gratuito' => false ] );
+		$b     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'nova-odessa', 'categoria' => 'teatro', 'gratuito' => false ] );
 		$c     = Fabrica::evento( [ 'regra' => $regra, 'cidade' => 'americana', 'categoria' => 'teatro', 'gratuito' => false ] );
 
 		$this->assertEqualsCanonicalizing( [ $a, $c ], $this->ids( $this->consulta( [ 'cidade' => 'americana' ] ) ) );
-		$this->assertSame( [ $b ], $this->ids( $this->consulta( [ 'cidade' => 'sumare' ] ) ) );
+		$this->assertSame( [ $b ], $this->ids( $this->consulta( [ 'cidade' => 'nova-odessa' ] ) ) );
 		$this->assertEqualsCanonicalizing( [ $b, $c ], $this->ids( $this->consulta( [ 'categoria' => 'teatro' ] ) ) );
 		$this->assertSame( [ $a ], $this->ids( $this->consulta( [ 'preco' => 'gratuito' ] ) ) );
 		$this->assertEqualsCanonicalizing( [ $b, $c ], $this->ids( $this->consulta( [ 'preco' => 'pago' ] ) ) );

@@ -148,7 +148,7 @@ class TestTipos extends AgendaTestCase {
 	public function test_curador_nao_edita_nem_apaga_cidade_mas_atribui(): void {
 		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
 		wp_set_current_user( $curador );
-		$cidade = (int) get_term_by( 'slug', 'sumare', 'agenda_cidade' )->term_id;
+		$cidade = (int) get_term_by( 'slug', 'nova-odessa', 'agenda_cidade' )->term_id;
 		$this->assertFalse( current_user_can( 'delete_term', $cidade ) );
 		$this->assertFalse( current_user_can( 'edit_term', $cidade ) );
 		$this->assertTrue( current_user_can( 'assign_term', $cidade ) );
@@ -163,8 +163,8 @@ class TestTipos extends AgendaTestCase {
 	public function test_curador_atribui_cidade_pelo_salvamento_do_evento(): void {
 		$curador = self::factory()->user->create( [ 'role' => 'agenda_curador' ] );
 		wp_set_current_user( $curador );
-		$id = Fabrica::evento( [ 'cidade' => 'sumare' ] );
-		$this->assertSame( [ 'sumare' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
+		$id = Fabrica::evento( [ 'cidade' => 'nova-odessa' ] );
+		$this->assertSame( [ 'nova-odessa' ], wp_get_object_terms( $id, 'agenda_cidade', [ 'fields' => 'slugs' ] ) );
 	}
 
 	public function test_curador_gerencia_categorias(): void {
@@ -187,7 +187,7 @@ class TestTipos extends AgendaTestCase {
 		\MaisBlog\Agenda\Tipos::registrar();
 		\MaisBlog\Agenda\Publico::registrar_rotas();
 		flush_rewrite_rules();
-		$this->go_to( '/agenda/cidade/sumare/' );
+		$this->go_to( '/agenda/cidade/nova-odessa/' );
 		$this->assertTrue( is_404() );
 		$this->assertFalse( is_tax() );
 	}
