@@ -173,6 +173,7 @@ final class Publico {
 		$wp_query->max_num_pages = 0;
 		status_header( 404 );
 		nocache_headers();
+		do_action( 'agenda_maisblog_sem_cache' );
 	}
 
 	private static function e_lista(): bool {
@@ -216,8 +217,10 @@ final class Publico {
 			$wp_query->set_404();
 			status_header( 404 );
 			nocache_headers();
+			do_action( 'agenda_maisblog_sem_cache' );
 			return;
 		}
+		do_action( 'agenda_maisblog_sem_cache' ); // arquivo gerado na hora: nunca em cache de página
 		foreach ( Ics::cabecalhos( $id ) as $nome => $valor ) {
 			header( $nome . ': ' . $valor );
 		}
@@ -344,6 +347,7 @@ final class Publico {
 		$wp_query->set_404();
 		status_header( 404 );
 		nocache_headers();
+		do_action( 'agenda_maisblog_sem_cache' );
 	}
 
 	// --- Template, título, CSS ---------------------------------------------

@@ -81,8 +81,11 @@
 .agenda__filtros button { min-height: var(--agenda-toque); padding: 0 24px; background: var(--agenda-roxo); color: var(--agenda-sobre-escuro); border: 0; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
 .agenda__contagem { color: var(--agenda-mudo); font-size: .875rem; margin: 0 0 var(--agenda-esp-2); }
 
+/* datas por extenso: só a primeira letra maiúscula (capitalize faria "19 De Dezembro") */
+.agenda__dia::first-letter, .agenda__mes-titulo::first-letter, .agenda__col h3::first-letter { text-transform: uppercase; }
+
 /* grupos por dia e cartões */
-.agenda__dia { font-size: 1.25rem; text-transform: capitalize; color: var(--agenda-grafite); margin: var(--agenda-esp-4) 0 var(--agenda-esp-3); }
+.agenda__dia { font-size: 1.25rem; color: var(--agenda-grafite); margin: var(--agenda-esp-4) 0 var(--agenda-esp-3); }
 .agenda__cards { display: grid; gap: var(--agenda-esp-3); grid-template-columns: 1fr; }
 .agenda__card { --agenda-cat-bg: var(--agenda-grafite); --agenda-cat-fg: var(--agenda-sobre-escuro); display: flex; flex-direction: column; background: var(--agenda-fundo); border: 1px solid var(--agenda-linha); border-radius: var(--agenda-raio); overflow: hidden; box-shadow: var(--agenda-sombra); transition: transform .15s, box-shadow .15s; }
 @media (hover: hover) { .agenda__card:hover { transform: translateY(-2px); box-shadow: var(--agenda-sombra-hover); } }
@@ -179,7 +182,7 @@
 
 /* calendário: mês e semana */
 .agenda__mes-topo { display: flex; align-items: center; justify-content: space-between; margin: var(--agenda-esp-3) 0 var(--agenda-esp-2); }
-.agenda__mes-titulo { margin: 0; font-size: 1.25rem; text-transform: capitalize; color: var(--agenda-grafite); }
+.agenda__mes-titulo { margin: 0; font-size: 1.25rem; color: var(--agenda-grafite); }
 .agenda__nav { display: inline-flex; align-items: center; justify-content: center; min-width: var(--agenda-toque); min-height: var(--agenda-toque); border: 2px solid var(--agenda-linha); border-radius: 999px; background: var(--agenda-fundo); color: var(--agenda-grafite); font-size: 1.25rem; text-decoration: none; }
 .agenda__nav--off { opacity: .35; }
 .agenda__aviso-corte { margin: 0 0 var(--agenda-esp-2); padding: var(--agenda-esp-2) 12px; background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio-p); font-size: .875rem; }
@@ -198,7 +201,7 @@
 .agenda__semana-colunas { display: grid; gap: 12px; grid-template-columns: 1fr; }
 .agenda__col { padding: 10px; background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio); }
 .agenda__col--hoje { outline: 2px solid var(--agenda-rosa); }
-.agenda__col h3 { margin: 0 0 var(--agenda-esp-2); font-size: .875rem; text-transform: capitalize; }
+.agenda__col h3 { margin: 0 0 var(--agenda-esp-2); font-size: .875rem; }
 .agenda__col h3 a { color: var(--agenda-grafite); text-decoration: none; }
 .agenda__col .agenda__grade-evento { margin-bottom: 4px; padding: 4px 6px; white-space: normal; }
 .agenda__col-vazio { margin: 0; font-size: .8125rem; color: var(--agenda-mudo); }

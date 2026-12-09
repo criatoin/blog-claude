@@ -1,58 +1,68 @@
 <?php
 namespace MaisBlog\Agenda\Integracoes;
 
-use MaisBlog\Agenda\Tipos;
+use MaisBlog\Agenda\Cron;
+use MaisBlog\Agenda\Publico;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Integração com o WP Rocket (se estiver ativo): páginas pessoais e o .ics ficam fora do cache e, quando um
- * evento muda, só as páginas que o mostram são limpas. Sem o WP Rocket nada aqui faz nada. As páginas da
- * comunidade já mandam cabeçalhos sem cache e DONOTCACHEPAGE (Paginas::sem_cache); esta é a segunda camada.
+ * Integração com o LiteSpeed Cache (o cache do site na Hostinger). O LiteSpeed expõe a API por ações
+ * `litespeed_*`; sem o plugin ninguém as escuta e nada aqui faz nada.
+ *
+ * - Páginas pessoais (entrar/enviar/meus-eventos), o .ics e os 404 da agenda: nunca em cache.
+ * - Lista, páginas de cidade, evento e local: ganham a tag `agenda` e valem só até a meia-noite (a lista
+ *   mostra "hoje" e a semana; o padrão do LiteSpeed, uma semana, mostraria o dia errado).
+ * - Evento mudou (aprovado, cancelado, lixeira, edição) ou rodou a tarefa diária: limpa a tag inteira.
+ *
+ * As páginas da comunidade também definem DONOTCACHEPAGE (Paginas::sem_cache) para outros plugins de cache.
  */
 final class Cache {
 
-	/** Padrões (regex, como o WP Rocket espera) que nunca entram no cache. */
-	public const EXCLUIR = [
-		'/agenda/(entrar|enviar|meus-eventos)/(.*)',
-		'/agenda/evento/(.*)/ics/?',
-	];
+	public const TAG = 'agenda';
 
 	public static function iniciar(): void {
-		add_filter( 'rocket_cache_reject_uri', [ self::class, 'uris_fora_do_cache' ] );
+		add_action( 'agenda_maisblog_sem_cache', [ self::class, 'nao_guardar' ] );
+		add_action( 'template_redirect', [ self::class, 'marcar' ], 20 );
 		add_action( 'agenda_maisblog_conteudo_mudou', [ self::class, 'limpar' ] );
+		add_action( Cron::HOOK, [ self::class, 'limpar_tudo' ], 99 );
 	}
 
-	/**
-	 * @param mixed $uris Lista atual do WP Rocket.
-	 * @return array
-	 */
-	public static function uris_fora_do_cache( $uris ): array {
-		$uris = is_array( $uris ) ? $uris : [];
-		foreach ( self::EXCLUIR as $padrao ) {
-			if ( ! in_array( $padrao, $uris, true ) ) {
-				$uris[] = $padrao;
+	public static function nao_guardar(): void {
+		do_action( 'litespeed_control_set_nocache', 'agenda-maisblog: pagina pessoal ou resposta privada' );
+	}
+
+	/** Tela pública da agenda: tag para a limpeza e validade até a virada do dia. */
+	public static function marcar(): void {
+		if ( is_404() ) {
+			// 404 de evento/local não publicado ou de .ics: não guardar (depois da aprovação o endereço passa a existir).
+			$tipos = array_intersect( (array) get_query_var( 'post_type' ), [ 'agenda_evento', 'agenda_local' ] );
+			if ( $tipos || '1' === (string) get_query_var( 'agenda_ics' ) ) {
+				self::nao_guardar();
 			}
-		}
-		return $uris;
-	}
-
-	/** Limpa o evento, o local dele, /agenda/ e a página de cada cidade. */
-	public static function limpar( int $evento_id ): void {
-		if ( ! function_exists( 'rocket_clean_post' ) ) {
 			return;
 		}
-		rocket_clean_post( $evento_id );
-		$local = (int) get_post_meta( $evento_id, '_agenda_local_id', true );
-		if ( $local > 0 ) {
-			rocket_clean_post( $local );
+		if ( '' !== Publico::pagina_comunidade() ) {
+			return;
 		}
-		if ( function_exists( 'rocket_clean_files' ) ) {
-			$urls = [ home_url( '/agenda/' ) ];
-			foreach ( array_keys( Tipos::CIDADES ) as $slug ) {
-				$urls[] = home_url( '/agenda/' . $slug . '/' );
-			}
-			rocket_clean_files( $urls );
+		if ( ! Publico::e_pagina_agenda() && ! is_singular( [ 'agenda_evento', 'agenda_local' ] ) ) {
+			return;
 		}
+		do_action( 'litespeed_tag_add', self::TAG );
+		do_action( 'litespeed_control_set_ttl', self::segundos_ate_meia_noite( new \DateTimeImmutable( 'now', wp_timezone() ) ), 'agenda-maisblog: muda na virada do dia' );
+	}
+
+	public static function segundos_ate_meia_noite( \DateTimeImmutable $agora ): int {
+		return $agora->modify( 'tomorrow' )->getTimestamp() - $agora->getTimestamp();
+	}
+
+	/** Limpa toda página da agenda (lista, cidades, eventos, locais) e o que o LiteSpeed marcou com o post. */
+	public static function limpar( int $evento_id ): void {
+		self::limpar_tudo();
+		do_action( 'litespeed_purge_post', $evento_id );
+	}
+
+	public static function limpar_tudo(): void {
+		do_action( 'litespeed_purge', self::TAG );
 	}
 }

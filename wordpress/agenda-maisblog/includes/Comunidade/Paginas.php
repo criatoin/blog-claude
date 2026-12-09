@@ -58,7 +58,7 @@ final class Paginas {
 	}
 
 	/**
-	 * Plugins de cache de página (WP Rocket e outros) respeitam a constante e não leem os cabeçalhos.
+	 * Vários plugins de cache de página respeitam a constante e não leem os cabeçalhos.
 	 * O filtro é o ponto de teste: devolver false impede o define (uma constante vaza para o processo todo).
 	 */
 	public static function definir_nao_cachear(): void {
