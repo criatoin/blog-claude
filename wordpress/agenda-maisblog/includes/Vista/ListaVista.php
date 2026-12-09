@@ -50,7 +50,8 @@ final class ListaVista {
 	/** Convite aberto: qualquer pessoa envia um evento (entra com código por e-mail) e a curadoria aprova. */
 	private static function chamada(): string {
 		return '<p class="agenda__chamada"><span>' . esc_html__( 'Vai rolar um evento na região?', 'agenda-maisblog' ) . '</span> '
-			. '<a class="agenda__botao" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Divulgue grátis na agenda', 'agenda-maisblog' ) . '</a></p>';
+			. '<a class="agenda__botao" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Divulgue grátis na agenda', 'agenda-maisblog' ) . '</a> '
+			. '<a class="agenda__chamada-link" href="' . esc_url( Links::como_divulgar() ) . '">' . esc_html__( 'Como funciona', 'agenda-maisblog' ) . '</a></p>';
 	}
 
 	/** Vitrine do topo (destaque regional e de cidade); some quando nenhum casa com os filtros. */

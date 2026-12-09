@@ -269,7 +269,7 @@ class TestOrganizador extends AgendaTestCase {
 			do_action( 'admin_init' );
 			$this->fail( 'Deveria ter redirecionado.' );
 		} catch ( SaiuException $e ) {
-			$this->assertSame( Links::meus_eventos(), $this->destino );
+			$this->assertSame( Links::meus_eventos( [ 'painel' => '1' ] ), $this->destino );
 		}
 
 		// Organizador que também é assinante continua sem painel.
@@ -281,7 +281,37 @@ class TestOrganizador extends AgendaTestCase {
 			Organizador::bloquear_painel();
 			$this->fail( 'Deveria ter redirecionado.' );
 		} catch ( SaiuException $e ) {
-			$this->assertSame( Links::meus_eventos(), $this->destino );
+			$this->assertSame( Links::meus_eventos( [ 'painel' => '1' ] ), $this->destino );
+		}
+	}
+
+	public function test_organizador_no_painel_volta_com_o_caminho_pedido(): void {
+		wp_set_current_user( Fabrica::organizador() );
+		set_current_screen( 'dashboard' );
+		$antes = $_SERVER['REQUEST_URI'] ?? null;
+		$_SERVER['REQUEST_URI'] = '/wp-admin/post.php?post=5&action=edit';
+		try {
+			Organizador::bloquear_painel();
+			$this->fail( 'Deveria ter redirecionado.' );
+		} catch ( SaiuException $e ) {
+			$this->assertSame( Links::meus_eventos( [ 'painel' => '1', 'ir' => '/wp-admin/post.php?post=5&action=edit' ] ), $this->destino );
+			$this->assertStringContainsString( 'ir=' . rawurlencode( '/wp-admin/post.php?post=5&action=edit' ), (string) $this->destino );
+		}
+		// Caminho fora do painel ou protocolo-relativo: só o aviso, sem destino.
+		foreach ( [ '/outra-pagina/', '//evil.example/wp-admin/x' ] as $uri ) {
+			$this->destino          = null;
+			$_SERVER['REQUEST_URI'] = $uri;
+			try {
+				Organizador::bloquear_painel();
+				$this->fail( 'Deveria ter redirecionado.' );
+			} catch ( SaiuException $e ) {
+				$this->assertSame( Links::meus_eventos( [ 'painel' => '1' ] ), $this->destino, $uri );
+			}
+		}
+		if ( null === $antes ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		} else {
+			$_SERVER['REQUEST_URI'] = $antes;
 		}
 	}
 

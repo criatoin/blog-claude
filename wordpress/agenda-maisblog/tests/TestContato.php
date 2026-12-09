@@ -6,7 +6,7 @@ use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Emails;
 
 /**
- * Contato da curadoria (MVP): a linha "Precisa cancelar ou mudar algo?" da confirmação e dos e-mails.
+ * Contato da curadoria (MVP): a linha "Precisa mudar ou cancelar algo?" da confirmação e dos e-mails.
  */
 final class TestContato extends AgendaTestCase {
 
@@ -20,17 +20,31 @@ final class TestContato extends AgendaTestCase {
 		$admin = (string) get_option( 'admin_email' );
 		$this->assertSame( '', Contato::whatsapp() );
 		$this->assertSame( $admin, Contato::email() );
-		$this->assertSame( 'Precisa cancelar ou mudar algo? Fale com a gente: ' . $admin . '.', Contato::linha() );
+		$this->assertSame( 'Precisa mudar ou cancelar algo? Mande um e-mail para ' . $admin . '.', Contato::linha() );
 		$this->assertStringContainsString( 'href="mailto:' . $admin . '"', Contato::linha_html() );
 		$this->assertStringNotContainsString( 'wa.me', Contato::linha_html() );
 	}
 
-	public function test_whatsapp_valido_vira_link_wa_me_e_vence_o_email(): void {
+	public function test_whatsapp_configurado_nunca_aparece_so_o_email(): void {
 		add_filter( 'agenda_maisblog_contato_whatsapp', static fn() => '(19) 99999-8888' );
-		$this->assertSame( '5519999998888', Contato::whatsapp() );
-		$this->assertStringContainsString( 'href="https://wa.me/5519999998888"', Contato::linha_html() );
-		$this->assertStringNotContainsString( 'mailto:', Contato::linha_html() );
-		$this->assertStringContainsString( 'WhatsApp +5519999998888', Contato::linha() );
+		add_filter( 'agenda_maisblog_contato_email', static fn() => 'curadoria@example.org' );
+		$this->assertSame( '5519999998888', Contato::whatsapp() ); // a configuração continua válida, só não é exibida
+		foreach ( [ Contato::linha(), Contato::linha_html() ] as $saida ) {
+			$this->assertStringContainsString( 'curadoria@example.org', $saida );
+			$this->assertStringNotContainsString( 'WhatsApp', $saida );
+			$this->assertStringNotContainsString( 'wa.me', $saida );
+			$this->assertStringNotContainsString( '5519999998888', $saida );
+		}
+		$this->assertStringContainsString( 'href="mailto:curadoria@example.org"', Contato::linha_html() );
+		$this->assertStringContainsString( 'agenda-contato__link', Contato::linha_html() );
+	}
+
+	public function test_whatsapp_sem_email_valido_cai_na_frase_de_resposta(): void {
+		add_filter( 'agenda_maisblog_contato_whatsapp', static fn() => '(19) 99999-8888' );
+		add_filter( 'agenda_maisblog_contato_email', static fn() => '' );
+		$this->assertSame( 'Precisa mudar ou cancelar algo? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
+		$this->assertStringNotContainsString( 'wa.me', Contato::linha_html() );
+		$this->assertStringNotContainsString( 'href=', Contato::linha_html() );
 	}
 
 	public function test_valores_invalidos_sao_descartados_e_html_escapa(): void {
@@ -41,7 +55,7 @@ final class TestContato extends AgendaTestCase {
 		$html = Contato::linha_html();
 		$this->assertStringNotContainsString( '<script', $html );
 		$this->assertStringNotContainsString( 'href=', $html );
-		$this->assertSame( 'Precisa cancelar ou mudar algo? Fale com a gente.', Contato::linha() );
+		$this->assertSame( 'Precisa mudar ou cancelar algo? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
 	}
 
 	public function test_emails_recebido_e_aprovado_trazem_a_linha_de_contato(): void {
@@ -59,7 +73,24 @@ final class TestContato extends AgendaTestCase {
 		$this->assertStringNotContainsString( 'Ver meus eventos', $mails[0]['message'] );
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $mails[0]['message'] );
 		foreach ( $mails as $m ) {
-			$this->assertStringContainsString( 'Precisa cancelar ou mudar algo? Fale com a gente: curadoria@example.org.', $m['message'] );
+			$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para curadoria@example.org.', $m['message'] );
 		}
+	}
+
+	public function test_email_recebido_so_avisa_pagamento_quando_pago(): void {
+		$this->capturar_emails();
+		$autor = Fabrica::organizador();
+		$pago  = Fabrica::evento( [ 'status' => 'pending' ] );
+		$livre = Fabrica::evento( [ 'status' => 'pending' ] );
+		wp_update_post( [ 'ID' => $pago, 'post_author' => $autor ] );
+		wp_update_post( [ 'ID' => $livre, 'post_author' => $autor ] );
+		update_post_meta( $pago, '_agenda_gratuito', '0' );
+		update_post_meta( $livre, '_agenda_gratuito', '1' );
+		Emails::evento_recebido( $pago );
+		Emails::evento_recebido( $livre );
+		$mails = $this->emails();
+		$this->assertCount( 2, $mails );
+		$this->assertStringContainsString( 'dados para pagamento', $mails[0]['message'] );
+		$this->assertStringNotContainsString( 'dados para pagamento', $mails[1]['message'] );
 	}
 }

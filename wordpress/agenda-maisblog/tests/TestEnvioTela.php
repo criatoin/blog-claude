@@ -291,7 +291,7 @@ final class TestEnvioTela extends AgendaTestCase {
 		add_filter( 'agenda_maisblog_contato_email', static fn() => 'fale@example.org' );
 		$id = $this->id_do_evento( (string) $this->postar( $this->agenda_valida(), [], [ 'agenda_capa' => $this->arquivo() ] ) );
 		$html = $this->abrir( '?enviado=' . $id );
-		$this->assertStringContainsString( 'Precisa cancelar ou mudar algo? Fale com a gente', $html );
+		$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para', $html );
 		$this->assertStringContainsString( 'mailto:fale@example.org', $html );
 	}
 
@@ -694,9 +694,78 @@ final class TestEnvioTela extends AgendaTestCase {
 		$this->despachar();
 		$html = Paginas::render( 'meus-eventos' );
 		$this->assertStringContainsString( 'em breve', strtolower( $html ) );
-		$this->assertStringContainsString( 'Precisa cancelar ou mudar algo? Fale com a gente', $html );
+		$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para', $html );
 		$this->assertStringContainsString( 'mailto:fale@example.org', $html );
 		$this->assertStringNotContainsString( 'Meu Evento Listável', $html );
 		$this->assertStringContainsString( Links::enviar(), $html ); // o caminho para enviar outro evento
+	}
+
+	public function test_em_breve_com_painel_avisa_e_oferece_sair(): void {
+		wp_set_current_user( $this->org );
+		$email = (string) wp_get_current_user()->user_email;
+		$html  = EnvioVista::em_breve( true, '/wp-admin/post.php?post=5&action=edit' );
+		$this->assertStringContainsString( 'agenda-form__aviso--info', $html );
+		$this->assertStringContainsString( 'Você está conectado como organizador (' . $email . ')', $html );
+		$this->assertStringContainsString( 'Sair e entrar na conta da equipe', $html );
+		$this->assertLessThan( strpos( $html, 'Em breve' ), strpos( $html, 'agenda-form__aviso--info' ) );
+		$this->assertTrue( 1 === preg_match( '/href="([^"]*)"[^>]*>Sair e entrar/', $html, $m ) );
+		$href = html_entity_decode( $m[1] );
+		$this->assertStringContainsString( 'action=logout', $href );
+		parse_str( (string) wp_parse_url( $href, PHP_URL_QUERY ), $q );
+		$this->assertSame( wp_login_url( admin_url( 'post.php?post=5&action=edit' ) ), $q['redirect_to'] ?? '' );
+	}
+
+	public function test_em_breve_com_painel_rejeita_destinos_externos(): void {
+		wp_set_current_user( $this->org );
+		foreach ( [ 'https://evil.example/x', '//evil.example', '/wp-admin//x', "/wp-admin/a\nb", '/wp-admin/' . str_repeat( 'a', 600 ), '' ] as $ir ) {
+			$html = EnvioVista::em_breve( true, $ir );
+			$this->assertTrue( 1 === preg_match( '/href="([^"]*)"[^>]*>Sair e entrar/', $html, $m ) );
+			parse_str( (string) wp_parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
+			$this->assertSame( wp_login_url( admin_url() ), $q['redirect_to'] ?? '', $ir );
+			$this->assertStringNotContainsString( 'evil.example', $html );
+		}
+	}
+
+	public function test_em_breve_sem_parametros_nao_mostra_aviso(): void {
+		$this->assertStringNotContainsString( 'agenda-form__aviso--info', EnvioVista::em_breve() );
+		$this->assertStringNotContainsString( 'Sair e entrar', EnvioVista::em_breve() );
+	}
+
+	public function test_conta_atual_vazia_deslogado_e_com_logout_logado(): void {
+		wp_set_current_user( 0 );
+		$this->assertSame( '', EnvioVista::conta_atual() );
+		wp_set_current_user( $this->org );
+		$email = (string) wp_get_current_user()->user_email;
+		$html  = EnvioVista::conta_atual();
+		$this->assertStringContainsString( '<p class="agenda-conta">', $html );
+		$this->assertStringContainsString( '<strong>' . esc_html( $email ) . '</strong>', $html );
+		$this->assertStringContainsString( esc_url( Links::meus_eventos() ), $html );
+		$this->assertTrue( 1 === preg_match( '/href="([^"]*)">Sair/', $html, $m ) );
+		parse_str( (string) wp_parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
+		$this->assertStringContainsString( 'action=logout', html_entity_decode( $m[1] ) );
+		$this->assertSame( home_url( '/agenda/' ), $q['redirect_to'] ?? '' );
+	}
+
+	public function test_conta_atual_escapa_email_hostil(): void {
+		$id = $this->factory()->user->create();
+		global $wpdb;
+		$wpdb->update( $wpdb->users, [ 'user_email' => 'a"><script>@x.org' ], [ 'ID' => $id ] );
+		clean_user_cache( $id );
+		wp_set_current_user( $id );
+		$html = EnvioVista::conta_atual();
+		$this->assertStringNotContainsString( '<script', $html );
+		$this->assertStringContainsString( '&lt;script&gt;', $html );
+	}
+
+	public function test_formulario_tem_bloco_pago_com_aviso_da_taxa(): void {
+		$html = EnvioVista::render( [], [], 0 );
+		$this->assertStringContainsString( 'data-agenda-pago', $html );
+		$this->assertStringContainsString( 'custa o valor de um ingresso inteira', $html );
+		$this->assertStringContainsString( 'dados para pagamento', $html );
+	}
+
+	public function test_confirmacao_avisa_pagamento_so_quando_pago(): void {
+		$this->assertStringContainsString( 'enviaremos por e-mail os dados para pagamento', EnvioVista::confirmacao( 'X', true ) );
+		$this->assertStringNotContainsString( 'dados para pagamento', EnvioVista::confirmacao( 'X' ) );
 	}
 }

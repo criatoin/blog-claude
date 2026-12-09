@@ -1,0 +1,82 @@
+<?php
+namespace MaisBlog\Agenda\Tests;
+
+use MaisBlog\Agenda\Comunidade\Links;
+use MaisBlog\Agenda\Publico;
+use MaisBlog\Agenda\Vista\DivulgarVista;
+use MaisBlog\Agenda\Vista\EnvioVista;
+use MaisBlog\Agenda\Tipos;
+use MaisBlog\Agenda\Vista\ListaVista;
+
+/**
+ * Página pública "Como divulgar" (/agenda/como-divulgar/), links "Veja como funciona" e rotas antigas.
+ */
+final class TestDivulgar extends AgendaTestCase {
+
+	private string $uri_original = '';
+
+	public function set_up(): void {
+		parent::set_up();
+		$this->uri_original = (string) ( $_SERVER['REQUEST_URI'] ?? '' );
+		$this->set_permalink_structure( '/%postname%/' );
+		Tipos::registrar(); // set_permalink_structure() zera as permastructs dos tipos já registrados
+		Publico::registrar_rotas();
+		flush_rewrite_rules();
+	}
+
+	public function tear_down(): void {
+		$_SERVER['REQUEST_URI'] = $this->uri_original;
+		parent::tear_down();
+	}
+
+	public function test_link_termina_em_como_divulgar(): void {
+		$this->assertStringEndsWith( '/agenda/como-divulgar/', Links::como_divulgar() );
+	}
+
+	public function test_rota_resolve_e_renderiza_os_valores(): void {
+		$this->go_to( '/agenda/como-divulgar/' );
+		$this->assertSame( 'como-divulgar', get_query_var( 'agenda_pagina' ) );
+		$this->assertFalse( is_404() );
+		$this->assertTrue( Publico::e_pagina_agenda() );
+		$this->assertSame( '', Publico::pagina_comunidade() );
+		$this->assertSame( AGENDA_MAISBLOG_DIR . 'templates/divulgar.php', Publico::template( 'original.php' ) );
+		$this->assertStringContainsString( 'Como divulgar', (string) Publico::titulo( 'x' ) );
+		$html = DivulgarVista::render();
+		foreach ( [ 'Grátis', '1 ingresso inteira', '2 ingressos inteira', '3 ingressos inteira', 'Como funciona', 'dados para pagamento' ] as $t ) {
+			$this->assertStringContainsString( $t, $html, $t );
+		}
+		$this->assertStringContainsString( esc_url( Links::enviar() ), $html );
+		$this->assertStringContainsString( 'agenda-contato', $html );
+		$this->assertStringNotContainsString( 'wa.me', $html );
+	}
+
+	public function test_query_string_nao_sequestra_a_pagina(): void {
+		$this->go_to( '/?agenda_pagina=como-divulgar' );
+		$this->assertSame( '', get_query_var( 'agenda_pagina' ) );
+	}
+
+	public function test_rotas_antigas_continuam(): void {
+		$this->go_to( '/agenda/' );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->go_to( '/agenda/americana/' );
+		$this->assertSame( 'lista', get_query_var( 'agenda_pagina' ) );
+		$this->assertSame( 'americana', get_query_var( 'agenda_cidade' ) );
+		$this->go_to( '/agenda/enviar/' );
+		$this->assertSame( 'enviar', get_query_var( 'agenda_pagina' ) );
+	}
+
+	public function test_formulario_tem_bloco_do_patrocinio_com_link(): void {
+		$html = EnvioVista::render( [], [], 0 );
+		$this->assertStringContainsString( 'data-agenda-patrocinio', $html );
+		$this->assertStringContainsString( esc_url( Links::como_divulgar() ), $html );
+		$this->assertStringContainsString( 'Veja como funciona', $html );
+		// Edição sem patrocínio marcado: sem o bloco.
+		$this->assertStringNotContainsString( 'data-agenda-patrocinio', EnvioVista::render( [], [], 7 ) );
+	}
+
+	public function test_chamada_da_lista_tem_link_como_funciona(): void {
+		$html = ListaVista::render( Publico::filtros_da_requisicao( [], null ) );
+		$this->assertStringContainsString( 'Divulgue grátis na agenda', $html );
+		$this->assertStringContainsString( 'href="' . esc_url( Links::como_divulgar() ) . '"', $html );
+	}
+}

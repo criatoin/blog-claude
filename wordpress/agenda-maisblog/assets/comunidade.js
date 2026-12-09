@@ -25,4 +25,28 @@
 		local.addEventListener( 'change', alternarLocal );
 		alternarLocal();
 	}
+
+	// Patrocínio: o bloco explicativo só aparece com a caixa marcada (sem JavaScript fica visível).
+	var caixaPatro = document.getElementById( 'agenda-patrocinio' );
+	var blocoPatro = document.querySelector( '[data-agenda-patrocinio]' );
+	if ( caixaPatro && blocoPatro ) {
+		var alternarPatro = function () {
+			blocoPatro.hidden = ! caixaPatro.checked;
+		};
+		caixaPatro.addEventListener( 'change', alternarPatro );
+		alternarPatro();
+	}
+
+	// Entrada: preço, link e aviso da taxa só aparecem em "Pago" (os valores digitados não são apagados).
+	var pago = document.querySelector( '[data-agenda-pago]' );
+	var gratis = document.getElementById( 'agenda-gratuito-sim' );
+	var cobrado = document.getElementById( 'agenda-gratuito-nao' );
+	if ( pago && gratis && cobrado ) {
+		var alternarPago = function () {
+			pago.hidden = gratis.checked;
+		};
+		gratis.addEventListener( 'change', alternarPago );
+		cobrado.addEventListener( 'change', alternarPago );
+		alternarPago();
+	}
 } )();

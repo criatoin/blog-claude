@@ -23,6 +23,11 @@ final class Links {
 		return $editar > 0 ? add_query_arg( 'editar', $editar, $url ) : $url;
 	}
 
+	/** Página pública "Como divulgar" (valores e como funciona). */
+	public static function como_divulgar(): string {
+		return home_url( '/agenda/como-divulgar/' );
+	}
+
 	/** @param array $args Parâmetros escalares (ex.: ver => 3). */
 	public static function meus_eventos( array $args = [] ): string {
 		$url   = home_url( '/agenda/meus-eventos/' );

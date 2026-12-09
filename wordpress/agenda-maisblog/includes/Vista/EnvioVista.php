@@ -137,6 +137,8 @@ final class EnvioVista {
 						<input type="radio" id="agenda-gratuito-nao" name="agenda[gratuito]" value="0"<?php echo '0' === $gratuito ? ' checked' : ''; ?>>
 						<label for="agenda-gratuito-nao"><?php esc_html_e( 'Pago', 'agenda-maisblog' ); ?></label>
 					</div>
+					<div class="agenda-form__pago" data-agenda-pago>
+					<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Divulgar evento pago custa o valor de um ingresso inteira do próprio evento. Exemplo: se a entrada custa R$ 40, a divulgação custa R$ 40. Se o evento for aprovado, enviamos por e-mail os dados para pagamento.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
 					<div class="agenda-form__linha">
 					<div class="agenda-form__campo">
 						<label class="agenda-form__rotulo" for="agenda-preco"><?php esc_html_e( 'Preço (se for pago)', 'agenda-maisblog' ); ?></label>
@@ -146,6 +148,7 @@ final class EnvioVista {
 					<div class="agenda-form__campo">
 						<label class="agenda-form__rotulo" for="agenda-link-ingresso"><?php esc_html_e( 'Link para comprar o ingresso (opcional)', 'agenda-maisblog' ); ?></label>
 						<input class="agenda-form__entrada" type="text" id="agenda-link-ingresso" name="agenda[link_ingresso]" value="<?php echo esc_attr( $v( 'link_ingresso' ) ); ?>" maxlength="300" inputmode="url"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
+					</div>
 					</div>
 					</div>
 				</fieldset>
@@ -195,6 +198,11 @@ final class EnvioVista {
 						<p class="agenda-form__ajuda"><?php esc_html_e( 'O pedido de patrocínio só pode ser feito no primeiro envio. Para mudar, fale com a equipe.', 'agenda-maisblog' ); ?></p>
 					<?php endif; ?>
 				</div>
+				<?php if ( ! $edicao || $caixa ) : ?>
+					<div class="agenda-form__patrocinio" data-agenda-patrocinio>
+						<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Patrocínio coloca seu evento em destaque no topo da agenda: na sua cidade, pelo valor de 2 ingressos inteira; em toda a região, pelo valor de 3 ingressos inteira. Se aprovado, enviamos por e-mail os dados para pagamento.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
+					</div>
+				<?php endif; ?>
 
 				<div class="agenda-form__isca" aria-hidden="true">
 					<label for="agenda-url-extra"><?php esc_html_e( 'Não preencha este campo', 'agenda-maisblog' ); ?></label>
@@ -209,7 +217,7 @@ final class EnvioVista {
 	}
 
 	/** Tela de confirmação depois do envio (título só quando o evento é do próprio visitante). */
-	public static function confirmacao( string $titulo = '' ): string {
+	public static function confirmacao( string $titulo = '', bool $pago = false ): string {
 		ob_start();
 		?>
 		<section class="agenda-form agenda-form--confirmacao">
@@ -218,6 +226,9 @@ final class EnvioVista {
 				<p class="agenda-form__ajuda"><strong><?php echo esc_html( $titulo ); ?></strong></p>
 			<?php endif; ?>
 			<p class="agenda-form__ajuda"><?php esc_html_e( 'Ele será analisado pela nossa equipe. Você recebe um e-mail assim que houver uma decisão.', 'agenda-maisblog' ); ?></p>
+			<?php if ( $pago ) : ?>
+				<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Como o evento é pago, se ele for aprovado enviaremos por e-mail os dados para pagamento (o valor de um ingresso inteira).', 'agenda-maisblog' ); ?></div>
+			<?php endif; ?>
 			<?php echo Contato::linha_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- linha_html() escapa. ?>
 			<p class="agenda-form__ajuda"><a class="agenda-form__link" href="<?php echo esc_url( Links::enviar() ); ?>"><?php esc_html_e( 'Enviar outro evento', 'agenda-maisblog' ); ?></a></p>
 		</section>
@@ -250,11 +261,38 @@ final class EnvioVista {
 	}
 
 	/** /agenda/meus-eventos/ no MVP: só "em breve" e o contato (nenhuma lista). */
-	public static function em_breve(): string {
+	public static function em_breve( bool $painel = false, string $ir = '' ): string {
 		return '<section class="agenda-form agenda-form--meus-eventos"><h1 class="agenda-form__titulo">' . esc_html__( 'Meus eventos', 'agenda-maisblog' ) . '</h1>'
+			. ( $painel ? self::aviso_painel( $ir ) : '' )
 			. '<p class="agenda-form__ajuda">' . esc_html__( 'Em breve você poderá acompanhar seus eventos por aqui.', 'agenda-maisblog' ) . '</p>'
 			. Contato::linha_html()
 			. '<p class="agenda-form__ajuda"><a class="agenda-form__link" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Enviar um evento', 'agenda-maisblog' ) . '</a></p></section>';
+	}
+
+	/** "Conectado como ... · Meus eventos · Sair" (só logado; páginas da comunidade são nocache). */
+	public static function conta_atual(): string {
+		$u = wp_get_current_user();
+		if ( ! $u->exists() ) {
+			return '';
+		}
+		return '<p class="agenda-conta">' . esc_html__( 'Conectado como', 'agenda-maisblog' ) . ' <strong>' . esc_html( (string) $u->user_email ) . '</strong>'
+			. ' · <a href="' . esc_url( Links::meus_eventos() ) . '">' . esc_html__( 'Meus eventos', 'agenda-maisblog' ) . '</a>'
+			. ' · <a href="' . esc_url( wp_logout_url( home_url( '/agenda/' ) ) ) . '">' . esc_html__( 'Sair', 'agenda-maisblog' ) . '</a></p>';
+	}
+
+	/** Aviso de quem entrou no painel com conta de organizador: sair e entrar com a conta da equipe. */
+	private static function aviso_painel( string $ir ): string {
+		$admin = admin_url();
+		if ( '' !== $ir && strlen( $ir ) <= 500 && str_starts_with( $ir, '/wp-admin/' ) && ! str_contains( $ir, '//' ) && ! preg_match( '/[\x00-\x1F\x7F]/', $ir ) ) {
+			$admin = admin_url( substr( $ir, strlen( '/wp-admin/' ) ) );
+		}
+		$href  = wp_logout_url( wp_login_url( $admin ) );
+		$atual = wp_get_current_user();
+		$email = $atual->exists() ? (string) $atual->user_email : '';
+		/* translators: %s: e-mail do usuário atual */
+		$texto = sprintf( __( 'Você está conectado como organizador (%s). Para revisar eventos da equipe, saia e entre com sua conta do painel.', 'agenda-maisblog' ), $email );
+		return '<div class="agenda-form__aviso agenda-form__aviso--info" role="note">' . esc_html( $texto )
+			. '<a class="agenda-form__botao" href="' . esc_url( $href ) . '">' . esc_html__( 'Sair e entrar na conta da equipe', 'agenda-maisblog' ) . '</a></div>';
 	}
 
 	/** Aviso em linha (escapado). Vazio ⇒ nada. */

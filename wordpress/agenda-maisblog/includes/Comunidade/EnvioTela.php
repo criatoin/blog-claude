@@ -296,14 +296,18 @@ final class EnvioTela {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- só mostra a confirmação do PRÓPRIO evento (posse conferida abaixo).
 		$enviado = isset( $_GET['enviado'] ) && is_string( $_GET['enviado'] ) ? absint( wp_unslash( $_GET['enviado'] ) ) : 0;
 		if ( $enviado > 0 && self::e_envio_proprio( $user, $enviado ) ) {
-			return EnvioVista::confirmacao( (string) get_post_field( 'post_title', $enviado ) );
+			return EnvioVista::confirmacao( (string) get_post_field( 'post_title', $enviado ), '1' !== (string) get_post_meta( $enviado, '_agenda_gratuito', true ) );
 		}
 		return EnvioVista::render( $editar > 0 ? self::valores_do_evento( $editar ) : [], [], $editar );
 	}
 
 	/** Filtro `agenda_maisblog_render_meus-eventos`: no MVP só "em breve" e o contato. */
 	public static function render_meus_eventos( $html ): string {
-		return EnvioVista::em_breve();
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- só escolhe um aviso e um destino que o EnvioVista revalida.
+		$painel = isset( $_GET['painel'] ) && '1' === $_GET['painel'];
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$ir = isset( $_GET['ir'] ) && is_string( $_GET['ir'] ) ? sanitize_text_field( wp_unslash( $_GET['ir'] ) ) : '';
+		return EnvioVista::em_breve( $painel, $ir );
 	}
 
 	/** Evento da comunidade, deste usuário. */

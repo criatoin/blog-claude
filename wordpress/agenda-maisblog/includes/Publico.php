@@ -27,6 +27,11 @@ final class Publico {
 	/** Regra do arquivo .ics do evento (/agenda/evento/<slug>/ics/). */
 	public const REGRA_ICS = '^agenda/evento/([^/]+)/ics/?$';
 
+	/** Página pública e estática "Como divulgar" (cacheável, indexável; não é página da comunidade). */
+	public const REGRA_DIVULGAR = '^agenda/como-divulgar/?$';
+
+	public const PAGINA_DIVULGAR = 'como-divulgar';
+
 	public const PAGINAS_COMUNIDADE = [ 'entrar', 'enviar', 'meus-eventos' ];
 
 	public static function iniciar(): void {
@@ -47,6 +52,7 @@ final class Publico {
 		add_filter( 'template_include', [ self::class, 'template' ] );
 		add_filter( 'pre_get_document_title', [ self::class, 'titulo' ] );
 		add_action( 'wp_enqueue_scripts', [ self::class, 'enfileirar' ] );
+		add_action( 'wp_head', [ self::class, 'meta_divulgar' ], 5 );
 	}
 
 	// --- Rotas -------------------------------------------------------------
@@ -61,6 +67,7 @@ final class Publico {
 		add_rewrite_rule( self::REGRA_LISTA, 'index.php?agenda_pagina=lista', 'top' );
 		add_rewrite_rule( self::regra_cidade(), 'index.php?agenda_pagina=lista&agenda_cidade=$matches[1]', 'top' );
 		add_rewrite_rule( self::REGRA_COMUNIDADE, 'index.php?agenda_pagina=$matches[1]', 'top' );
+		add_rewrite_rule( self::REGRA_DIVULGAR, 'index.php?agenda_pagina=como-divulgar', 'top' );
 		add_rewrite_rule( self::REGRA_ICS, 'index.php?agenda_evento=$matches[1]&agenda_ics=1', 'top' );
 	}
 
@@ -83,6 +90,8 @@ final class Publico {
 		}
 		if ( self::REGRA_LISTA === $regra ) {
 			$vars['agenda_pagina'] = 'lista';
+		} elseif ( self::REGRA_DIVULGAR === $regra ) {
+			$vars['agenda_pagina'] = self::PAGINA_DIVULGAR;
 		} elseif ( self::REGRA_COMUNIDADE === $regra && preg_match( '#^agenda/(entrar|enviar|meus-eventos)/?$#', (string) ( $wp->request ?? '' ), $m ) ) {
 			$vars['agenda_pagina'] = $m[1];
 		} elseif ( self::regra_cidade() === $regra && preg_match( '#^agenda/([^/]+)/?$#', (string) ( $wp->request ?? '' ), $m ) && isset( Tipos::CIDADES[ $m[1] ] ) ) {
@@ -176,6 +185,17 @@ final class Publico {
 		do_action( 'agenda_maisblog_sem_cache' );
 	}
 
+	public static function e_divulgar(): bool {
+		return self::PAGINA_DIVULGAR === get_query_var( 'agenda_pagina' );
+	}
+
+	/** Meta description da página "Como divulgar". */
+	public static function meta_divulgar(): void {
+		if ( self::e_divulgar() && ! is_404() ) {
+			echo '<meta name="description" content="' . esc_attr( __( 'Divulgar evento gratuito na agenda do +blog é grátis. Veja quanto custa divulgar evento pago e o patrocínio em destaque no topo da agenda.', 'agenda-maisblog' ) ) . '">' . "\n";
+		}
+	}
+
 	private static function e_lista(): bool {
 		return 'lista' === get_query_var( 'agenda_pagina' );
 	}
@@ -183,7 +203,7 @@ final class Publico {
 	/** Alguma rota própria da agenda (a lista ou uma página da comunidade)? Sem argumento, usa a consulta global. */
 	public static function e_pagina_agenda( ?\WP_Query $q = null ): bool {
 		$pagina = $q ? $q->get( 'agenda_pagina' ) : get_query_var( 'agenda_pagina' );
-		return 'lista' === $pagina || '' !== self::pagina_comunidade( $q );
+		return 'lista' === $pagina || self::PAGINA_DIVULGAR === $pagina || '' !== self::pagina_comunidade( $q );
 	}
 
 	/** Página da comunidade da consulta (entrar/enviar/meus-eventos) ou ''. Única checagem da lista branca. */
@@ -363,6 +383,8 @@ final class Publico {
 		$arquivo = null;
 		if ( self::e_lista() ) {
 			$arquivo = 'agenda.php';
+		} elseif ( self::e_divulgar() ) {
+			$arquivo = 'divulgar.php';
 		} elseif ( self::e_pagina_agenda() ) {
 			$arquivo = 'comunidade.php';
 		} elseif ( is_singular( 'agenda_evento' ) ) {
@@ -386,6 +408,9 @@ final class Publico {
 					? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s — +blog', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] )
 					: __( 'Agenda — +blog', 'agenda-maisblog' )
 			);
+		}
+		if ( self::e_divulgar() ) {
+			return $limpo( __( 'Como divulgar seu evento — Agenda — +blog', 'agenda-maisblog' ) );
 		}
 		$pagina = self::pagina_comunidade();
 		if ( '' !== $pagina ) {

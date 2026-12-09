@@ -255,6 +255,12 @@
 .agenda-form__link { font-weight: 600; color: var(--agenda-roxo); }
 .agenda-form__aviso { margin: 0 0 var(--agenda-esp-3); padding: 12px 14px; border-left: 4px solid var(--agenda-perigo); border-radius: var(--agenda-raio-p); background: #FDF2F1; color: var(--agenda-perigo); }
 .agenda-form__aviso--rejeicao p { margin: var(--agenda-esp-1) 0; }
+.agenda-form__aviso--info { border-left-color: var(--agenda-roxo); background: var(--agenda-fundo-suave); color: var(--agenda-roxo); }
+.agenda-form__aviso--info .agenda-form__botao { width: 100%; margin-top: 12px; }
+.agenda-form__pago[hidden] { display: none; }
+.agenda-form__patrocinio[hidden] { display: none; }
+.agenda-form__patrocinio { margin: 0 0 var(--agenda-esp-3); }
+.agenda-form__aviso--info a { color: var(--agenda-roxo); font-weight: 700; }
 .agenda-form__erro { margin: 6px 0 0; color: var(--agenda-perigo); font-size: .875rem; font-weight: 600; flex-basis: 100%; }
 .agenda-form__isca { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
@@ -265,6 +271,9 @@
 
 /* Tela de envio: seções em cartões */
 .agenda-form--enviar { max-width: 720px; }
+.agenda-conta { max-width: 480px; margin: var(--agenda-esp-4) auto 0; padding: 0 var(--agenda-esp-3); font-size: .875rem; color: var(--agenda-mudo); text-align: center; }
+.agenda--enviar .agenda-conta { max-width: 720px; }
+.agenda-conta a { color: var(--agenda-roxo); font-weight: 600; }
 .agenda .agenda-form__grupo, .agenda .agenda-form--enviar .agenda-regra { margin: 0 0 var(--agenda-esp-4); padding: var(--agenda-esp-4); border: 1px solid var(--agenda-linha); border-radius: 16px; background: var(--agenda-fundo); box-shadow: var(--agenda-sombra); }
 .agenda .agenda-form__grupo > legend, .agenda .agenda-form--enviar .agenda-regra > legend { float: left; width: 100%; margin: 0 0 var(--agenda-esp-3); padding: 0; font-size: 1.1875rem; font-weight: 700; color: var(--agenda-grafite); }
 .agenda .agenda-form__grupo > legend + *, .agenda .agenda-form--enviar .agenda-regra > legend + * { clear: both; }
@@ -289,3 +298,15 @@
 .agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2) var(--agenda-esp-3); margin: 0 0 var(--agenda-esp-3); padding: 14px var(--agenda-esp-3) 14px var(--agenda-esp-4); background: var(--agenda-fundo-suave); border-left: 5px solid var(--agenda-rosa); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }
 .agenda .agenda__chamada .agenda__botao { border-color: var(--agenda-lima); background: var(--agenda-lima); color: var(--agenda-sobre-lima) !important; font-weight: 700; }
 .agenda .agenda__chamada .agenda__botao:hover { filter: brightness(.95); }
+
+.agenda__chamada-link { font-size: .875rem; font-weight: 600; color: var(--agenda-roxo); }
+.agenda--divulgar .agenda-divulgar { max-width: 760px; margin: var(--agenda-esp-5) auto; padding: 0 var(--agenda-esp-3); color: var(--agenda-texto); }
+.agenda-divulgar__titulo { margin: 0 0 var(--agenda-esp-4); font-size: 1.75rem; line-height: 1.2; }
+.agenda-divulgar__cartoes { display: grid; gap: var(--agenda-esp-3); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; }
+.agenda-divulgar__cartao { padding: var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-left: 5px solid var(--agenda-rosa); border-radius: var(--agenda-raio); }
+.agenda-divulgar__nome { margin: 0 0 var(--agenda-esp-1); font-size: 1rem; }
+.agenda-divulgar__valor { margin: 0 0 var(--agenda-esp-1); font-size: 1.5rem; font-weight: 800; color: var(--agenda-roxo); }
+.agenda-divulgar__texto { margin: 0; font-size: .9375rem; }
+.agenda-divulgar__subtitulo { margin: 0 0 var(--agenda-esp-2); font-size: 1.25rem; }
+.agenda-divulgar__passos { margin: 0 0 var(--agenda-esp-4); padding-left: 1.25rem; }
+.agenda .agenda-divulgar__botao { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; background: var(--agenda-lima); color: var(--agenda-sobre-lima); font-size: 1.0625rem; font-weight: 700; text-decoration: none; }

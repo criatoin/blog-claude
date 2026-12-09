@@ -122,13 +122,18 @@ final class Emails {
 
 	/** O organizador recebeu o envio. */
 	public static function evento_recebido( int $id ): bool {
-		$titulo = self::titulo( $id );
+		$titulo     = self::titulo( $id );
+		$paragrafos = [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.' ];
+		if ( '1' !== (string) get_post_meta( $id, '_agenda_gratuito', true ) ) {
+			$paragrafos[] = 'Como o evento é pago, se ele for aprovado enviaremos os dados para pagamento (o valor de um ingresso inteira).';
+		}
+		$paragrafos[] = Contato::linha();
 		return self::enviar(
 			self::email_do_autor( $id ),
 			'Recebemos o seu evento',
 			[
 				'titulo'     => 'Recebemos o seu evento',
-				'paragrafos' => [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.', Contato::linha() ],
+				'paragrafos' => $paragrafos,
 				'botao'      => [ 'texto' => 'Enviar outro evento', 'url' => Links::enviar() ],
 			]
 		);

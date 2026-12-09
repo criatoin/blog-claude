@@ -250,9 +250,31 @@ final class Organizador {
 		}
 		$id = get_current_user_id();
 		if ( $id > 0 && self::e_so_organizador( $id ) ) {
-			wp_safe_redirect( Links::meus_eventos() );
+			$args = [ 'painel' => '1' ];
+			$ir   = self::caminho_do_painel();
+			if ( '' !== $ir ) {
+				$args['ir'] = $ir;
+			}
+			wp_safe_redirect( Links::meus_eventos( $args ) );
 			exit;
 		}
+	}
+
+	/** Caminho relativo (/wp-admin/...) que o organizador tentou abrir, ou '' se não for validável. */
+	private static function caminho_do_painel(): string {
+		$uri = isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		if ( '' === $uri || '/' !== $uri[0] || str_starts_with( $uri, '//' ) ) {
+			return '';
+		}
+		$valido = wp_validate_redirect( home_url( $uri ), admin_url() );
+		if ( '' === $valido ) {
+			return '';
+		}
+		$p = wp_parse_url( $valido );
+		if ( ! is_array( $p ) || empty( $p['path'] ) || ! str_starts_with( $p['path'], '/wp-admin/' ) ) {
+			return '';
+		}
+		return $p['path'] . ( isset( $p['query'] ) ? '?' . $p['query'] : '' );
 	}
 
 	/**
