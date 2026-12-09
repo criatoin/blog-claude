@@ -24,6 +24,9 @@ final class Publico {
 	/** Regra das páginas da comunidade (login, envio, meus eventos). */
 	public const REGRA_COMUNIDADE = '^agenda/(entrar|enviar|meus-eventos)/?$';
 
+	/** Regra do arquivo .ics do evento (/agenda/evento/<slug>/ics/). */
+	public const REGRA_ICS = '^agenda/evento/([^/]+)/ics/?$';
+
 	public const PAGINAS_COMUNIDADE = [ 'entrar', 'enviar', 'meus-eventos' ];
 
 	public static function iniciar(): void {
@@ -41,6 +44,7 @@ final class Publico {
 		add_action( 'template_redirect', [ self::class, 'redirecionar_cidade' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'redirecionar_local_mesclado' ], 1 );
 		add_action( 'template_redirect', [ self::class, 'bloquear_nao_publicado' ], 2 );
+		add_action( 'template_redirect', [ self::class, 'entregar_ics' ], 3 );
 		add_filter( 'template_include', [ self::class, 'template' ] );
 		add_filter( 'pre_get_document_title', [ self::class, 'titulo' ] );
 		add_action( 'wp_enqueue_scripts', [ self::class, 'enfileirar' ] );
@@ -58,6 +62,7 @@ final class Publico {
 		add_rewrite_rule( self::REGRA_LISTA, 'index.php?agenda_pagina=lista', 'top' );
 		add_rewrite_rule( self::regra_cidade(), 'index.php?agenda_pagina=lista&agenda_cidade=$matches[1]', 'top' );
 		add_rewrite_rule( self::REGRA_COMUNIDADE, 'index.php?agenda_pagina=$matches[1]', 'top' );
+		add_rewrite_rule( self::REGRA_ICS, 'index.php?agenda_evento=$matches[1]&agenda_ics=1', 'top' );
 	}
 
 	/**
@@ -68,12 +73,15 @@ final class Publico {
 	 * @param array $vars Variáveis de consulta já resolvidas.
 	 */
 	public static function sanear_requisicao( $vars ) {
-		if ( ! is_array( $vars ) || ( ! isset( $vars['agenda_pagina'] ) && ! isset( $vars['agenda_cidade'] ) ) ) {
+		if ( ! is_array( $vars ) || ( ! isset( $vars['agenda_pagina'] ) && ! isset( $vars['agenda_cidade'] ) && ! isset( $vars['agenda_ics'] ) ) ) {
 			return $vars;
 		}
 		global $wp;
 		$regra = isset( $wp->matched_rule ) ? (string) $wp->matched_rule : '';
-		unset( $vars['agenda_pagina'], $vars['agenda_cidade'] );
+		unset( $vars['agenda_pagina'], $vars['agenda_cidade'], $vars['agenda_ics'] );
+		if ( self::REGRA_ICS === $regra ) {
+			$vars['agenda_ics'] = '1'; // só a rota própria liga a entrega do .ics.
+		}
 		if ( self::REGRA_LISTA === $regra ) {
 			$vars['agenda_pagina'] = 'lista';
 		} elseif ( self::REGRA_COMUNIDADE === $regra && preg_match( '#^agenda/(entrar|enviar|meus-eventos)/?$#', (string) ( $wp->request ?? '' ), $m ) ) {
@@ -86,7 +94,7 @@ final class Publico {
 	}
 
 	public static function query_vars( array $vars ): array {
-		return array_merge( $vars, [ 'agenda_pagina', 'agenda_cidade' ] );
+		return array_merge( $vars, [ 'agenda_pagina', 'agenda_cidade', 'agenda_ics' ] );
 	}
 
 	/** As rotas da agenda (lista e comunidade) não são a home do blog: sem is_home/is_front_page, sem classes `home blog`. */
@@ -198,6 +206,30 @@ final class Publico {
 			return [];
 		}
 		return $posts;
+	}
+
+	/**
+	 * /agenda/evento/<slug>/ics/: entrega o arquivo de calendário. Evento não público, cancelado ou sem data futura
+	 * responde o mesmo 404 do tema que um evento inexistente.
+	 */
+	public static function entregar_ics(): void {
+		if ( '1' !== (string) get_query_var( 'agenda_ics' ) || is_404() ) {
+			return;
+		}
+		$id  = is_singular( 'agenda_evento' ) ? (int) get_queried_object_id() : 0;
+		$ics = $id > 0 ? Ics::evento( $id, new \DateTimeImmutable( 'now', wp_timezone() ) ) : null;
+		if ( null === $ics ) {
+			global $wp_query;
+			$wp_query->set_404();
+			status_header( 404 );
+			nocache_headers();
+			return;
+		}
+		foreach ( Ics::cabecalhos( $id ) as $nome => $valor ) {
+			header( $nome . ': ' . $valor );
+		}
+		echo $ics; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- arquivo .ics montado e escapado em Ics (não é HTML).
+		exit;
 	}
 
 	// --- Filtros da requisição ---------------------------------------------
@@ -381,6 +413,10 @@ final class Publico {
 		}
 		$arquivo = AGENDA_MAISBLOG_DIR . 'assets/agenda.css';
 		wp_enqueue_style( 'agenda-maisblog', AGENDA_MAISBLOG_URL . 'assets/agenda.css', [], file_exists( $arquivo ) ? (string) filemtime( $arquivo ) : AGENDA_MAISBLOG_VERSAO );
+		if ( is_singular( 'agenda_evento' ) ) { // botão "Copiar link": melhoria opcional
+			$agenda_js = AGENDA_MAISBLOG_DIR . 'assets/agenda.js';
+			wp_enqueue_script( 'agenda-maisblog', AGENDA_MAISBLOG_URL . 'assets/agenda.js', [], file_exists( $agenda_js ) ? (string) filemtime( $agenda_js ) : AGENDA_MAISBLOG_VERSAO, true );
+		}
 		if ( 'enviar' === self::pagina_comunidade() ) { // melhoria opcional do formulário de envio: sem ela tudo funciona
 			$js = AGENDA_MAISBLOG_DIR . 'assets/comunidade.js';
 			wp_enqueue_script( 'agenda-maisblog-comunidade', AGENDA_MAISBLOG_URL . 'assets/comunidade.js', [], file_exists( $js ) ? (string) filemtime( $js ) : AGENDA_MAISBLOG_VERSAO, true );

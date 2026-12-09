@@ -239,7 +239,7 @@ class TestPublico extends AgendaTestCase {
 		update_post_meta( $id, '_agenda_link_ingresso', 'https://ingressos.example.com/x' );
 		$html = Publico::render_evento( $id );
 		$this->assertSame( 4, substr_count( $html, 'rel="nofollow ugc noopener"' ) ); // ingresso, Instagram, site e mapa
-		$this->assertSame( 4, substr_count( $html, 'target="_blank"' ) );
+		$this->assertSame( 5, substr_count( $html, 'target="_blank"' ) ); // os 4 externos + o link do WhatsApp (nosso, rel="noopener")
 		$this->assertStringContainsString( 'target="_blank"', $html );
 		$this->assertStringContainsString( 'https://ingressos.example.com/x', $html );
 	}

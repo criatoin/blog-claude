@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda\Vista;
 
+use MaisBlog\Agenda\Ics;
 use MaisBlog\Agenda\Ocorrencias;
 use MaisBlog\Agenda\Patrocinio;
 
@@ -21,7 +22,8 @@ final class EventoVista {
 		$cidades = get_the_terms( $id, 'agenda_cidade' );
 		$cidade  = ( is_array( $cidades ) && $cidades ) ? reset( $cidades ) : null;
 
-		$html = '<h1 class="agenda__titulo">' . esc_html( get_the_title( $ev ) ) . '</h1>';
+		$html = self::bloco_de_data( $id );
+		$html .= '<h1 class="agenda__titulo">' . esc_html( get_the_title( $ev ) ) . '</h1>';
 		if ( 'nenhum' !== Patrocinio::nivel_efetivo( $id, new \DateTimeImmutable( 'now', wp_timezone() ) ) ) {
 			$html .= '<p><span class="agenda__selo agenda__selo--patrocinado">' . esc_html__( 'Patrocinado', 'agenda-maisblog' ) . '</span></p>';
 		}
@@ -33,6 +35,7 @@ final class EventoVista {
 		}
 
 		$html .= self::imagens( $id, $ev );
+		$html .= self::acoes( $id, $ev );
 		$html .= '<div class="agenda__descricao">' . wpautop( esc_html( $ev->post_content ) ) . '</div>';
 		$html .= self::datas( $id );
 		$html .= self::local( $id, $cidade ? $cidade->name : '' );
@@ -40,6 +43,32 @@ final class EventoVista {
 
 		$voltar = Formato::url_lista( $cidade ? $cidade->slug : null );
 		return $html . '<p><a class="agenda__voltar" href="' . esc_url( $voltar ) . '">' . esc_html__( 'Voltar para a agenda', 'agenda-maisblog' ) . '</a></p>';
+	}
+
+	/** Bloco de data grande da próxima data (ou da última, se já passou). */
+	private static function bloco_de_data( int $id ): string {
+		$futuras = Ocorrencias::do_evento( $id, true );
+		$lista   = $futuras ? array_values( array_filter( $futuras, static fn( $o ) => ! (int) $o->cancelada ) ) : [];
+		$todas   = Ocorrencias::do_evento( $id );
+		$o       = $lista ? $lista[0] : ( $todas ? end( $todas ) : null );
+		if ( ! $o ) {
+			return '';
+		}
+		return '<p class="agenda__bloco-data"><small>' . esc_html( Formato::mes_curto( $o->inicio ) ) . '</small><strong>' . esc_html( Formato::dia_do_mes( $o->inicio ) ) . '</strong></p>';
+	}
+
+	/** "Adicionar ao calendário" (só com data futura) e compartilhar (WhatsApp; copiar link só com JavaScript). */
+	private static function acoes( int $id, \WP_Post $ev ): string {
+		$permalink = (string) get_permalink( $id );
+		$titulo    = html_entity_decode( wp_strip_all_tags( $ev->post_title ), ENT_QUOTES, 'UTF-8' );
+		$zap       = 'https://wa.me/?text=' . rawurlencode( $titulo . ' ' . $permalink );
+		$html      = '<p class="agenda__acoes">';
+		if ( null !== Ics::evento( $id, new \DateTimeImmutable( 'now', wp_timezone() ) ) ) {
+			$html .= '<a class="agenda__botao" href="' . esc_url( Ics::url( $id ) ) . '">' . esc_html__( 'Adicionar ao calendário', 'agenda-maisblog' ) . '</a> ';
+		}
+		$html .= '<a class="agenda__botao agenda__botao--claro" href="' . esc_url( $zap ) . '" rel="noopener" target="_blank">' . esc_html__( 'Compartilhar no WhatsApp', 'agenda-maisblog' ) . '</a> ';
+		$html .= '<button type="button" class="agenda__botao agenda__botao--claro" hidden data-agenda-copiar="' . esc_attr( $permalink ) . '" data-agenda-copiado="' . esc_attr__( 'Link copiado!', 'agenda-maisblog' ) . '">' . esc_html__( 'Copiar link', 'agenda-maisblog' ) . '</button>';
+		return $html . '</p>';
 	}
 
 	private static function imagens( int $id, \WP_Post $ev ): string {

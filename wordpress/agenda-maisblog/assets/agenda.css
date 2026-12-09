@@ -169,6 +169,14 @@
 	.agenda__destaques--varios { grid-template-columns: 2fr 1fr 1fr; }
 }
 
+/* página do evento */
+.agenda__acoes { display: flex; flex-wrap: wrap; gap: var(--agenda-esp-2); margin: var(--agenda-esp-3) 0; }
+.agenda__botao { display: inline-flex; align-items: center; justify-content: center; min-height: var(--agenda-toque); padding: 0 22px; border: 2px solid var(--agenda-roxo); border-radius: 999px; background: var(--agenda-roxo); color: var(--agenda-sobre-escuro) !important; font-family: inherit; font-size: .9375rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.agenda__botao--claro { background: var(--agenda-fundo); color: var(--agenda-roxo) !important; }
+.agenda__botao[hidden] { display: none; }
+.agenda--evento .agenda__bloco-data { position: static; display: inline-block; margin: 0 0 var(--agenda-esp-2); border-radius: var(--agenda-raio-p); }
+.agenda__voltar { display: inline-flex; align-items: center; min-height: var(--agenda-toque); font-weight: 600; }
+
 /* calendário: mês e semana */
 .agenda__mes-topo { display: flex; align-items: center; justify-content: space-between; margin: var(--agenda-esp-3) 0 var(--agenda-esp-2); }
 .agenda__mes-titulo { margin: 0; font-size: 1.25rem; text-transform: capitalize; color: var(--agenda-grafite); }
