@@ -6,7 +6,7 @@ use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Emails;
 
 /**
- * Contato da curadoria (MVP): a linha "Precisa mudar ou cancelar algo?" da confirmação e dos e-mails.
+ * Contato da curadoria (MVP): a linha "Precisa mudar, cancelar algo ou tem dúvida?" da confirmação e dos e-mails.
  */
 final class TestContato extends AgendaTestCase {
 
@@ -20,7 +20,7 @@ final class TestContato extends AgendaTestCase {
 		$admin = (string) get_option( 'admin_email' );
 		$this->assertSame( '', Contato::whatsapp() );
 		$this->assertSame( $admin, Contato::email() );
-		$this->assertSame( 'Precisa mudar ou cancelar algo? Mande um e-mail para ' . $admin . '.', Contato::linha() );
+		$this->assertSame( 'Precisa mudar, cancelar algo ou tem dúvida? Mande um e-mail para ' . $admin . '.', Contato::linha() );
 		$this->assertStringContainsString( 'href="mailto:' . $admin . '"', Contato::linha_html() );
 		$this->assertStringNotContainsString( 'wa.me', Contato::linha_html() );
 	}
@@ -42,7 +42,7 @@ final class TestContato extends AgendaTestCase {
 	public function test_whatsapp_sem_email_valido_cai_na_frase_de_resposta(): void {
 		add_filter( 'agenda_maisblog_contato_whatsapp', static fn() => '(19) 99999-8888' );
 		add_filter( 'agenda_maisblog_contato_email', static fn() => '' );
-		$this->assertSame( 'Precisa mudar ou cancelar algo? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
+		$this->assertSame( 'Precisa mudar, cancelar algo ou tem dúvida? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
 		$this->assertStringNotContainsString( 'wa.me', Contato::linha_html() );
 		$this->assertStringNotContainsString( 'href=', Contato::linha_html() );
 	}
@@ -55,7 +55,7 @@ final class TestContato extends AgendaTestCase {
 		$html = Contato::linha_html();
 		$this->assertStringNotContainsString( '<script', $html );
 		$this->assertStringNotContainsString( 'href=', $html );
-		$this->assertSame( 'Precisa mudar ou cancelar algo? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
+		$this->assertSame( 'Precisa mudar, cancelar algo ou tem dúvida? Responda ao e-mail que você recebeu da gente.', Contato::linha() );
 	}
 
 	public function test_emails_recebido_e_aprovado_trazem_a_linha_de_contato(): void {
@@ -73,7 +73,7 @@ final class TestContato extends AgendaTestCase {
 		$this->assertStringNotContainsString( 'Ver meus eventos', $mails[0]['message'] );
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $mails[0]['message'] );
 		foreach ( $mails as $m ) {
-			$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para curadoria@example.org.', $m['message'] );
+			$this->assertStringContainsString( 'Precisa mudar, cancelar algo ou tem dúvida? Mande um e-mail para curadoria@example.org.', $m['message'] );
 		}
 	}
 

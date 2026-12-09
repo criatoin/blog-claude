@@ -42,7 +42,7 @@ final class TestDivulgar extends AgendaTestCase {
 		$this->assertSame( AGENDA_MAISBLOG_DIR . 'templates/divulgar.php', Publico::template( 'original.php' ) );
 		$this->assertStringContainsString( 'Como divulgar', (string) Publico::titulo( 'x' ) );
 		$html = DivulgarVista::render();
-		foreach ( [ 'Grátis', '1 ingresso inteira', '2 ingressos inteira', '3 ingressos inteira', 'Como funciona', 'dados para pagamento' ] as $t ) {
+		foreach ( [ 'Grátis', '1 ingresso', '2 ingressos', '3 ingressos', 'inteira', 'R$ 40', 'R$ 80', 'R$ 120', 'Ex.: ingresso de R$ 40 → R$ 80', 'Ex.: ingresso de R$ 40 → R$ 120', 'Como funciona', 'dados para pagamento', 'Mais visibilidade', 'Precisa mudar, cancelar algo ou tem dúvida?' ] as $t ) {
 			$this->assertStringContainsString( $t, $html, $t );
 		}
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $html );
@@ -77,6 +77,7 @@ final class TestDivulgar extends AgendaTestCase {
 	public function test_chamada_da_lista_tem_link_como_funciona(): void {
 		$html = ListaVista::render( Publico::filtros_da_requisicao( [], null ) );
 		$this->assertStringContainsString( 'Divulgue grátis na agenda', $html );
+		$this->assertStringContainsString( 'Divulgar evento gratuito é grátis.', $html );
 		$this->assertStringContainsString( 'href="' . esc_url( Links::como_divulgar() ) . '"', $html );
 	}
 }

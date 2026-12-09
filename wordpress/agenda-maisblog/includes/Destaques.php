@@ -4,20 +4,28 @@ namespace MaisBlog\Agenda;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Vitrine do topo da lista e das grades: eventos com destaque regional (todas as cidades) ou de cidade
- * (só quando a cidade do evento é a do filtro). Respeita período, categoria, preço e busca como a lista;
+ * Vitrine do topo da lista e das grades (carrossel): eventos com destaque regional (todas as cidades) ou de
+ * cidade (só quando a cidade do evento é a do filtro). Respeita período, categoria, preço e busca como a lista;
  * só eventos públicos (as mesmas condições de Consulta). O destaque também continua na lista normal.
+ *
+ * Sem rodízio (decisão do dono, 09/12/2026): ordem por data, o evento mais próximo primeiro; no mesmo horário,
+ * regional antes de cidade e, persistindo o empate, o menor ID. Janela: o destaque aparece a partir de
+ * DIAS_ANTES dias antes da próxima data do evento (ou de "Começa em", se preenchido) e vai até a última data
+ * ou até "Vale até" (esta parte vem de Patrocinio::nivel_efetivo).
  */
 final class Destaques {
 
-	/** Máximo de destaques no topo (aprovado pelo dono em 09/12/2026); filtro agenda_maisblog_destaques_maximo. */
-	public const MAXIMO = 3;
+	/** Teto técnico de slides no carrossel; filtro agenda_maisblog_destaques_maximo. */
+	public const MAXIMO = 10;
+
+	/** Dias de antecedência da janela; filtro agenda_maisblog_destaque_dias_antes. */
+	public const DIAS_ANTES = 30;
 
 	private const LINHAS_MAX = 200;
 
 	/**
 	 * @param array              $f     Filtros da requisição (cidade, categoria, preco, q, periodo, de, ate).
-	 * @param \DateTimeImmutable $agora Referência de "hoje" (a ordem do rodízio muda a cada dia).
+	 * @param \DateTimeImmutable $agora Referência de "hoje" (janela e validade).
 	 * @return array Itens no formato de Consulta::item(), uma ocorrência por evento (a próxima dentro do filtro).
 	 */
 	public static function para( array $f, \DateTimeImmutable $agora ): array {
@@ -44,8 +52,7 @@ final class Destaques {
 			)
 		);
 
-		$dia     = $agora->format( 'Y-m-d' );
-		$niveis  = [ 'destaque_regional' => [], 'destaque_cidade' => [] ];
+		$achados = [];
 		$vistos  = [];
 		foreach ( $linhas as $l ) {
 			$id = (int) $l->evento_id;
@@ -53,24 +60,55 @@ final class Destaques {
 				continue; // uma ocorrência por evento: a primeira (próxima) dentro do filtro.
 			}
 			$nivel = Patrocinio::nivel_efetivo( $id, $agora );
-			if ( ! isset( $niveis[ $nivel ] ) ) {
+			if ( ! in_array( $nivel, [ 'destaque_regional', 'destaque_cidade' ], true ) ) {
 				continue;
 			}
 			if ( 'destaque_cidade' === $nivel && ( '' === $cidade || ! has_term( $cidade, 'agenda_cidade', $id ) ) ) {
 				continue;
 			}
-			$vistos[ $id ]      = true;
-			$niveis[ $nivel ][] = [ md5( $dia . '|' . $id ), Consulta::item( $l, $agora ) ];
+			if ( ! self::na_janela( $id, $agora ) ) {
+				continue;
+			}
+			$vistos[ $id ] = true;
+			$achados[]     = [ (string) $l->inicio, 'destaque_regional' === $nivel ? 0 : 1, $id, Consulta::item( $l, $agora ) ];
 		}
 
-		$saida = [];
-		foreach ( $niveis as $lista ) {
-			usort( $lista, static fn( array $a, array $b ): int => strcmp( $a[0], $b[0] ) ); // rodízio estável no dia.
-			foreach ( $lista as $par ) {
-				$saida[] = $par[1];
-			}
-		}
+		// Data da ocorrência, depois regional antes de cidade, depois o ID do evento.
+		usort(
+			$achados,
+			static fn( array $a, array $b ): int => [ $a[0], $a[1], $a[2] ] <=> [ $b[0], $b[1], $b[2] ]
+		);
+		$saida  = array_column( $achados, 3 );
 		$maximo = max( 0, (int) apply_filters( 'agenda_maisblog_destaques_maximo', self::MAXIMO ) );
 		return array_slice( $saida, 0, $maximo );
+	}
+
+	/**
+	 * O evento está na janela da vitrine? Começa em "Começa em" (_agenda_patrocinio_de, se válida) ou N dias
+	 * antes da próxima ocorrência não cancelada que ainda não terminou. Sem ocorrência futura: false.
+	 * O fim (Vale até, última data) é decidido por nivel_efetivo() e pela consulta.
+	 */
+	public static function na_janela( int $evento_id, \DateTimeImmutable $agora ): bool {
+		global $wpdb;
+		$agora = $agora->setTimezone( wp_timezone() );
+		$proxima = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT MIN(inicio) FROM ' . Instalador::tabela_ocorrencias() . ' WHERE evento_id = %d AND cancelada = 0 AND fim >= %s', // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$evento_id,
+				$agora->format( 'Y-m-d H:i:s' )
+			)
+		);
+		if ( ! $proxima ) {
+			return false;
+		}
+		$hoje = $agora->format( 'Y-m-d' );
+		$de   = (string) get_post_meta( $evento_id, '_agenda_patrocinio_de', true );
+		$d    = \DateTimeImmutable::createFromFormat( '!Y-m-d', $de );
+		if ( $d && $d->format( 'Y-m-d' ) === $de ) {
+			return $hoje >= $de;
+		}
+		$dias = max( 0, (int) apply_filters( 'agenda_maisblog_destaque_dias_antes', self::DIAS_ANTES ) );
+		$data = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( (string) $proxima, 0, 10 ) );
+		return $data && $hoje >= $data->modify( "-{$dias} days" )->format( 'Y-m-d' );
 	}
 }

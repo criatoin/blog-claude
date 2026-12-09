@@ -1,6 +1,7 @@
 <?php
 /**
- * Vitrine do topo. Variável: $itens (itens de Destaques::para).
+ * Vitrine do topo: carrossel de destaques por data. Variável: $itens (itens de Destaques::para, já em ordem).
+ * Sem JavaScript é uma faixa com rolagem lateral e scroll-snap; os controles são inseridos por assets/agenda.js.
  */
 use MaisBlog\Agenda\Vista\Formato;
 
@@ -9,13 +10,15 @@ defined( 'ABSPATH' ) || exit;
 if ( ! $itens ) {
 	return;
 }
+$total = count( $itens );
 ?>
-<section class="agenda__destaques<?php echo count( $itens ) > 1 ? ' agenda__destaques--varios' : ''; ?>" aria-label="<?php esc_attr_e( 'Em destaque', 'agenda-maisblog' ); ?>">
-	<?php foreach ( $itens as $item ) : ?>
+<section class="agenda__carrossel" data-agenda-carrossel aria-roledescription="carrossel" aria-label="<?php esc_attr_e( 'Eventos em destaque', 'agenda-maisblog' ); ?>">
+	<div class="agenda__carrossel-trilho" data-agenda-trilho>
+	<?php foreach ( array_values( $itens ) as $i => $item ) : ?>
 		<?php $local_cidade = array_filter( [ $item['local_nome'], $item['cidade'] ], static fn( $v ) => '' !== $v ); ?>
-		<article class="agenda__destaque<?php echo '' !== $item['categoria'] ? ' agenda__destaque--cat-' . esc_attr( sanitize_html_class( $item['categoria'] ) ) : ''; ?>">
+		<article class="agenda__destaque<?php echo '' !== $item['categoria'] ? ' agenda__destaque--cat-' . esc_attr( sanitize_html_class( $item['categoria'] ) ) : ''; ?>" role="group" aria-roledescription="slide" aria-label="<?php echo esc_attr( sprintf( /* translators: 1: posição, 2: total */ __( '%1$d de %2$d', 'agenda-maisblog' ), $i + 1, $total ) ); ?>">
 			<?php if ( '' !== $item['capa_url'] ) : ?>
-				<img class="agenda__destaque-foto" src="<?php echo esc_url( $item['capa_url'] ); ?>" alt="" loading="lazy">
+				<img class="agenda__destaque-foto" src="<?php echo esc_url( $item['capa_url'] ); ?>" alt="" loading="<?php echo 0 === $i ? 'eager' : 'lazy'; ?>"<?php echo 0 === $i ? ' fetchpriority="high"' : ''; ?>>
 			<?php endif; ?>
 			<span class="agenda__bloco-data"><small><?php echo esc_html( Formato::mes_curto( $item['dia'] ) ); ?></small><strong><?php echo esc_html( Formato::dia_do_mes( $item['dia'] ) ); ?></strong></span>
 			<div class="agenda__destaque-texto">
@@ -33,4 +36,5 @@ if ( ! $itens ) {
 			</div>
 		</article>
 	<?php endforeach; ?>
+	</div>
 </section>

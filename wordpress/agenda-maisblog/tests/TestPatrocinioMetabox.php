@@ -25,6 +25,7 @@ final class TestPatrocinioMetabox extends AgendaTestCase {
 		return $extra + [
 			'agenda_patrocinio_nonce' => $nonce ?? wp_create_nonce( 'agenda_patrocinio_' . $this->evento ),
 			'agenda_patrocinio_nivel' => 'destaque_regional',
+			'agenda_patrocinio_de'    => '',
 			'agenda_patrocinio_ate'   => '',
 			'agenda_patrocinio_obs'   => 'Contrato de R$ 500',
 		];
@@ -72,6 +73,26 @@ final class TestPatrocinioMetabox extends AgendaTestCase {
 		$this->assertSame( '2026-12-20', $this->meta( '_agenda_patrocinio_ate' ) );
 		PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_ate' => 'lixo' ] ), $this->dono );
 		$this->assertSame( '', $this->meta( '_agenda_patrocinio_ate' ), 'vazio = até a última ocorrência' );
+	}
+
+	public function test_dono_grava_comeca_em(): void {
+		$this->assertTrue( PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_de' => '2026-12-05' ] ), $this->dono ) );
+		$this->assertSame( '2026-12-05', $this->meta( '_agenda_patrocinio_de' ) );
+		PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_de' => 'lixo' ] ), $this->dono );
+		$this->assertSame( '', $this->meta( '_agenda_patrocinio_de' ) );
+	}
+
+	public function test_comeca_em_depois_do_vale_ate_grava_vazio(): void {
+		PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_de' => '2026-12-15', 'agenda_patrocinio_ate' => '2026-12-10' ] ), $this->dono );
+		$this->assertSame( '', $this->meta( '_agenda_patrocinio_de' ) );
+		$this->assertSame( '2026-12-10', $this->meta( '_agenda_patrocinio_ate' ) );
+		PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_de' => '2026-12-05', 'agenda_patrocinio_ate' => '2026-12-10' ] ), $this->dono );
+		$this->assertSame( '2026-12-05', $this->meta( '_agenda_patrocinio_de' ) );
+	}
+
+	public function test_nao_dono_nao_grava_comeca_em(): void {
+		$this->assertFalse( PatrocinioMetabox::salvar( $this->evento, $this->post( [ 'agenda_patrocinio_de' => '2026-12-05' ] ), $this->curador ) );
+		$this->assertSame( '', $this->meta( '_agenda_patrocinio_de' ) );
 	}
 
 	public function test_nivel_invalido_vira_nenhum(): void {

@@ -30,6 +30,7 @@ final class PatrocinioMetabox {
 	public static function renderizar( \WP_Post $post ): void {
 		$nivel = (string) get_post_meta( $post->ID, '_agenda_nivel_patrocinio', true );
 		$nivel = in_array( $nivel, self::NIVEIS, true ) ? $nivel : 'nenhum';
+		$de    = (string) get_post_meta( $post->ID, '_agenda_patrocinio_de', true );
 		$ate   = (string) get_post_meta( $post->ID, '_agenda_patrocinio_ate', true );
 		$obs   = (string) get_post_meta( $post->ID, '_agenda_patrocinio_obs', true );
 		$rotulos = [
@@ -46,6 +47,9 @@ final class PatrocinioMetabox {
 					<option value="<?php echo esc_attr( $valor ); ?>"<?php selected( $nivel, $valor ); ?>><?php echo esc_html( $rotulo ); ?></option>
 				<?php endforeach; ?>
 			</select></p>
+		<p><label for="agenda-patrocinio-de"><strong><?php esc_html_e( 'Começa em', 'agenda-maisblog' ); ?></strong></label><br>
+			<input type="date" id="agenda-patrocinio-de" name="agenda_patrocinio_de" value="<?php echo esc_attr( $de ); ?>"><br>
+			<span class="description"><?php esc_html_e( 'Vazio = 30 dias antes da próxima data do evento.', 'agenda-maisblog' ); ?></span></p>
 		<p><label for="agenda-patrocinio-ate"><strong><?php esc_html_e( 'Vale até', 'agenda-maisblog' ); ?></strong></label><br>
 			<input type="date" id="agenda-patrocinio-ate" name="agenda_patrocinio_ate" value="<?php echo esc_attr( $ate ); ?>"><br>
 			<span class="description"><?php esc_html_e( 'Vazio = até a última data do evento.', 'agenda-maisblog' ); ?></span></p>
@@ -68,7 +72,7 @@ final class PatrocinioMetabox {
 	/**
 	 * Grava nível, validade e observação. Só o dono, com o nonce da caixa.
 	 *
-	 * @param array $post Campos já sem slashes: agenda_patrocinio_nonce, _nivel, _ate, _obs.
+	 * @param array $post Campos já sem slashes: agenda_patrocinio_nonce, _nivel, _de, _ate, _obs.
 	 */
 	public static function salvar( int $post_id, array $post, int $ator ): bool {
 		if ( 'agenda_evento' !== get_post_type( $post_id ) || ! Patrocinio::e_dono( $ator ) ) {
@@ -91,10 +95,18 @@ final class PatrocinioMetabox {
 			$ate = substr( $ultima, 0, 10 ); // não vale além da última data do evento.
 		}
 
+		$de  = $texto( 'agenda_patrocinio_de' );
+		$dd  = \DateTimeImmutable::createFromFormat( '!Y-m-d', $de );
+		$de  = ( $dd && $dd->format( 'Y-m-d' ) === $de ) ? $de : '';
+		if ( '' !== $de && '' !== $ate && $de > $ate ) {
+			$de = ''; // início depois do fim não faz sentido: volta ao padrão (30 dias antes).
+		}
+
 		update_post_meta( $post_id, '_agenda_nivel_patrocinio', $nivel );
+		update_post_meta( $post_id, '_agenda_patrocinio_de', $de );
 		update_post_meta( $post_id, '_agenda_patrocinio_ate', $ate );
 		update_post_meta( $post_id, '_agenda_patrocinio_obs', sanitize_textarea_field( $texto( 'agenda_patrocinio_obs' ) ) );
-		Log::registrar( $ator, 'patrocinio', 'evento', $post_id, [ 'nivel' => $nivel, 'ate' => $ate ] ); // a observação nunca vai para o log.
+		Log::registrar( $ator, 'patrocinio', 'evento', $post_id, [ 'nivel' => $nivel, 'de' => $de, 'ate' => $ate ] ); // a observação nunca vai para o log.
 		return true;
 	}
 }

@@ -192,7 +192,7 @@ final class Publico {
 	/** Meta description da página "Como divulgar". */
 	public static function meta_divulgar(): void {
 		if ( self::e_divulgar() && ! is_404() ) {
-			echo '<meta name="description" content="' . esc_attr( __( 'Divulgar evento gratuito na agenda do +blog é grátis. Veja quanto custa divulgar evento pago e o patrocínio em destaque no topo da agenda.', 'agenda-maisblog' ) ) . '">' . "\n";
+			echo '<meta name="description" content="' . esc_attr( __( 'Divulgar evento gratuito na agenda do +blog é grátis. Evento pago custa 1 ingresso inteira; destaque no topo da agenda, 2 ou 3. Ex.: ingresso de R$ 40 → R$ 40, R$ 80 ou R$ 120.', 'agenda-maisblog' ) ) . '">' . "\n";
 		}
 	}
 
@@ -435,7 +435,7 @@ final class Publico {
 		}
 		$arquivo = AGENDA_MAISBLOG_DIR . 'assets/agenda.css';
 		wp_enqueue_style( 'agenda-maisblog', AGENDA_MAISBLOG_URL . 'assets/agenda.css', [], file_exists( $arquivo ) ? (string) filemtime( $arquivo ) : AGENDA_MAISBLOG_VERSAO );
-		if ( is_singular( 'agenda_evento' ) ) { // botão "Copiar link": melhoria opcional
+		if ( is_singular( 'agenda_evento' ) || self::e_lista() ) { // "Copiar link" (evento) e carrossel de destaques (lista): melhorias opcionais
 			$agenda_js = AGENDA_MAISBLOG_DIR . 'assets/agenda.js';
 			wp_enqueue_script( 'agenda-maisblog', AGENDA_MAISBLOG_URL . 'assets/agenda.js', [], file_exists( $agenda_js ) ? (string) filemtime( $agenda_js ) : AGENDA_MAISBLOG_VERSAO, true );
 		}

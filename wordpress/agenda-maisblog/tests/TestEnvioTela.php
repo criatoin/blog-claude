@@ -291,7 +291,7 @@ final class TestEnvioTela extends AgendaTestCase {
 		add_filter( 'agenda_maisblog_contato_email', static fn() => 'fale@example.org' );
 		$id = $this->id_do_evento( (string) $this->postar( $this->agenda_valida(), [], [ 'agenda_capa' => $this->arquivo() ] ) );
 		$html = $this->abrir( '?enviado=' . $id );
-		$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para', $html );
+		$this->assertStringContainsString( 'Precisa mudar, cancelar algo ou tem dúvida? Mande um e-mail para', $html );
 		$this->assertStringContainsString( 'mailto:fale@example.org', $html );
 	}
 
@@ -694,7 +694,7 @@ final class TestEnvioTela extends AgendaTestCase {
 		$this->despachar();
 		$html = Paginas::render( 'meus-eventos' );
 		$this->assertStringContainsString( 'em breve', strtolower( $html ) );
-		$this->assertStringContainsString( 'Precisa mudar ou cancelar algo? Mande um e-mail para', $html );
+		$this->assertStringContainsString( 'Precisa mudar, cancelar algo ou tem dúvida? Mande um e-mail para', $html );
 		$this->assertStringContainsString( 'mailto:fale@example.org', $html );
 		$this->assertStringNotContainsString( 'Meu Evento Listável', $html );
 		$this->assertStringContainsString( Links::enviar(), $html ); // o caminho para enviar outro evento

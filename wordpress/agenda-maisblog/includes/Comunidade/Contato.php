@@ -11,8 +11,8 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Contato {
 
-	private const FRASE     = 'Precisa mudar ou cancelar algo?';
-	private const SEM_EMAIL = 'Precisa mudar ou cancelar algo? Responda ao e-mail que você recebeu da gente.';
+	private const FRASE     = 'Precisa mudar, cancelar algo ou tem dúvida?';
+	private const SEM_EMAIL = 'Precisa mudar, cancelar algo ou tem dúvida? Responda ao e-mail que você recebeu da gente.';
 
 	/** WhatsApp só com dígitos (DDI 55 acrescentado a números de 10 ou 11 dígitos), ou '' se não for um número plausível. */
 	public static function whatsapp(): string {
