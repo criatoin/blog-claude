@@ -461,7 +461,8 @@ final class Envio {
 			}
 			$campos['local_id'] = $reaproveita ?: $local_criado;
 		}
-		$r = wp_update_post( wp_slash( [ 'ID' => $evento, 'post_title' => $v['titulo'], 'post_content' => $v['descricao'], 'post_status' => 'pending' ] ), true );
+		$antes = EventoDados::estado( $evento ); // ANTES de gravar título/descrição, senão eles nunca entram no log
+		$r     = wp_update_post( wp_slash( [ 'ID' => $evento, 'post_title' => $v['titulo'], 'post_content' => $v['descricao'], 'post_status' => 'pending' ] ), true );
 		if ( is_wp_error( $r ) || ! $r ) {
 			self::desfazer( 0, $local_criado );
 			return self::erro_generico();
@@ -474,7 +475,6 @@ final class Envio {
 				update_post_meta( $evento, '_agenda_enviado_em', current_time( 'mysql' ) );
 				delete_post_meta( $evento, '_agenda_motivo_rejeicao' );
 			}
-			$antes = EventoDados::estado( $evento );
 			self::gravar_corpo( $evento, $campos, $img, $v );
 		} catch ( \Throwable $e ) {
 			if ( $local_criado && (int) get_post_meta( $evento, '_agenda_local_id', true ) !== $local_criado ) {

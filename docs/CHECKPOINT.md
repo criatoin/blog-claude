@@ -1,8 +1,9 @@
-# CHECKPOINT — Agenda da Comunidade +blog (plugin `agenda-maisblog`) — 08/12/2026
-**Objetivo atual:** agenda regional aberta à comunidade com curadoria (MVP). Plano 1 e Plano 2 prontos; falta o Plano 3 (visual e lançamento).
+# CHECKPOINT — Agenda da Comunidade +blog (plugin `agenda-maisblog`) — 09/12/2026
+**Objetivo atual:** agenda regional aberta à comunidade com curadoria (MVP). Plano 1 e Plano 2 prontos e revisados; falta o Plano 3 (visual e lançamento).
 **Concluído:** Plano 1 (agenda pública, painel do curador). Plano 2 MVP: Tasks 6–13 e 16 (login por código, upload seguro, `Envio`, formulário público, aprovar/rejeitar, lembrete, LGPD). Tasks 14, 15 removidas do MVP; Task 5 cancelada.
-**Estado do código:** branch local `feature/agenda-maisblog` (HEAD 678cb34 + docs), NÃO enviada ao GitHub, NÃO mesclada, NADA instalado no site. 770 testes verdes no wp-env.
-**Pendente imediato:** Revisão final do Plano 2 em sessão nova no Opus, roteiro em `docs/REVISAO-FINAL-PLANO2.md` (inclui a re-revisão da Task 16, que não rodou por cota).
+**Estado do código:** branch local `feature/agenda-maisblog` (revisão final do Plano 2 commitada), NÃO enviada ao GitHub, NÃO mesclada, NADA instalado no site. 771 testes verdes no wp-env.
+**Revisão final do Plano 2 (09/12, Opus):** feita, com testes e ao vivo no wp-env (visitante × organizador × curadora × dono). Os 5 itens do Review Focus e a Task 16 OK. Corrigidos: teste do lembrete que dependia do relógio (R1) e o log da edição do organizador sem título/descrição (R2). Rulings R1–R7 no registro do Plano 2.
+**Decidir com o dono no Plano 3:** após o primeiro acesso, ir direto para "Enviar evento" em vez de "Meus eventos (em breve)" (R4); mostrar o motivo da rejeição na tela de edição (R5).
 **Próxima tarefa:** escrever e executar o Plano 3, começando pelo protótipo visual (direção de UX/UI + protótipo clicável para o dono aprovar): faixa da semana, cartões, cores do +blog.
 **Plano 3 (exigido pelo dono):** calendário mensal e semanal, arquivo .ics, 3 níveis de destaque (patrocinado / cidade / regional), JSON-LD, 2FA da equipe (Wordfence Login Security), checklist e instalação (só com autorização).
 **Decisões importantes:** plugin próprio; login do organizador por código de 6 dígitos (sem plugin de terceiros); só o dono (cap `agenda_patrocinio` no usuário) vê/aprova patrocinados e todo evento pago do organizador (B3); organizador não edita evento aprovado (contato por WhatsApp/e-mail); retenção LGPD aprovada (24 m inativo, 12 m terceiros — rotinas adiadas, obrigatórias antes de 12 meses do lançamento).

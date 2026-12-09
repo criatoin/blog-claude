@@ -66,14 +66,14 @@ final class TestLembretes extends AgendaTestCase {
 	public function test_reenviado_recente_nao_entra(): void {
 		// criado há muito tempo, mas reenviado há 1 dia: vale o envio mais recente
 		$id = $this->pendente( 'Reenviado Ontem', '2026-12-09 10:00:00' );
-		wp_update_post( [ 'ID' => $id, 'post_date' => '2026-11-01 10:00:00', 'post_date_gmt' => '2026-11-01 10:00:00' ] );
+		wp_update_post( [ 'ID' => $id, 'post_date' => '2026-11-01 10:00:00', 'post_date_gmt' => '2026-11-01 10:00:00', 'edit_date' => true ] ); // edit_date: pendente tem data flutuante, sem ele o WP grava "agora"
 		$this->assertSame( 0, Lembretes::enviar( $this->agora() ) );
 		$this->assertCount( 0, $this->emails() );
 	}
 
 	public function test_sem_data_de_envio_usa_a_data_do_post(): void {
 		$id = $this->pendente( 'Sem Meta Antigo', null );
-		wp_update_post( [ 'ID' => $id, 'post_date' => '2026-12-01 10:00:00', 'post_date_gmt' => '2026-12-01 10:00:00' ] );
+		wp_update_post( [ 'ID' => $id, 'post_date' => '2026-12-01 10:00:00', 'post_date_gmt' => '2026-12-01 10:00:00', 'edit_date' => true ] ); // edit_date: idem (o teste dependia do relógio real)
 		$this->assertGreaterThan( 0, Lembretes::enviar( $this->agora() ) );
 		$this->assertStringContainsString( 'Sem Meta Antigo', $this->emails()[0]['message'] );
 	}

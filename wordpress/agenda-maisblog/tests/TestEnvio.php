@@ -760,6 +760,15 @@ final class TestEnvio extends AgendaTestCase {
 		$this->assertSame( 'atualizado', Log::da_entidade( 'evento', $id )[0]->acao );
 	}
 
+	/** Revisão final do Plano 2: o "antes" era lido depois de gravar título/descrição, que nunca entravam no log. */
+	public function test_log_da_edicao_lista_titulo_e_descricao_alterados(): void {
+		$id = $this->pendente();
+		$this->assertNotWPError( Envio::enviar( $this->org, $this->dados( [ 'titulo' => 'Título novo', 'descricao' => 'Outra', 'capa_id' => 0 ] ), $id ) );
+		$dados = Log::da_entidade( 'evento', $id )[0]->dados;
+		$this->assertContains( 'titulo', $dados['campos'] );
+		$this->assertContains( 'descricao', $dados['campos'] );
+	}
+
 	public function test_pedido_de_patrocinio_so_vale_no_envio_e_a_edicao_o_ignora(): void {
 		// pedido feito no envio: uma edição que não traz o campo (checkbox ausente) NÃO o apaga
 		$r  = $this->enviar_ok( [ 'pediu_patrocinio' => '1' ] );
