@@ -150,3 +150,74 @@
 		}
 	}
 }() );
+
+/* Filtros da lista: no celular o painel vira uma folha que sobe de baixo. Sem este arquivo o formulário fica sempre visível. */
+( function () {
+	'use strict';
+	var botao = document.querySelector( '.agenda__filtros-botao' );
+	var caixa = document.getElementById( 'agenda-filtros' );
+	if ( ! botao || ! caixa ) {
+		return;
+	}
+	var principal = caixa.closest( 'main' ) || caixa.parentNode;
+	principal.classList.add( 'agenda--js' ); // reforço: o script inline do começo da lista já faz isto antes de pintar.
+
+	var celular = window.matchMedia ? window.matchMedia( '(max-width: 759px)' ) : { matches: false };
+	var veu = document.createElement( 'div' );
+	veu.className = 'agenda__veu';
+	caixa.parentNode.insertBefore( veu, caixa );
+	var fechar = caixa.querySelector( '.agenda__filtros-fechar' );
+	var aberto = false;
+
+	function focaveis() {
+		return Array.prototype.filter.call(
+			caixa.querySelectorAll( 'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled])' ),
+			function ( el ) { return el.offsetParent !== null || el === document.activeElement; }
+		);
+	}
+
+	function abrir() {
+		if ( aberto || ! celular.matches ) { return; }
+		aberto = true;
+		caixa.setAttribute( 'role', 'dialog' );
+		caixa.setAttribute( 'aria-modal', 'true' );
+		caixa.setAttribute( 'aria-labelledby', 'agenda-filtros-titulo' );
+		caixa.classList.add( 'agenda__filtros-caixa--aberta' );
+		veu.classList.add( 'agenda__veu--aberto' );
+		document.body.classList.add( 'agenda-sem-rolagem' );
+		botao.setAttribute( 'aria-expanded', 'true' );
+		var primeiro = focaveis()[ 0 ];
+		if ( fechar && fechar.offsetParent !== null ) { fechar.focus(); } else if ( primeiro ) { primeiro.focus(); }
+	}
+
+	function fecharPainel( devolverFoco ) {
+		if ( ! aberto ) { return; }
+		aberto = false;
+		caixa.classList.remove( 'agenda__filtros-caixa--aberta' );
+		caixa.removeAttribute( 'role' );
+		caixa.removeAttribute( 'aria-modal' );
+		caixa.removeAttribute( 'aria-labelledby' );
+		veu.classList.remove( 'agenda__veu--aberto' );
+		document.body.classList.remove( 'agenda-sem-rolagem' );
+		botao.setAttribute( 'aria-expanded', 'false' );
+		if ( devolverFoco ) { botao.focus(); }
+	}
+
+	botao.addEventListener( 'click', function () { if ( aberto ) { fecharPainel( true ); } else { abrir(); } } );
+	if ( fechar ) { fechar.addEventListener( 'click', function () { fecharPainel( true ); } ); }
+	veu.addEventListener( 'click', function () { fecharPainel( true ); } );
+	document.addEventListener( 'keydown', function ( ev ) {
+		if ( ! aberto ) { return; }
+		if ( ev.key === 'Escape' ) { ev.preventDefault(); fecharPainel( true ); return; }
+		if ( ev.key !== 'Tab' ) { return; }
+		var itens = focaveis();
+		if ( ! itens.length ) { return; }
+		var primeiro = itens[ 0 ], ultimo = itens[ itens.length - 1 ];
+		if ( ! caixa.contains( document.activeElement ) ) { ev.preventDefault(); primeiro.focus(); }
+		else if ( ev.shiftKey && document.activeElement === primeiro ) { ev.preventDefault(); ultimo.focus(); }
+		else if ( ! ev.shiftKey && document.activeElement === ultimo ) { ev.preventDefault(); primeiro.focus(); }
+	} );
+	// "Ver eventos" envia o formulário; a página recarrega com os filtros. Ao virar computador, fecha a folha.
+	var mudou = function () { if ( ! celular.matches ) { fecharPainel( false ); } };
+	if ( celular.addEventListener ) { celular.addEventListener( 'change', mudou ); } else if ( celular.addListener ) { celular.addListener( mudou ); }
+}() );

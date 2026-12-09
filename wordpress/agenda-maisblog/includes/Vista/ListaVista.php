@@ -13,7 +13,19 @@ final class ListaVista {
 
 	public const POR_PAGINA = 20;
 
+	/**
+	 * Script mínimo: marca o <main> com agenda--js antes de pintar, para o CSS esconder o painel de filtros no celular
+	 * sem piscar. O conteúdo é estático (cache não importa); sem JS o formulário de filtros fica sempre visível.
+	 */
+	private static function marca_js(): string {
+		return '<script>(function(){var s=document.currentScript,m=s&&s.closest?s.closest("main"):null;if(m){m.classList.add("agenda--js");}}());</script>';
+	}
+
 	public static function render( array $f ): string {
+		return self::marca_js() . self::miolo( $f );
+	}
+
+	private static function miolo( array $f ): string {
 		$cidade = isset( $f['cidade'] ) && isset( Tipos::CIDADES[ $f['cidade'] ] ) ? (string) $f['cidade'] : null;
 		$pp     = max( 1, min( 100, (int) ( $f['por_pagina'] ?? self::POR_PAGINA ) ) );
 		$pagina = max( 1, (int) ( $f['pagina'] ?? 1 ) );
@@ -50,7 +62,7 @@ final class ListaVista {
 	/** Linha do título: "Agenda" à esquerda e o link pequeno de divulgar à direita (quebra para baixo se não couber). */
 	private static function topo( string $titulo ): string {
 		return '<div class="agenda__titulo-linha"><h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>'
-			. '<a class="agenda__titulo-acao" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( '+ Divulgar evento', 'agenda-maisblog' ) . '</a></div>';
+			. '<a class="agenda__titulo-acao" href="' . esc_url( Links::enviar() ) . '"><span class="agenda__titulo-acao-mais" aria-hidden="true">+</span> ' . esc_html__( 'Divulgar', 'agenda-maisblog' ) . '<span class="agenda__titulo-acao-resto"> ' . esc_html__( 'evento', 'agenda-maisblog' ) . '</span></a></div>';
 	}
 
 	/** Convite aberto: qualquer pessoa envia um evento (entra com código por e-mail) e a curadoria aprova. */

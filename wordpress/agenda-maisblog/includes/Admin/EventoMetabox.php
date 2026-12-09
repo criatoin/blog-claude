@@ -30,6 +30,8 @@ final class EventoMetabox {
 		add_action( 'add_meta_boxes_agenda_evento', [ self::class, 'limpar_metaboxes' ], PHP_INT_MAX );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10, 2 );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enfileirar' ] );
+		add_filter( 'get_user_option_meta-box-order_agenda_evento', [ self::class, 'dados_na_coluna_principal' ] );
+		add_action( 'edit_form_after_title', [ self::class, 'dica_da_descricao' ] );
 		add_action( 'admin_post_agenda_cancelar_data', [ self::class, 'tratar_cancelar_data' ] );
 		add_action( 'admin_post_agenda_cancelar_serie', [ self::class, 'tratar_cancelar_serie' ] );
 		add_filter( 'use_block_editor_for_post_type', [ self::class, 'sem_editor_de_blocos' ], 10, 2 );
@@ -68,7 +70,37 @@ final class EventoMetabox {
 		if ( ! $tela || 'agenda_evento' !== $tela->post_type ) {
 			return;
 		}
+		wp_enqueue_style( 'agenda-maisblog-admin', AGENDA_MAISBLOG_URL . 'assets/admin.css', [], AGENDA_MAISBLOG_VERSAO );
 		wp_enqueue_script( 'agenda-maisblog-admin', AGENDA_MAISBLOG_URL . 'assets/admin.js', [], AGENDA_MAISBLOG_VERSAO, true );
+	}
+
+	/**
+	 * "Dados do evento" é a caixa principal: se a arrumação salva do usuário (meta-box-order_agenda_evento) a deixou na
+	 * lateral, ela volta para o começo da coluna principal na leitura. As outras caixas ficam onde o usuário as pôs.
+	 *
+	 * @param mixed $ordem Valor salvo: [ 'side' => 'id1,id2', 'normal' => '…', 'advanced' => '…' ] (ou vazio).
+	 * @return mixed
+	 */
+	public static function dados_na_coluna_principal( $ordem ) {
+		if ( ! is_array( $ordem ) || ! isset( $ordem['side'] ) || ! is_string( $ordem['side'] ) ) {
+			return $ordem;
+		}
+		$lateral = array_filter( explode( ',', $ordem['side'] ), static fn( $id ) => '' !== $id );
+		if ( ! in_array( 'agenda_evento_dados', $lateral, true ) ) {
+			return $ordem;
+		}
+		$ordem['side']   = implode( ',', array_diff( $lateral, [ 'agenda_evento_dados' ] ) );
+		$principal       = array_filter( explode( ',', (string) ( $ordem['normal'] ?? '' ) ), static fn( $id ) => '' !== $id && 'agenda_evento_dados' !== $id );
+		$ordem['normal'] = implode( ',', array_merge( [ 'agenda_evento_dados' ], $principal ) );
+		return $ordem;
+	}
+
+	/** Dica curta acima do editor: a descrição fica no campo de texto padrão, não na caixa "Dados do evento". */
+	public static function dica_da_descricao( $post ): void {
+		if ( ! $post instanceof \WP_Post || 'agenda_evento' !== $post->post_type ) {
+			return;
+		}
+		echo '<p class="agenda-admin__dica">' . esc_html__( 'A descrição do evento fica no campo de texto abaixo.', 'agenda-maisblog' ) . '</p>';
 	}
 
 	/* ------------------------------------------------------------------ */

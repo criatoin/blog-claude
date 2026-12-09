@@ -62,7 +62,7 @@ $previa = isset( $previa ) ? (string) $previa : '';
 			<?php endif; ?>
 		</td></tr>
 		<tr><td align="center" style="padding:16px 8px;font-size:12px;line-height:1.5;color:#6B6B6B;">
-			<a href="<?php echo esc_url( home_url( '/agenda/' ) ); ?>" style="color:#6B6B6B;text-decoration:underline;">+blog</a> &middot; Cultura e diversão em Americana, Santa Bárbara d'Oeste, Nova Odessa e Sumaré
+			<a href="<?php echo esc_url( home_url( '/agenda/' ) ); ?>" style="color:#6B6B6B;text-decoration:underline;">+blog</a> &middot; Cultura e diversão em Americana, Santa Bárbara d'Oeste e Nova Odessa
 		</td></tr>
 	</table>
 </td></tr>

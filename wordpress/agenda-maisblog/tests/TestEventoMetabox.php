@@ -310,6 +310,61 @@ class TestEventoMetabox extends AgendaTestCase {
 		$this->assertStringContainsString( 'data-data="04/12/2026"', $html );
 	}
 
+	// --- Refino de UX do painel (0.3.8) ---------------------------------------
+
+	public function test_ordem_salva_com_dados_na_lateral_volta_para_a_coluna_principal(): void {
+		$salvo = [ 'side' => 'submitdiv,agenda_evento_dados,postimagediv', 'normal' => 'slugdiv', 'advanced' => '' ];
+		$r     = EventoMetabox::dados_na_coluna_principal( $salvo );
+		$this->assertSame( 'submitdiv,postimagediv', $r['side'] );
+		$this->assertSame( 'agenda_evento_dados,slugdiv', $r['normal'] );
+		$this->assertSame( '', $r['advanced'], 'o resto fica como estava' );
+		$sem = [ 'side' => 'submitdiv', 'normal' => 'agenda_evento_dados,slugdiv' ];
+		$this->assertSame( $sem, EventoMetabox::dados_na_coluna_principal( $sem ) );
+		$this->assertFalse( EventoMetabox::dados_na_coluna_principal( false ) );
+		// pelo filtro real do WordPress
+		$uid = $this->curador;
+		update_user_option( $uid, 'meta-box-order_agenda_evento', $salvo, true );
+		$lido = get_user_option( 'meta-box-order_agenda_evento', $uid );
+		$this->assertSame( 'agenda_evento_dados,slugdiv', $lido['normal'] );
+	}
+
+	public function test_dica_da_descricao_so_no_editor_de_evento(): void {
+		ob_start();
+		EventoMetabox::dica_da_descricao( get_post( $this->evento() ) );
+		$this->assertStringContainsString( 'A descrição do evento fica no campo de texto abaixo.', (string) ob_get_clean() );
+		ob_start();
+		EventoMetabox::dica_da_descricao( get_post( self::factory()->post->create() ) );
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	public function test_metabox_tem_as_secoes_e_mantem_nonce_e_campos(): void {
+		$id = $this->evento();
+		EventoMetabox::salvar( $id, $this->dados(), $this->curador );
+		wp_set_current_user( $this->curador );
+		ob_start();
+		EventoMetabox::renderizar( get_post( $id ) );
+		$html = ob_get_clean();
+		foreach ( [ 'O quê e onde', 'Quando', 'Entrada', 'Mais informações', 'Quem enviou', 'agenda-admin__cabecalho', 'agenda-admin__segmento', 'data-agenda-pago', 'Cancelar esta data', 'Cancelar evento inteiro' ] as $trecho ) {
+			$this->assertStringContainsString( $trecho, $html, $trecho );
+		}
+		$this->assertStringContainsString( 'name="' . EventoMetabox::NONCE_CAMPO . '"', $html );
+		$this->assertStringContainsString( 'value="1"', substr( $html, (int) strpos( $html, 'name="agenda[gratuito]"' ) - 40, 120 ) );
+		$this->assertStringNotContainsString( 'ficam nas caixas padrão', $html );
+		$this->assertStringContainsString( '<th scope="col">Hora</th>', $html );
+		$this->assertStringContainsString( 'agenda-admin__perigo', $html );
+		$this->assertStringContainsString( 'Publicado', $html );
+	}
+
+	public function test_painel_do_dono_tambem_renderiza_e_pendente_mostra_pill(): void {
+		$id = Fabrica::evento( [ 'titulo' => 'Pendente', 'status' => 'pending' ] );
+		wp_set_current_user( $this->curador );
+		ob_start();
+		EventoMetabox::renderizar( get_post( $id ) );
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'agenda-admin__pill--pendente">Pendente<', $html );
+		$this->assertStringContainsString( 'Abrir tela de revisão', $html );
+	}
+
 	private function rascunho(): int {
 		$id = Fabrica::evento( [ 'titulo' => 'Rascunho', 'status' => 'draft' ] );
 		update_post_meta( $id, '_thumbnail_id', self::factory()->attachment->create( [ 'post_mime_type' => 'image/jpeg' ] ) );

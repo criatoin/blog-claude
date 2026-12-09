@@ -56,7 +56,7 @@ final class DivulgarVista {
 
 		$html = '<section class="agenda-divulgar">'
 			. '<header class="agenda-divulgar__hero"><h1 class="agenda-divulgar__titulo">' . esc_html__( 'Divulgue seu evento na agenda do +blog', 'agenda-maisblog' ) . '</h1>'
-			. '<p class="agenda-divulgar__lead">' . esc_html__( 'Eventos em Americana, Santa Bárbara d\'Oeste, Nova Odessa e Sumaré. Evento gratuito não paga nada.', 'agenda-maisblog' ) . '</p>'
+			. '<p class="agenda-divulgar__lead">' . esc_html__( 'Eventos em Americana, Santa Bárbara d\'Oeste e Nova Odessa. Evento gratuito não paga nada.', 'agenda-maisblog' ) . '</p>'
 			. '<p class="agenda-divulgar__acao">' . $botao . '</p></header>'
 			. '<ul class="agenda-divulgar__cartoes">';
 		foreach ( $planos as $p ) {

@@ -86,7 +86,7 @@ final class TestListaVista extends AgendaTestCase {
 		$this->varios( 1 );
 		foreach ( [ [], [ 'cidade' => 'americana' ], [ 'visao' => 'mes' ] ] as $f ) {
 			$html = $this->lista( $f );
-			$this->assertMatchesRegularExpression( '#<a class="agenda__titulo-acao" href="' . preg_quote( esc_url( Links::enviar() ), '#' ) . '">\+ Divulgar evento</a>#', $html );
+			$this->assertMatchesRegularExpression( '#<a class="agenda__titulo-acao" href="' . preg_quote( esc_url( Links::enviar() ), '#' ) . '"><span class="agenda__titulo-acao-mais" aria-hidden="true">\+</span> Divulgar<span class="agenda__titulo-acao-resto"> evento</span></a>#', $html );
 			$this->assertLessThan( strpos( $html, 'agenda__cidades' ), strpos( $html, 'agenda__titulo-acao' ) );
 		}
 	}
@@ -135,35 +135,104 @@ final class TestListaVista extends AgendaTestCase {
 		}
 	}
 
-	public function test_botao_filtrar_sem_filtro_fica_fechado_e_sem_numero(): void {
-		$this->varios( 1 );
-		$html = $this->lista();
-		$this->assertMatchesRegularExpression( '#<details class="agenda__filtros-caixa">#', $html, 'sem open' );
-		$this->assertMatchesRegularExpression( '#</svg>Filtrar</summary>#', $html );
-		$this->assertStringNotContainsString( 'Filtrar (', $html );
-		$this->assertStringNotContainsString( 'agenda__filtros-limpar', $html );
-		$this->assertStringContainsString( 'aria-hidden="true"', substr( $html, strpos( $html, '<summary' ), 200 ), 'ícone decorativo' );
+	/** Recorta o HTML do botão "Filtros" (barra de ferramentas). */
+	private function botao_filtros( string $html ): string {
+		$this->assertSame( 1, preg_match( '#<button type="button" class="agenda__filtros-botao".*?</button>#s', $html, $m ) );
+		return $m[0];
 	}
 
-	public function test_botao_filtrar_conta_categoria_e_preco(): void {
-		$this->varios( 1 );
-		$html = $this->lista( [ 'categoria' => 'show', 'preco' => 'gratuito' ] );
-		$this->assertStringContainsString( '</svg>Filtrar (2)</summary>', $html );
-		$this->assertStringContainsString( '<details class="agenda__filtros-caixa" open>', $html );
+	private function chips( string $html ): array {
+		preg_match_all( '#<li class="agenda__chip"><span class="agenda__chip-texto">(.*?)</span><a class="agenda__chip-x" href="([^"]*)"#', $html, $m, PREG_SET_ORDER );
+		return array_map( static fn( $x ) => [ html_entity_decode( $x[1] ), html_entity_decode( $x[2] ) ], $m );
 	}
 
-	public function test_filtrar_nao_conta_cidade_nem_periodo_proximos_e_abre_com_busca(): void {
+	public function test_botao_filtros_tem_aria_e_nenhum_painel_vem_aberto(): void {
+		$this->varios( 1 );
+		foreach ( [ [], [ 'categoria' => 'show', 'preco' => 'gratuito' ], [ 'q' => 'show' ], [ 'periodo' => 'hoje' ] ] as $f ) {
+			$html = $this->lista( $f );
+			$botao = $this->botao_filtros( $html );
+			$this->assertStringContainsString( 'aria-controls="agenda-filtros"', $botao );
+			$this->assertStringContainsString( 'aria-expanded="false"', $botao );
+			$this->assertStringContainsString( 'aria-hidden="true"', $botao, 'ícone decorativo' );
+			$this->assertStringContainsString( '<div class="agenda__filtros-caixa" id="agenda-filtros">', $html, 'painel sem classe de aberto' );
+			$this->assertStringNotContainsString( '<details', $html );
+			$this->assertStringNotContainsString( 'filtros-caixa--aberta', $html );
+		}
+	}
+
+	public function test_sem_filtro_nao_ha_selo_nem_chips_nem_limpar(): void {
 		$this->varios( 1 );
 		$html = $this->lista( [ 'cidade' => 'americana', 'periodo' => 'proximos' ] );
-		$this->assertStringNotContainsString( 'Filtrar (', $html );
-		$this->assertStringNotContainsString( 'filtros-caixa" open', $html );
-		$html = $this->lista( [ 'q' => 'show' ] );
-		$this->assertStringContainsString( '</svg>Filtrar (1)</summary>', $html );
-		$this->assertStringContainsString( '<details class="agenda__filtros-caixa" open>', $html );
-		$html = $this->lista( [ 'periodo' => 'hoje' ] );
-		$this->assertStringContainsString( 'Filtrar (1)', $html );
+		$this->assertStringNotContainsString( 'agenda__filtros-selo', $html );
+		$this->assertStringNotContainsString( 'agenda__chips', $html );
+		$this->assertStringNotContainsString( 'agenda__filtros-limpar', $html );
+		$this->assertStringContainsString( '</svg>Filtros</button>', $html );
+	}
+
+	public function test_dia_da_faixa_gera_o_chip_e_o_link_de_remover_nao_tem_periodo(): void {
+		$this->varios( 1 );
+		$html  = $this->lista( [ 'cidade' => 'americana', 'categoria' => 'show', 'periodo' => 'intervalo', 'de' => '2026-12-10', 'ate' => '2026-12-10' ] );
+		$chips = $this->chips( $html );
+		$this->assertSame( 'Qui, 10 de dez', $chips[0][0] );
+		$this->assertStringStartsWith( home_url( '/agenda/americana/' ), $chips[0][1] );
+		foreach ( [ 'periodo', 'de=', 'ate=' ] as $nao ) {
+			$this->assertStringNotContainsString( $nao, $chips[0][1] );
+		}
+		$this->assertStringContainsString( 'categoria=show', $chips[0][1], 'os outros filtros ficam' );
+		$this->assertStringContainsString( '<a class="agenda__chips-limpar" href="' . esc_url( \MaisBlog\Agenda\Vista\Formato::url_lista( 'americana' ) ) . '">Limpar tudo</a>', $html );
+	}
+
+	public function test_chip_de_intervalo_e_periodos_nomeados(): void {
+		$this->varios( 1 );
+		$this->assertSame( '10 a 15 de dez', $this->chips( $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-12-10', 'ate' => '2026-12-15' ] ) )[0][0] );
+		$this->assertSame( '28 de nov a 3 de dez', $this->chips( $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-11-28', 'ate' => '2026-12-03' ] ) )[0][0] );
+		foreach ( [ 'hoje' => 'Hoje', 'fim-de-semana' => 'Fim de semana', 'semana' => 'Esta semana', 'mes' => 'Este mês' ] as $valor => $texto ) {
+			$this->assertSame( $texto, $this->chips( $this->lista( [ 'periodo' => $valor ] ) )[0][0], $valor );
+		}
+	}
+
+	public function test_chips_de_categoria_preco_e_busca_escapada(): void {
+		$this->varios( 1 );
+		$html  = $this->lista( [ 'categoria' => 'show', 'preco' => 'pago', 'q' => '<b>rock</b> & roll' ] );
+		$chips = $this->chips( $html );
+		$this->assertSame( [ 'Show', 'Pagos', '“<b>rock</b> & roll”' ], array_column( $chips, 0 ) );
+		$this->assertStringNotContainsString( '<b>rock</b>', substr( $html, (int) strpos( $html, 'agenda__chips' ) ), 'a busca sai escapada' );
+		$this->assertStringContainsString( '&lt;b&gt;rock&lt;/b&gt;', $html );
+		$this->assertStringNotContainsString( 'categoria=show', $chips[0][1] );
+		$this->assertStringContainsString( 'preco=pago', $chips[0][1] );
+		$this->assertStringNotContainsString( 'preco=', $chips[1][1] );
+		$this->assertStringNotContainsString( 'q=', $chips[2][1] );
+	}
+
+	public function test_selo_do_botao_bate_com_o_numero_de_chips(): void {
+		$this->varios( 1 );
+		foreach ( [ [ 'categoria' => 'show', 'preco' => 'gratuito' ], [ 'q' => 'show' ], [ 'periodo' => 'intervalo', 'de' => '2026-12-10', 'ate' => '2026-12-10' ], [ 'periodo' => 'hoje', 'categoria' => 'show', 'preco' => 'pago', 'q' => 'x' ] ] as $f ) {
+			$html = $this->lista( $f );
+			$this->assertSame( 1, preg_match( '#<span class="agenda__filtros-selo">(\d+)<#', $this->botao_filtros( $html ), $m ) );
+			$this->assertCount( (int) $m[1], $this->chips( $html ) );
+			$this->assertSame( count( $f ) - ( isset( $f['de'] ) ? 2 : 0 ), (int) $m[1] );
+		}
 		$html = $this->lista( [ 'visao' => 'mes', 'periodo' => 'hoje' ] );
-		$this->assertStringNotContainsString( 'Filtrar (', $html, 'o período não vale nas grades' );
+		$this->assertStringNotContainsString( 'agenda__filtros-selo', $html, 'o período não vale nas grades' );
+	}
+
+	public function test_select_quando_tem_opcao_de_intervalo_selecionada(): void {
+		$this->varios( 1 );
+		$html = $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-12-10', 'ate' => '2026-12-10' ] );
+		$this->assertStringContainsString( '<option value="intervalo" selected="selected">Dia escolhido</option>', $html );
+		$this->assertStringContainsString( '<input type="hidden" name="de" value="2026-12-10">', $html );
+		$this->assertStringContainsString( '<input type="hidden" name="ate" value="2026-12-10">', $html );
+		$this->assertStringNotContainsString( 'value="proximos" selected', $html );
+		$html = $this->lista( [ 'periodo' => 'intervalo', 'de' => '2026-12-10', 'ate' => '2026-12-12' ] );
+		$this->assertStringContainsString( '<option value="intervalo" selected="selected">Período escolhido</option>', $html );
+		$html = $this->lista( [ 'periodo' => 'hoje' ] );
+		$this->assertStringNotContainsString( 'value="intervalo"', $html );
+		$this->assertStringNotContainsString( 'name="de"', $html );
+	}
+
+	public function test_script_inline_marca_o_main_com_agenda_js(): void {
+		$this->assertStringStartsWith( '<script>', $this->lista() );
+		$this->assertStringContainsString( 'agenda--js', $this->lista() );
 	}
 
 	public function test_limpar_so_com_filtro_ativo_e_leva_a_lista_da_cidade(): void {

@@ -15,6 +15,18 @@
 		alternar();
 	}
 
+	// Entrada: Preço e Link do ingresso só aparecem com "Pago" (sem JS, aparecem sempre).
+	var pago = document.querySelector( '[data-agenda-pago]' );
+	var radios = document.querySelectorAll( 'input[name="agenda[gratuito]"]' );
+	if ( pago && radios.length ) {
+		var mostrarPago = function () {
+			var escolhido = document.querySelector( 'input[name="agenda[gratuito]"]:checked' );
+			pago.hidden = ! escolhido || escolhido.value === '1';
+		};
+		radios.forEach( function ( r ) { r.addEventListener( 'change', mostrarPago ); } );
+		mostrarPago();
+	}
+
 	// Cancelamentos: confirma e envia por POST para admin-post.php.
 	document.addEventListener( 'click', function ( ev ) {
 		var botao = ev.target.closest ? ev.target.closest( '.agenda-cancelar' ) : null;
