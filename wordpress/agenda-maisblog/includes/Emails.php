@@ -98,6 +98,11 @@ final class Emails {
 
 	// --- Mensagens ---------------------------------------------------------
 
+	/** Botão dos e-mails dos curadores: evento pendente abre a tela de revisão; os demais, o editor. */
+	private static function url_revisao( int $id ): string {
+		return 'pending' === get_post_status( $id ) ? Links::revisar( $id ) : Links::editar_no_painel( $id );
+	}
+
 	/** Título lido direto do post: o filtro the_title esconde o de restrito para quem não é dono. */
 	private static function titulo( int $id ): string {
 		return (string) get_post_field( 'post_title', $id );
@@ -160,7 +165,7 @@ final class Emails {
 				'titulo' => 'Novo evento para revisar',
 				'linhas' => $linhas,
 				'imagem' => $capa ? (string) $capa : '',
-				'botao'  => [ 'texto' => 'Revisar evento', 'url' => Links::editar_no_painel( $id ) ],
+				'botao'  => [ 'texto' => 'Revisar evento', 'url' => self::url_revisao( $id ) ],
 			]
 		);
 	}
@@ -198,7 +203,7 @@ final class Emails {
 			[
 				'titulo'     => 'Pedido de alteração',
 				'paragrafos' => [ 'O organizador pediu uma alteração em "' . $titulo . '":', $texto ],
-				'botao'      => [ 'texto' => 'Revisar evento', 'url' => Links::editar_no_painel( $id ) ],
+				'botao'      => [ 'texto' => 'Revisar evento', 'url' => self::url_revisao( $id ) ],
 			]
 		);
 	}

@@ -44,6 +44,11 @@ final class Links {
 		return admin_url( 'post.php?post=' . $id . '&action=edit' );
 	}
 
+	/** Tela "Revisar evento" do painel (prévia + Aprovar/Recusar). Nenhum outro lugar monta esta URL. */
+	public static function revisar( int $id ): string {
+		return admin_url( 'edit.php?post_type=agenda_evento&page=agenda-revisar&evento=' . $id );
+	}
+
 	/**
 	 * Destino pós-login: só /agenda/enviar/ ou /agenda/meus-eventos/ deste site (com a query string);
 	 * qualquer outra coisa (externo, protocolo relativo, traversal, quebra de linha) cai em "Enviar evento"

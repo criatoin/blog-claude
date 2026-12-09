@@ -18,10 +18,13 @@ final class ListaPendentes {
 
 	private const PAI   = 'edit.php?post_type=agenda_evento';
 	private const TELA  = 'agenda-rejeitar';
+	private const TELA_REVISAR = 'agenda-revisar';
 
 	public static function iniciar(): void {
 		add_action( 'admin_menu', [ self::class, 'registrar_menu' ] );
 		add_action( 'admin_head', [ self::class, 'esconder_tela_rejeitar' ] );
+		add_action( 'admin_enqueue_scripts', [ self::class, 'enfileirar_revisar' ] );
+		add_filter( 'get_edit_post_link', [ self::class, 'titulo_leva_a_revisao' ], 10, 2 );
 		add_filter( 'post_row_actions', [ self::class, 'acoes_da_linha' ], 20, 2 );
 		add_filter( 'manage_agenda_evento_posts_columns', [ self::class, 'colunas' ] );
 		add_action( 'manage_agenda_evento_posts_custom_column', [ self::class, 'coluna' ], 10, 2 );
@@ -41,16 +44,48 @@ final class ListaPendentes {
 		$rotulo   = $n > 0 ? sprintf( 'Pendentes <span class="awaiting-mod">%d</span>', $n ) : 'Pendentes';
 		add_submenu_page( self::PAI, __( 'Pendentes', 'agenda-maisblog' ), $rotulo, 'agenda_curar', self::PAI . '&post_status=pending' );
 		add_submenu_page( self::PAI, __( 'Rejeitar evento', 'agenda-maisblog' ), __( 'Rejeitar evento', 'agenda-maisblog' ), 'agenda_curar', self::TELA, [ self::class, 'tela_rejeitar' ] );
+		add_submenu_page( self::PAI, __( 'Revisar evento', 'agenda-maisblog' ), __( 'Revisar evento', 'agenda-maisblog' ), 'agenda_curar', self::TELA_REVISAR, [ self::class, 'tela_revisar' ] );
 	}
 
 	/** Tira a tela de rejeitar do menu SÓ depois da checagem de acesso (que já passou): a URL continua valendo. */
 	public static function esconder_tela_rejeitar(): void {
 		remove_submenu_page( self::PAI, self::TELA );
+		remove_submenu_page( self::PAI, self::TELA_REVISAR );
 	}
 
 	public static function tela_rejeitar(): void {
 		$id = isset( $_GET['evento'] ) ? absint( $_GET['evento'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		echo RejeitarVista::render( $id, get_current_user_id() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+
+	public static function tela_revisar(): void {
+		$id = isset( $_GET['evento'] ) ? absint( $_GET['evento'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		echo RevisarVista::render( $id, get_current_user_id() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+
+	/** CSS e JS da tela de revisão: só nela. */
+	public static function enfileirar_revisar( $gancho ): void {
+		if ( ! is_string( $gancho ) || false === strpos( $gancho, self::TELA_REVISAR ) ) {
+			return;
+		}
+		wp_enqueue_style( 'agenda-maisblog-revisar', AGENDA_MAISBLOG_URL . 'assets/revisar.css', [], AGENDA_MAISBLOG_VERSAO );
+		wp_enqueue_script( 'agenda-maisblog-revisar', AGENDA_MAISBLOG_URL . 'assets/revisar.js', [], AGENDA_MAISBLOG_VERSAO, true );
+	}
+
+	/**
+	 * Na lista de eventos do painel, o título de um evento PENDENTE leva à tela de revisão (para quem cura).
+	 * Só nessa tela (edit-agenda_evento): em qualquer outro contexto o link de edição fica como está.
+	 */
+	public static function titulo_leva_a_revisao( $link, $id ) {
+		$id   = (int) $id;
+		$tela = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $tela || 'edit-agenda_evento' !== $tela->id || 'agenda_evento' !== get_post_type( $id ) || 'pending' !== get_post_status( $id ) ) {
+			return $link;
+		}
+		if ( ! current_user_can( 'agenda_curar' ) || ! Patrocinio::pode_ver( get_current_user_id(), $id ) ) {
+			return $link;
+		}
+		return Links::revisar( $id );
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -153,6 +188,11 @@ final class ListaPendentes {
 			$rotulo = sprintf( __( '%1$s "%2$s"', 'agenda-maisblog' ), $texto, $post->post_title );
 			return sprintf( '<a href="%s" class="%s" aria-label="%s">%s</a>', esc_url( $url ), esc_attr( $classe ), esc_attr( $rotulo ), esc_html( $texto ) );
 		};
+		// A ação nativa "Editar" também usa get_edit_post_link: devolve ao editor de verdade.
+		if ( isset( $acoes['edit'] ) && is_string( $acoes['edit'] ) ) {
+			$acoes['edit'] = str_replace( [ esc_url( Links::revisar( $id ) ), Links::revisar( $id ) ], esc_url( Links::editar_no_painel( $id ) ), $acoes['edit'] );
+		}
+		$acoes = [ 'agenda_revisar' => $link( Links::revisar( $id ), __( 'Revisar', 'agenda-maisblog' ), 'agenda-revisar-link' ) ] + $acoes;
 		$acoes['agenda_aprovar'] = $link( self::url_aprovar( $id ), __( 'Aprovar', 'agenda-maisblog' ), 'agenda-aprovar' );
 		if ( Patrocinio::e_dono( get_current_user_id() ) && get_post_meta( $id, '_agenda_pediu_patrocinio', true ) ) {
 			$acoes['agenda_liberar'] = $link( self::url_aprovar( $id, true ), __( 'Aprovar e liberar', 'agenda-maisblog' ), 'agenda-aprovar' );

@@ -130,21 +130,21 @@ class TestEmails extends AgendaTestCase {
 		$this->assertSame( [ 'dono@example.org' ], Emails::destinatarios_curadoria( $id ) );
 	}
 
-	public function test_revisar_evento_so_abre_o_painel(): void {
+	public function test_revisar_evento_abre_a_tela_de_revisao(): void {
 		[ $id ] = $this->evento();
 		Emails::novo_evento_curadores( $id );
 		$msg = $this->emails()[0]['message'];
 		$this->assertStringContainsString( 'Revisar evento', $msg );
-		$this->assertStringContainsString( esc_url( Links::editar_no_painel( $id ) ), $msg );
+		$this->assertStringContainsString( esc_url( Links::revisar( $id ) ), $msg );
 		$this->assertStringNotContainsString( '_wpnonce', $msg );
 		preg_match_all( '/href="([^"]+)"/', $msg, $m );
 		$botoes = array_values( array_filter( $m[1], static fn( $u ) => html_entity_decode( $u ) !== home_url( '/agenda/' ) ) ); // o link do rodapé não conta
 		$this->assertCount( 1, $botoes, 'um botão só' );
 		$href = html_entity_decode( $botoes[0] );
-		$this->assertSame( Links::editar_no_painel( $id ), $href );
+		$this->assertSame( Links::revisar( $id ), $href );
 		$this->assertStringNotContainsString( 'nonce', $href );
-		$this->assertSame( 1, preg_match_all( '/action=/', $href ), 'a única "action" é a de abrir a edição' );
-		$this->assertStringContainsString( 'action=edit', $href );
+		$this->assertSame( 0, preg_match_all( '/action=/', $href ), 'só abre a tela de revisão, sem ação' );
+		$this->assertStringContainsString( 'page=agenda-revisar', $href );
 	}
 
 	public function test_novo_evento_tem_titulo_cidade_data_e_quem_enviou_escapados(): void {
@@ -197,7 +197,11 @@ class TestEmails extends AgendaTestCase {
 		[ $id ] = $this->evento();
 		$this->assertSame( 4, Emails::pedido_alteracao( $id, 'Trocar o <i>horário</i>' ) );
 		$this->assertStringContainsString( 'Trocar o &lt;i&gt;horário&lt;/i&gt;', $this->emails()[0]['message'] );
-		$this->assertStringContainsString( esc_url( Links::editar_no_painel( $id ) ), $this->emails()[0]['message'] );
+		$this->assertStringContainsString( esc_url( Links::revisar( $id ) ), $this->emails()[0]['message'], 'pendente abre a revisão' );
+		$this->capturar_emails();
+		$no_ar = Fabrica::evento( [ 'status' => 'publish' ] );
+		Emails::pedido_alteracao( $no_ar, 'x' );
+		$this->assertStringContainsString( esc_url( Links::editar_no_painel( $no_ar ) ), $this->emails()[0]['message'], 'evento no ar abre o editor' );
 		$this->capturar_emails();
 		[ $r ] = $this->evento( true );
 		$this->assertSame( 1, Emails::pedido_alteracao( $r, 'x' ) );

@@ -335,11 +335,12 @@
 .agenda-divulgar__lead { max-width: 52ch; margin: 0 0 var(--agenda-esp-4); font-size: 1.0625rem; color: #fff; }
 .agenda-divulgar__acao { margin: var(--agenda-esp-4) 0; }
 .agenda-divulgar__hero .agenda-divulgar__acao { margin: 0; }
-.agenda-divulgar__cartoes { display: grid; gap: var(--agenda-esp-3); grid-template-columns: 1fr; margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; }
-.agenda-divulgar__cartao { position: relative; display: flex; flex-direction: column; padding: var(--agenda-esp-4) var(--agenda-esp-3) var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-top: 5px solid var(--agenda-rosa); border-radius: var(--agenda-raio); }
+.agenda-divulgar__cartoes { display: grid; gap: 0 var(--agenda-esp-3); grid-template-columns: 1fr; margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; }
+.agenda-divulgar__cartao { position: relative; display: flex; flex-direction: column; margin: 0 0 var(--agenda-esp-3); padding: var(--agenda-esp-3) 20px 20px; background: var(--agenda-fundo-suave); border-top: 5px solid var(--agenda-rosa); border-radius: var(--agenda-raio); }
 .agenda-divulgar__cartao--destaque { background: var(--agenda-roxo); border-top-color: var(--agenda-lima); color: #fff; }
-.agenda-divulgar__selo { position: absolute; top: -14px; right: 12px; padding: 3px 12px; border-radius: 999px; background: var(--agenda-lima); color: var(--agenda-sobre-lima); font-size: .75rem; font-weight: 700; }
-.agenda-divulgar__nome { margin: 0 0 var(--agenda-esp-2); font-size: 1rem; font-weight: 600; }
+.agenda-divulgar__cabeca { align-self: start; min-height: 2.9rem; margin: 0 0 var(--agenda-esp-2); }
+.agenda-divulgar__selo { display: inline-block; margin-top: 4px; padding: 2px 12px; border-radius: 999px; background: var(--agenda-lima); color: var(--agenda-sobre-lima); font-size: .75rem; font-weight: 700; }
+.agenda-divulgar__nome { margin: 0; font-size: 1rem; line-height: 1.3; font-weight: 600; }
 .agenda-divulgar__valor { margin: 0; line-height: 1.1; }
 .agenda-divulgar__valor strong { font-size: 1.75rem; font-weight: 700; color: var(--agenda-roxo); }
 .agenda-divulgar__valor small { font-size: .8125rem; font-weight: 400; }
@@ -350,15 +351,20 @@
 .agenda-divulgar__inclui li { position: relative; margin: 0 0 6px; padding-left: 1.5rem; }
 .agenda-divulgar__inclui li::before { content: "\2713"; position: absolute; left: 0; font-weight: 700; color: var(--agenda-roxo); }
 .agenda-divulgar__cartao--destaque .agenda-divulgar__inclui li::before { color: var(--agenda-lima); }
-.agenda-divulgar__calculo { margin: 0 0 var(--agenda-esp-4); padding: var(--agenda-esp-3) var(--agenda-esp-4); border: 2px dashed var(--agenda-rosa); border-radius: var(--agenda-raio); }
+.agenda-divulgar__calculo { margin: 0 0 var(--agenda-esp-4); padding: 20px var(--agenda-esp-4) var(--agenda-esp-3); background: var(--agenda-fundo); border: 1px solid var(--agenda-linha); border-radius: 16px; }
 .agenda-divulgar__calculo .agenda-divulgar__subtitulo { margin-bottom: var(--agenda-esp-1); }
-.agenda-divulgar__calculo p { margin: 0; font-size: 1rem; }
+.agenda-divulgar__calculo-exemplo { margin: 0 0 var(--agenda-esp-3); font-size: 1rem; color: var(--agenda-mudo); }
+.agenda-divulgar__colunas { display: grid; gap: var(--agenda-esp-2); grid-template-columns: 1fr; margin: 0; padding: 0; list-style: none; }
+.agenda-divulgar__coluna { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--agenda-esp-3); border-radius: var(--agenda-raio); background: var(--agenda-fundo-suave); text-align: center; }
+.agenda-divulgar__coluna-nome { font-size: .9375rem; font-weight: 600; color: var(--agenda-grafite); }
+.agenda-divulgar__coluna-valor { font-size: 2rem; line-height: 1.15; font-weight: 700; color: var(--agenda-roxo); }
+.agenda-divulgar__calculo-nota { margin: var(--agenda-esp-3) 0 0; font-size: .8125rem; color: var(--agenda-mudo); }
 .agenda-divulgar__subtitulo { margin: 0 0 var(--agenda-esp-3); font-size: 1.25rem; font-weight: 700; color: var(--agenda-grafite); }
-.agenda-divulgar__passos { font-size: 1rem; }
-.agenda-divulgar__passos li { font-size: 1rem; }
-.agenda-divulgar__passos { display: grid; gap: var(--agenda-esp-3); grid-template-columns: 1fr; margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; counter-reset: passo; }
-.agenda-divulgar__passos li { position: relative; padding-left: 52px; min-height: 40px; counter-increment: passo; }
-.agenda-divulgar__passos li::before { content: counter(passo); position: absolute; left: 0; top: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--agenda-rosa); color: var(--agenda-sobre-lima); font-weight: 700; }
+.agenda-divulgar__passos { display: grid; gap: var(--agenda-esp-3); grid-template-columns: 1fr; margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; counter-reset: passo; font-size: 1rem; }
+.agenda-divulgar__passo { position: relative; display: flex; align-items: flex-start; gap: 14px; margin: 0; padding: 20px; background: var(--agenda-fundo-suave); border-radius: 16px; counter-increment: passo; }
+.agenda-divulgar__passo::before { content: counter(passo); flex: 0 0 40px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--agenda-rosa); color: var(--agenda-sobre-lima); font-weight: 700; z-index: 1; }
+.agenda-divulgar__passo-texto { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .9375rem; line-height: 1.4; }
+.agenda-divulgar__passo-texto strong { font-size: 1.0625rem; font-weight: 700; color: var(--agenda-grafite); }
 .agenda .agenda-divulgar__botao { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; background: var(--agenda-lima); color: var(--agenda-sobre-lima); font-size: 1.0625rem; font-weight: 700; text-decoration: none; }
 .agenda .agenda-divulgar__botao:hover { filter: brightness(.95); }
 .agenda .agenda-divulgar__botao:focus-visible { outline: 3px solid var(--agenda-roxo); outline-offset: 3px; }
@@ -366,11 +372,19 @@
 	.agenda-divulgar__titulo { font-size: 2.25rem; }
 	.agenda-divulgar__hero { padding: 48px 40px; }
 	.agenda-divulgar__cartoes { grid-template-columns: repeat(2, 1fr); }
+	.agenda-divulgar__passos { grid-template-columns: repeat(2, 1fr); }
 }
 @media (min-width: 768px) {
-	.agenda-divulgar__passos { grid-template-columns: repeat(4, 1fr); }
-	.agenda-divulgar__passos li { padding: 52px 0 0; }
+	.agenda-divulgar__colunas { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 1024px) {
 	.agenda-divulgar__cartoes { grid-template-columns: repeat(4, 1fr); }
+	.agenda-divulgar__passos { grid-template-columns: repeat(4, 1fr); gap: var(--agenda-esp-4); }
+	/* seta discreta no vão entre os cartões, na altura dos círculos */
+	.agenda-divulgar__passo:not(:last-child)::after { content: "\203A"; position: absolute; top: 24px; right: calc(-1 * var(--agenda-esp-4)); width: var(--agenda-esp-4); font-size: 1.75rem; line-height: 32px; font-weight: 700; text-align: center; color: var(--agenda-roxo); }
+}
+/* Cartões dos planos: nome, valor, exemplo e lista alinhados na mesma altura entre os cartões */
+@supports (grid-template-rows: subgrid) {
+	.agenda-divulgar__cartao { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
+	.agenda-divulgar__cabeca { min-height: 0; }
 }

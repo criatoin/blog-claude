@@ -1,6 +1,7 @@
 <?php
 namespace MaisBlog\Agenda\Admin;
 
+use MaisBlog\Agenda\Comunidade\Links;
 use MaisBlog\Agenda\Guarda;
 use MaisBlog\Agenda\Ocorrencias;
 
@@ -29,6 +30,7 @@ final class EventoMetaboxVista {
 		wp_nonce_field( EventoMetabox::NONCE_ACAO . '_' . $id, EventoMetabox::NONCE_CAMPO );
 		?>
 		<div class="agenda-metabox">
+			<?php self::renderizar_faixa_revisao( $post, $curador ); ?>
 			<?php self::renderizar_origem( $id, $curador ); ?>
 			<p><em><?php esc_html_e( 'O título, a descrição (texto puro) e a imagem de capa ficam nas caixas padrão do WordPress.', 'agenda-maisblog' ); ?></em></p>
 
@@ -109,6 +111,19 @@ final class EventoMetaboxVista {
 			<?php EventoRegraCampos::renderizar( is_array( $regra ) ? $regra : [] ); ?>
 
 			<?php self::renderizar_ocorrencias( $post ); ?>
+		</div>
+		<?php
+	}
+
+	/** Evento pendente: avisa o curador que existe uma tela de revisão mais simples (o editor continua aqui). */
+	private static function renderizar_faixa_revisao( \WP_Post $post, bool $curador ): void {
+		if ( ! $curador || 'pending' !== $post->post_status ) {
+			return;
+		}
+		?>
+		<div class="agenda-metabox__revisao" style="margin:0 0 12px;padding:12px 14px;background:#F6F2FB;border-left:4px solid #5F1EB2;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+			<strong><?php esc_html_e( 'Este evento está aguardando revisão', 'agenda-maisblog' ); ?></strong>
+			<a class="button button-primary" href="<?php echo esc_url( Links::revisar( (int) $post->ID ) ); ?>"><?php esc_html_e( 'Abrir tela de revisão', 'agenda-maisblog' ); ?></a>
 		</div>
 		<?php
 	}

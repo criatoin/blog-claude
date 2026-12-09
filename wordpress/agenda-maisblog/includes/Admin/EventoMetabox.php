@@ -27,6 +27,7 @@ final class EventoMetabox {
 
 	public static function iniciar(): void {
 		add_action( 'add_meta_boxes_agenda_evento', [ self::class, 'registrar_metabox' ] );
+		add_action( 'add_meta_boxes_agenda_evento', [ self::class, 'limpar_metaboxes' ], PHP_INT_MAX );
 		add_action( 'save_post_agenda_evento', [ self::class, 'ao_salvar_post' ], 10, 2 );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enfileirar' ] );
 		add_action( 'admin_post_agenda_cancelar_data', [ self::class, 'tratar_cancelar_data' ] );
@@ -301,6 +302,33 @@ final class EventoMetabox {
 
 	public static function registrar_metabox(): void {
 		add_meta_box( 'agenda_evento_dados', __( 'Dados do evento', 'agenda-maisblog' ), [ self::class, 'renderizar' ], 'agenda_evento', 'normal', 'high' );
+	}
+
+	/**
+	 * Editor mais limpo para curador que não é o dono: some toda caixa que não é do WordPress essencial nem deste
+	 * plugin (lista de PERMITIDAS: robusta a plugins novos; o SEO do evento é automático, ver Seo). Só age na tela
+	 * de edição do nosso tipo de post; nenhuma configuração de outro plugin é alterada.
+	 */
+	public static function limpar_metaboxes(): void {
+		global $wp_meta_boxes;
+		if ( Patrocinio::e_dono( get_current_user_id() ) || empty( $wp_meta_boxes['agenda_evento'] ) || ! is_array( $wp_meta_boxes['agenda_evento'] ) ) {
+			return;
+		}
+		$permitidas = [ 'submitdiv', 'postimagediv' ];
+		foreach ( get_object_taxonomies( 'agenda_evento', 'objects' ) as $tax ) { // caixas das taxonomias do plugin, se houver
+			$permitidas[] = $tax->hierarchical ? $tax->name . 'div' : 'tagsdiv-' . $tax->name;
+		}
+		foreach ( $wp_meta_boxes['agenda_evento'] as $contexto => $prioridades ) {
+			foreach ( (array) $prioridades as $prioridade => $caixas ) {
+				foreach ( array_keys( (array) $caixas ) as $caixa ) {
+					$caixa = (string) $caixa;
+					if ( in_array( $caixa, $permitidas, true ) || 0 === strpos( $caixa, 'agenda_' ) ) {
+						continue;
+					}
+					unset( $wp_meta_boxes['agenda_evento'][ $contexto ][ $prioridade ][ $caixa ] );
+				}
+			}
+		}
 	}
 
 	public static function renderizar( \WP_Post $post ): void {

@@ -42,9 +42,14 @@ final class TestDivulgar extends AgendaTestCase {
 		$this->assertSame( AGENDA_MAISBLOG_DIR . 'templates/divulgar.php', Publico::template( 'original.php' ) );
 		$this->assertStringContainsString( 'Como divulgar', (string) Publico::titulo( 'x' ) );
 		$html = DivulgarVista::render();
-		foreach ( [ 'Grátis', '1 ingresso', '2 ingressos', '3 ingressos', 'inteira', 'R$ 40', 'R$ 80', 'R$ 120', 'Ex.: ingresso de R$ 40 → R$ 80', 'Ex.: ingresso de R$ 40 → R$ 120', 'Como funciona', 'dados para pagamento', 'Mais visibilidade', 'Precisa mudar, cancelar algo ou tem dúvida?' ] as $t ) {
+		foreach ( [ 'Grátis', '1 ingresso', '2 ingressos', '3 ingressos', 'inteira', 'R$ 40', 'R$ 80', 'R$ 120', 'Ex.: ingresso de R$ 40 → R$ 80', 'Ex.: ingresso de R$ 40 → R$ 120', 'Como funciona', 'dados por e-mail', 'Mais visibilidade', 'Precisa mudar, cancelar algo ou tem dúvida?' ] as $t ) {
 			$this->assertStringContainsString( $t, $html, $t );
 		}
+		foreach ( [ 'Envie', 'Revisão', 'Pagamento', 'No ar', 'Exemplo com ingresso de R$ 40', 'Evento pago', 'Destaque na cidade', 'Destaque na região', 'O valor é sempre o da entrada inteira do seu evento.' ] as $t ) {
+			$this->assertStringContainsString( $t, $html, $t );
+		}
+		$this->assertSame( 4, substr_count( $html, 'class="agenda-divulgar__passo"' ) );
+		$this->assertSame( 3, substr_count( $html, 'class="agenda-divulgar__coluna"' ) );
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $html );
 		$this->assertStringContainsString( 'agenda-contato', $html );
 		$this->assertStringNotContainsString( 'wa.me', $html );

@@ -56,10 +56,8 @@ final class DivulgarVista {
 			. '<ul class="agenda-divulgar__cartoes">';
 		foreach ( $planos as $p ) {
 			$html .= '<li class="agenda-divulgar__cartao' . ( $p['destaque'] ? ' agenda-divulgar__cartao--destaque' : '' ) . '">';
-			if ( $p['destaque'] ) {
-				$html .= '<span class="agenda-divulgar__selo">' . esc_html__( 'Mais visibilidade', 'agenda-maisblog' ) . '</span>';
-			}
-			$html .= '<h2 class="agenda-divulgar__nome">' . esc_html( $p['nome'] ) . '</h2>'
+			$html .= '<div class="agenda-divulgar__cabeca"><h2 class="agenda-divulgar__nome">' . esc_html( $p['nome'] ) . '</h2>'
+				. ( $p['destaque'] ? '<span class="agenda-divulgar__selo">' . esc_html__( 'Mais visibilidade', 'agenda-maisblog' ) . '</span>' : '' ) . '</div>'
 				. '<p class="agenda-divulgar__valor"><strong>' . esc_html( $p['valor'] ) . '</strong>' . ( '' !== $p['unidade'] ? ' <small>' . esc_html( $p['unidade'] ) . '</small>' : '' ) . '</p>'
 				. '<p class="agenda-divulgar__exemplo">' . esc_html( $p['exemplo'] ) . '</p><ul class="agenda-divulgar__inclui">';
 			foreach ( $p['inclui'] as $item ) {
@@ -69,12 +67,25 @@ final class DivulgarVista {
 		}
 		$html .= '</ul>'
 			. '<div class="agenda-divulgar__calculo"><h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Como calcular', 'agenda-maisblog' ) . '</h2>'
-			. '<p>' . esc_html__( 'O valor é sempre o da entrada inteira do seu evento. Se o ingresso custa R$ 40: evento pago R$ 40, destaque na cidade R$ 80, destaque na região R$ 120.', 'agenda-maisblog' ) . '</p></div>'
-			. '<h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Como funciona', 'agenda-maisblog' ) . '</h2><ol class="agenda-divulgar__passos">'
-			. '<li>' . esc_html__( 'Envie o evento pelo formulário.', 'agenda-maisblog' ) . '</li>'
-			. '<li>' . esc_html__( 'A equipe revisa.', 'agenda-maisblog' ) . '</li>'
-			. '<li>' . esc_html__( 'Evento pago ou com destaque: se aprovado, enviamos por e-mail os dados para pagamento.', 'agenda-maisblog' ) . '</li>'
-			. '<li>' . esc_html__( 'Seu evento entra na agenda.', 'agenda-maisblog' ) . '</li></ol>'
+			. '<p class="agenda-divulgar__calculo-exemplo">' . esc_html__( 'Exemplo com ingresso de R$ 40', 'agenda-maisblog' ) . '</p><ul class="agenda-divulgar__colunas">';
+		foreach ( [
+			[ __( 'Evento pago', 'agenda-maisblog' ), __( 'R$ 40', 'agenda-maisblog' ) ],
+			[ __( 'Destaque na cidade', 'agenda-maisblog' ), __( 'R$ 80', 'agenda-maisblog' ) ],
+			[ __( 'Destaque na região', 'agenda-maisblog' ), __( 'R$ 120', 'agenda-maisblog' ) ],
+		] as $coluna ) {
+			$html .= '<li class="agenda-divulgar__coluna"><span class="agenda-divulgar__coluna-nome">' . esc_html( $coluna[0] ) . '</span><strong class="agenda-divulgar__coluna-valor">' . esc_html( $coluna[1] ) . '</strong></li>';
+		}
+		$html .= '</ul><p class="agenda-divulgar__calculo-nota">' . esc_html__( 'O valor é sempre o da entrada inteira do seu evento.', 'agenda-maisblog' ) . '</p></div>'
+			. '<h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Como funciona', 'agenda-maisblog' ) . '</h2><ol class="agenda-divulgar__passos">';
+		foreach ( [
+			[ __( 'Envie', 'agenda-maisblog' ), __( 'Preencha o formulário com os dados e a imagem do evento.', 'agenda-maisblog' ) ],
+			[ __( 'Revisão', 'agenda-maisblog' ), __( 'A equipe do +blog confere as informações.', 'agenda-maisblog' ) ],
+			[ __( 'Pagamento', 'agenda-maisblog' ), __( 'Só para evento pago ou com destaque: enviamos os dados por e-mail após a aprovação.', 'agenda-maisblog' ) ],
+			[ __( 'No ar', 'agenda-maisblog' ), __( 'Seu evento aparece na agenda.', 'agenda-maisblog' ) ],
+		] as $passo ) {
+			$html .= '<li class="agenda-divulgar__passo"><span class="agenda-divulgar__passo-texto"><strong>' . esc_html( $passo[0] ) . '</strong><span>' . esc_html( $passo[1] ) . '</span></span></li>';
+		}
+		$html .= '</ol>'
 			. Contato::linha_html()
 			. '<p class="agenda-divulgar__acao">' . $botao . '</p></section>';
 		return $html;
