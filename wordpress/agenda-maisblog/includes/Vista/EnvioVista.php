@@ -63,10 +63,12 @@ final class EnvioVista {
 					<p><?php echo esc_html( $motivo ); ?></p>
 				</div>
 			<?php endif; ?>
-			<p class="agenda-form__ajuda"><?php esc_html_e( 'Preencha os dados do evento. A equipe do +blog revisa antes de publicar e avisa você por e-mail.', 'agenda-maisblog' ); ?></p>
+			<p class="agenda-form__ajuda agenda-form__intro"><?php esc_html_e( 'Divulgar na agenda do +blog é grátis. Preencha os dados abaixo: a equipe revisa antes de publicar e avisa você por e-mail.', 'agenda-maisblog' ); ?></p>
 			<form class="agenda-form__form" method="post" enctype="multipart/form-data" action="<?php echo esc_url( Links::enviar( $evento_id ) ); ?>">
 				<input type="hidden" name="agenda_enviar_nonce" value="<?php echo esc_attr( wp_create_nonce( 'agenda_enviar' ) ); ?>">
 
+				<fieldset class="agenda-form__grupo agenda-form__grupo--sobre">
+				<legend><?php esc_html_e( 'Sobre o evento', 'agenda-maisblog' ); ?></legend>
 				<div class="agenda-form__campo">
 					<label class="agenda-form__rotulo" for="agenda-titulo"><?php esc_html_e( 'Nome do evento', 'agenda-maisblog' ); ?></label>
 					<input class="agenda-form__entrada" type="text" id="agenda-titulo" name="agenda[titulo]" value="<?php echo esc_attr( $v( 'titulo' ) ); ?>" maxlength="120" required<?php echo $desc( 'titulo' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
@@ -89,6 +91,7 @@ final class EnvioVista {
 					</select>
 					<?php echo $erro( 'categoria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
 				</div>
+				</fieldset>
 
 				<?php EventoRegraCampos::renderizar( $regra ); // imprime já escapado ?>
 				<?php echo $erro( 'regra' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
@@ -128,12 +131,13 @@ final class EnvioVista {
 
 				<fieldset class="agenda-form__grupo agenda-form__grupo--preco">
 					<legend><?php esc_html_e( 'Entrada', 'agenda-maisblog' ); ?></legend>
-					<div class="agenda-form__campo agenda-form__campo--caixa">
+					<div class="agenda-form__campo agenda-form__campo--caixa agenda-form__opcoes">
 						<input type="radio" id="agenda-gratuito-sim" name="agenda[gratuito]" value="1"<?php echo '1' === $gratuito ? ' checked' : ''; ?>>
 						<label for="agenda-gratuito-sim"><?php esc_html_e( 'Gratuito', 'agenda-maisblog' ); ?></label>
 						<input type="radio" id="agenda-gratuito-nao" name="agenda[gratuito]" value="0"<?php echo '0' === $gratuito ? ' checked' : ''; ?>>
 						<label for="agenda-gratuito-nao"><?php esc_html_e( 'Pago', 'agenda-maisblog' ); ?></label>
 					</div>
+					<div class="agenda-form__linha">
 					<div class="agenda-form__campo">
 						<label class="agenda-form__rotulo" for="agenda-preco"><?php esc_html_e( 'Preço (se for pago)', 'agenda-maisblog' ); ?></label>
 						<input class="agenda-form__entrada" type="text" id="agenda-preco" name="agenda[preco]" value="<?php echo esc_attr( $v( 'preco' ) ); ?>" maxlength="60"<?php echo $desc( 'preco' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
@@ -143,8 +147,11 @@ final class EnvioVista {
 						<label class="agenda-form__rotulo" for="agenda-link-ingresso"><?php esc_html_e( 'Link para comprar o ingresso (opcional)', 'agenda-maisblog' ); ?></label>
 						<input class="agenda-form__entrada" type="text" id="agenda-link-ingresso" name="agenda[link_ingresso]" value="<?php echo esc_attr( $v( 'link_ingresso' ) ); ?>" maxlength="300" inputmode="url"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
 					</div>
+					</div>
 				</fieldset>
 
+				<fieldset class="agenda-form__grupo agenda-form__grupo--mais">
+				<legend><?php esc_html_e( 'Mais informações (opcional)', 'agenda-maisblog' ); ?></legend>
 				<div class="agenda-form__campo">
 					<label class="agenda-form__rotulo" for="agenda-classificacao"><?php esc_html_e( 'Classificação indicativa (opcional)', 'agenda-maisblog' ); ?></label>
 					<input class="agenda-form__entrada" type="text" id="agenda-classificacao" name="agenda[classificacao]" value="<?php echo esc_attr( $v( 'classificacao' ) ); ?>" maxlength="30">
@@ -158,9 +165,13 @@ final class EnvioVista {
 					<input class="agenda-form__entrada" type="text" id="agenda-instagram" name="agenda[instagram]" value="<?php echo esc_attr( $v( 'instagram' ) ); ?>" maxlength="300"<?php echo $desc( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
 					<?php echo $erro( 'links' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
 				</div>
+				</fieldset>
 
+				<fieldset class="agenda-form__grupo agenda-form__grupo--imagens">
+				<legend><?php esc_html_e( 'Imagens', 'agenda-maisblog' ); ?></legend>
+				<p class="agenda-form__ajuda"><?php esc_html_e( 'Pode ser o cartaz do evento, em pé ou deitado: a gente ajusta o enquadramento da capa. JPG, PNG ou WebP, até 5 MB cada.', 'agenda-maisblog' ); ?></p>
 				<div class="agenda-form__campo">
-					<label class="agenda-form__rotulo" for="agenda-capa"><?php echo $edicao ? esc_html__( 'Nova imagem de capa (deixe em branco para manter a atual)', 'agenda-maisblog' ) : esc_html__( 'Imagem de capa (JPG, PNG ou WebP, até 5 MB, mínimo 800 × 450)', 'agenda-maisblog' ); ?></label>
+					<label class="agenda-form__rotulo" for="agenda-capa"><?php echo $edicao ? esc_html__( 'Nova imagem de capa (deixe em branco para manter a atual)', 'agenda-maisblog' ) : esc_html__( 'Imagem de capa', 'agenda-maisblog' ); ?></label>
 					<input class="agenda-form__entrada" type="file" id="agenda-capa" name="agenda_capa" accept="image/jpeg,image/png,image/webp"<?php echo $edicao ? '' : ' required'; ?><?php echo $desc( 'capa' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>>
 					<?php echo $erro( 'capa' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escapado na closure. ?>
 				</div>
@@ -175,6 +186,7 @@ final class EnvioVista {
 						<label for="agenda-remover-galeria"><?php esc_html_e( 'Remover a galeria atual', 'agenda-maisblog' ); ?></label>
 					</div>
 				<?php endif; ?>
+				</fieldset>
 
 				<div class="agenda-form__campo agenda-form__campo--caixa">
 					<input type="checkbox" id="agenda-patrocinio" name="agenda[pediu_patrocinio]" value="1"<?php echo $caixa ? ' checked' : ''; ?><?php echo $edicao ? ' disabled' : ''; ?>>

@@ -144,9 +144,11 @@ final class Acesso {
 				__( 'Seu código de acesso', 'agenda-maisblog' ),
 				[
 					'titulo'     => __( 'Seu código de acesso', 'agenda-maisblog' ),
+					'previa'     => sprintf( __( 'Seu código de acesso: %s', 'agenda-maisblog' ), $codigo ), // translators: %s = código de 6 dígitos
+					'codigo'     => $codigo,
 					'paragrafos' => [
-						sprintf( __( 'Seu código de acesso: %s', 'agenda-maisblog' ), $codigo ), // translators: %s = código de 6 dígitos
-						__( 'Ele vale por 15 minutos e só pode ser usado uma vez. Se não foi você quem pediu, ignore este e-mail.', 'agenda-maisblog' ),
+						__( 'Use o código abaixo para entrar na agenda do +blog.', 'agenda-maisblog' ),
+						__( 'Ele só pode ser usado uma vez. Se não foi você quem pediu, ignore este e-mail.', 'agenda-maisblog' ),
 					],
 				]
 			);

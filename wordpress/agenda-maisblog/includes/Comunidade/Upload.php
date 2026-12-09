@@ -26,8 +26,12 @@ final class Upload {
 	public const MAX_BYTES  = 5 * MB_IN_BYTES;
 	public const MAX_LADO   = 6000;
 	public const MAX_PIXELS = 24000000;
-	public const CAPA_MIN_W = 800;
-	public const CAPA_MIN_H = 450;
+	/** Menor lado aceito na capa: abaixo disso nem o enquadramento salva (ícone, miniatura). */
+	public const CAPA_MIN_LADO = 200;
+	/** Capa final: 16:9, largura entre CAPA_W_MIN e CAPA_W_MAX. */
+	public const CAPA_W_MIN = 1200;
+	public const CAPA_W_MAX = 1920;
+	public const ERRO_PEQUENA = 'A imagem é pequena demais: use uma com pelo menos 200 pixels de cada lado.';
 	/** Maior lado gravado (igual ao big_image_size_threshold do núcleo): limita a memória dos tamanhos gerados. */
 	public const MAX_SALVA  = 2560;
 
@@ -149,8 +153,8 @@ final class Upload {
 		if ( $largura > self::MAX_LADO || $altura > self::MAX_LADO || $largura * $altura > self::MAX_PIXELS ) {
 			return self::erro( 'agenda_upload_grande', 'Imagem grande demais.' );
 		}
-		if ( 'capa' === $papel && ( $largura < self::CAPA_MIN_W || $altura < self::CAPA_MIN_H ) ) {
-			return self::erro( 'agenda_upload_pequena', 'A capa precisa ter pelo menos 800 × 450 pixels.' );
+		if ( 'capa' === $papel && min( $largura, $altura ) < self::CAPA_MIN_LADO ) {
+			return self::erro( 'agenda_upload_pequena', self::ERRO_PEQUENA );
 		}
 
 		require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -192,8 +196,8 @@ final class Upload {
 		$editor->maybe_exif_rotate(); // aplica a orientação antes de o EXIF ser descartado na regravação
 		$tam = $editor->get_size();
 		// A rotação EXIF troca largura e altura: o mínimo da capa vale para a imagem JÁ girada (a que será exibida).
-		if ( $capa && is_array( $tam ) && ( (int) $tam['width'] < self::CAPA_MIN_W || (int) $tam['height'] < self::CAPA_MIN_H ) ) {
-			return self::erro( 'agenda_upload_pequena', 'A capa precisa ter pelo menos 800 × 450 pixels.' );
+		if ( $capa && is_array( $tam ) && min( (int) $tam['width'], (int) $tam['height'] ) < self::CAPA_MIN_LADO ) {
+			return self::erro( 'agenda_upload_pequena', self::ERRO_PEQUENA );
 		}
 		if ( is_array( $tam ) && max( (int) $tam['width'], (int) $tam['height'] ) > self::MAX_SALVA ) {
 			if ( is_wp_error( $editor->resize( self::MAX_SALVA, self::MAX_SALVA, false ) ) ) {
@@ -209,6 +213,9 @@ final class Upload {
 			gc_collect_cycles();
 			// Tipo e extensão vêm do que foi realmente gravado.
 			if ( is_wp_error( $salvo ) || empty( $salvo['path'] ) || ! is_file( $salvo['path'] ) || ! isset( self::TIPOS[ $salvo['mime-type'] ?? '' ] ) ) {
+				return self::erro_tipo();
+			}
+			if ( $capa && ! self::enquadrar_capa( $salvo['path'], $salvo['mime-type'] ) ) {
 				return self::erro_tipo();
 			}
 			$tipo    = $salvo['mime-type'];
@@ -271,6 +278,69 @@ final class Upload {
 			return self::erro( 'agenda_upload_gravar', 'Não foi possível salvar a imagem. Tente de novo.' );
 		}
 		return (int) $id;
+	}
+
+	/**
+	 * Capa fora do formato (cartaz em pé, quadrada, pequena): vira 16:9 sem cortar nada. A imagem inteira fica
+	 * no centro e as sobras são preenchidas com ela mesma ampliada, desfocada e escurecida. Capa já 16:9 e com
+	 * pelo menos CAPA_W_MIN de largura fica como está. Trabalha sobre o arquivo JÁ regravado (sem EXIF, <= 2560 px).
+	 */
+	private static function enquadrar_capa( string $arquivo, string $mime ): bool {
+		$info = wp_getimagesize( $arquivo );
+		$w    = (int) ( $info[0] ?? 0 );
+		$h    = (int) ( $info[1] ?? 0 );
+		if ( $w < 1 || $h < 1 ) {
+			return false;
+		}
+		if ( $w >= self::CAPA_W_MIN && abs( $w / $h - 16 / 9 ) <= 0.02 ) {
+			return true;
+		}
+		$abrir = [ 'image/jpeg' => 'imagecreatefromjpeg', 'image/png' => 'imagecreatefrompng', 'image/webp' => 'imagecreatefromwebp' ][ $mime ] ?? null;
+		if ( null === $abrir || ! function_exists( $abrir ) ) {
+			return false;
+		}
+		$orig = @$abrir( $arquivo ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- arquivo já validado; falha vira erro genérico
+		if ( ! $orig ) {
+			return false;
+		}
+		$cw   = (int) min( self::CAPA_W_MAX, max( self::CAPA_W_MIN, $w, (int) ceil( $h * 16 / 9 ) ) );
+		$ch   = (int) round( $cw * 9 / 16 );
+		$tela = imagecreatetruecolor( $cw, $ch );
+
+		// Fundo: a própria imagem cobrindo a tela, reduzida a ~1/24 e ampliada de volta (desfoque barato), escurecida.
+		$cobre = max( $cw / $w, $ch / $h );
+		$sw    = $cw / $cobre;
+		$sh    = $ch / $cobre;
+		$pw    = max( 1, (int) round( $cw / 24 ) );
+		$ph    = max( 1, (int) round( $ch / 24 ) );
+		$peq   = imagecreatetruecolor( $pw, $ph );
+		imagecopyresampled( $peq, $orig, 0, 0, (int) round( ( $w - $sw ) / 2 ), (int) round( ( $h - $sh ) / 2 ), $pw, $ph, max( 1, (int) round( $sw ) ), max( 1, (int) round( $sh ) ) );
+		imagefilter( $peq, IMG_FILTER_GAUSSIAN_BLUR );
+		imagecopyresampled( $tela, $peq, 0, 0, 0, 0, $cw, $ch, $pw, $ph );
+		imagedestroy( $peq );
+		imagealphablending( $tela, true );
+		imagefilledrectangle( $tela, 0, 0, $cw, $ch, imagecolorallocatealpha( $tela, 0, 0, 0, 80 ) );
+
+		// Frente: a imagem inteira, sem cortes, ampliada no máximo 2x (mais que isso só borra).
+		$cabe = min( $cw / $w, $ch / $h, 2.0 );
+		$fw   = max( 1, (int) round( $w * $cabe ) );
+		$fh   = max( 1, (int) round( $h * $cabe ) );
+		imagecopyresampled( $tela, $orig, (int) ( ( $cw - $fw ) / 2 ), (int) ( ( $ch - $fh ) / 2 ), 0, 0, $fw, $fh, $w, $h );
+		imagedestroy( $orig );
+
+		switch ( $mime ) {
+			case 'image/png':
+				$ok = imagepng( $tela, $arquivo, 6 );
+				break;
+			case 'image/webp':
+				$ok = imagewebp( $tela, $arquivo, 85 );
+				break;
+			default:
+				$ok = imagejpeg( $tela, $arquivo, 85 );
+		}
+		imagedestroy( $tela );
+		clearstatcache( true, $arquivo );
+		return (bool) $ok;
 	}
 
 	/** Apaga o arquivo e os tamanhos gerados (agenda-xxxx-NxM.ext, agenda-xxxx-scaled.ext): o nome é aleatório e único. */

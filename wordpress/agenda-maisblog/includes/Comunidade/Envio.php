@@ -273,8 +273,8 @@ final class Envio {
 		}
 		if ( $capa > 0 && $capa !== $atual_capa ) { // capa nova OU imagem da galeria promovida a capa
 			$meta = wp_get_attachment_metadata( $capa );
-			if ( ! is_array( $meta ) || (int) ( $meta['width'] ?? 0 ) < Upload::CAPA_MIN_W || (int) ( $meta['height'] ?? 0 ) < Upload::CAPA_MIN_H ) {
-				return new \WP_Error( 'agenda_capa_pequena', 'A capa precisa ter pelo menos 800 × 450 pixels.' );
+			if ( ! is_array( $meta ) || min( (int) ( $meta['width'] ?? 0 ), (int) ( $meta['height'] ?? 0 ) ) < Upload::CAPA_MIN_LADO ) {
+				return new \WP_Error( 'agenda_capa_pequena', Upload::ERRO_PEQUENA );
 			}
 		}
 		return [ 'capa' => $capa, 'galeria' => array_values( $galeria ), 'novas' => $novas, 'atuais' => $atuais ];

@@ -76,6 +76,16 @@ class TestEmails extends AgendaTestCase {
 		$this->assertStringContainsString( '&lt;script&gt;alert(2)', $e['message'] );
 	}
 
+	public function test_codigo_so_digitos_e_previa_escapada(): void {
+		$this->assertTrue( Emails::enviar( 'a@example.org', 'x', [ 'titulo' => 't', 'codigo' => '12<b>ab</b>34-56', 'previa' => 'Oi <script>alert(1)</script> & tchau' ] ) );
+		$msg = $this->emails()[0]['message'];
+		$this->assertStringContainsString( '>123456<', $msg );
+		$this->assertStringNotContainsString( '<b>ab</b>', $msg );
+		$this->assertStringNotContainsString( '<script', $msg );
+		$this->assertStringContainsString( '&amp; tchau', $msg );
+		$this->assertStringContainsString( 'Válido por 15 minutos', $msg );
+	}
+
 	public function test_destinatario_invalido_ou_com_quebra_nao_envia(): void {
 		foreach ( [ "a@example.org\r\nBcc: b@example.org", 'a@example.org, b@example.org', 'nao-e-email', '' ] as $para ) {
 			$this->assertFalse( Emails::enviar( $para, 'x', [ 'titulo' => 't' ] ), $para );
@@ -128,8 +138,9 @@ class TestEmails extends AgendaTestCase {
 		$this->assertStringContainsString( esc_url( Links::editar_no_painel( $id ) ), $msg );
 		$this->assertStringNotContainsString( '_wpnonce', $msg );
 		preg_match_all( '/href="([^"]+)"/', $msg, $m );
-		$this->assertCount( 1, $m[1], 'um botão só' );
-		$href = html_entity_decode( $m[1][0] );
+		$botoes = array_values( array_filter( $m[1], static fn( $u ) => html_entity_decode( $u ) !== home_url( '/agenda/' ) ) ); // o link do rodapé não conta
+		$this->assertCount( 1, $botoes, 'um botão só' );
+		$href = html_entity_decode( $botoes[0] );
 		$this->assertSame( Links::editar_no_painel( $id ), $href );
 		$this->assertStringNotContainsString( 'nonce', $href );
 		$this->assertSame( 1, preg_match_all( '/action=/', $href ), 'a única "action" é a de abrir a edição' );
@@ -223,7 +234,8 @@ class TestEmails extends AgendaTestCase {
 		$this->assertTrue( Emails::enviar( 'a@example.org', 'x', [ 'titulo' => 't', 'botao' => [ 'texto' => 'Sem url' ] ] ) );
 		$this->assertTrue( Emails::enviar( 'a@example.org', 'x', [ 'titulo' => 't', 'botao' => [ 'url' => 'https://example.org/' ] ] ) );
 		foreach ( $this->emails() as $e ) {
-			$this->assertStringNotContainsString( '<a href', $e['message'] );
+			preg_match_all( '/href="([^"]+)"/', $e['message'], $m );
+			$this->assertSame( [ home_url( '/agenda/' ) ], array_values( array_unique( array_map( 'html_entity_decode', $m[1] ) ) ), 'só o link do rodapé: nenhum botão' );
 		}
 	}
 

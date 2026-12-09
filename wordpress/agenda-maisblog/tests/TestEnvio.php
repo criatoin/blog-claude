@@ -439,7 +439,7 @@ final class TestEnvio extends AgendaTestCase {
 
 	public function test_capa_pequena_recusada_mesmo_vinda_da_galeria(): void {
 		$pequena = Fabrica::capa( 0, $this->org );
-		update_post_meta( $pequena, '_wp_attachment_metadata', [ 'width' => 300, 'height' => 200 ] );
+		update_post_meta( $pequena, '_wp_attachment_metadata', [ 'width' => 300, 'height' => 199 ] );
 		$this->assertWPError( Envio::enviar( $this->org, $this->dados( [ 'capa_id' => $pequena ] ) ) );
 		$this->assertSame( 0, $this->contar( 'agenda_evento' ) );
 	}
@@ -785,7 +785,7 @@ final class TestEnvio extends AgendaTestCase {
 
 	public function test_promover_imagem_pequena_da_galeria_a_capa_e_recusado(): void {
 		$pequena = Fabrica::capa( 0, $this->org );
-		update_post_meta( $pequena, '_wp_attachment_metadata', [ 'width' => 300, 'height' => 200 ] );
+		update_post_meta( $pequena, '_wp_attachment_metadata', [ 'width' => 300, 'height' => 199 ] );
 		$r  = $this->enviar_ok( [ 'galeria_ids' => [ $pequena ] ] ); // na galeria qualquer tamanho vale
 		$id = $r['evento_id'];
 		$capa_antes = (int) get_post_thumbnail_id( $id );

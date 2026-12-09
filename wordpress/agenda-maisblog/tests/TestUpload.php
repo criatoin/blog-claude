@@ -212,14 +212,36 @@ final class TestUpload extends AgendaTestCase {
 		$this->assertSame( 0, $cont['n'] );
 	}
 
-	public function test_capa_pequena_recusada_galeria_aceita(): void {
-		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 799, 450 ), 'a.jpg', 'capa' );
+	public function test_capa_minuscula_recusada_galeria_aceita(): void {
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 199, 600 ), 'a.jpg', 'capa' );
 		$this->assertWPError( $r );
-		$this->assertSame( 'A capa precisa ter pelo menos 800 × 450 pixels.', $r->get_error_message() );
-		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 800, 449 ), 'a.jpg', 'capa' );
-		$this->assertWPError( $r );
-		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 800, 450 ), 'a.jpg', 'capa' ) );
-		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 799, 449 ), 'a.jpg', 'galeria' ) );
+		$this->assertSame( 'agenda_upload_pequena', $r->get_error_code() );
+		$this->assertSame( 'A imagem é pequena demais: use uma com pelo menos 200 pixels de cada lado.', $r->get_error_message() );
+		$this->assertIsInt( $this->processar( Fabrica::imagem( 'image/jpeg', 199, 199 ), 'a.jpg', 'galeria' ) );
+	}
+
+	/** Cartaz em pé, imagem quadrada ou pequena: a capa vira 16:9 automaticamente (fundo desfocado da própria imagem). */
+	public function test_capa_fora_do_formato_vira_16_por_9(): void {
+		foreach ( [ [ 'image/jpeg', 1080, 1350 ], [ 'image/png', 600, 600 ], [ 'image/webp', 799, 450 ], [ 'image/jpeg', 300, 200 ] ] as [ $mime, $w, $h ] ) {
+			$id = $this->processar( Fabrica::imagem( $mime, $w, $h ), 'a', 'capa' );
+			$this->assertIsInt( $id, "{$w}x{$h}" );
+			$meta = wp_get_attachment_metadata( $id );
+			$this->assertGreaterThanOrEqual( 1200, $meta['width'], "{$w}x{$h}" );
+			$this->assertEqualsWithDelta( 16 / 9, $meta['width'] / $meta['height'], 0.01, "{$w}x{$h}" );
+			$this->assertSame( $mime, get_post_mime_type( $id ), 'o tipo detectado é mantido' );
+		}
+	}
+
+	public function test_capa_ja_16_por_9_e_grande_fica_como_esta(): void {
+		$id   = $this->processar( Fabrica::imagem( 'image/jpeg', 1600, 900 ), 'a.jpg', 'capa' );
+		$meta = wp_get_attachment_metadata( $id );
+		$this->assertSame( [ 1600, 900 ], [ (int) $meta['width'], (int) $meta['height'] ] );
+	}
+
+	public function test_galeria_nunca_e_enquadrada(): void {
+		$id   = $this->processar( Fabrica::imagem( 'image/jpeg', 600, 900 ), 'a.jpg', 'galeria' );
+		$meta = wp_get_attachment_metadata( $id );
+		$this->assertSame( [ 600, 900 ], [ (int) $meta['width'], (int) $meta['height'] ] );
 	}
 
 	public function test_recusa_acima_de_24mp_sem_decodificar(): void {
@@ -564,11 +586,12 @@ final class TestUpload extends AgendaTestCase {
 	}
 
 	public function test_capa_confere_as_dimensoes_originais_nao_as_reduzidas(): void {
-		// 3000x460 passa (>= 800x450) mas é gravada com 2560x393: o mínimo vale para o ORIGINAL.
-		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 460 ), 'a.jpg', 'capa' );
+		// 3000x200 passa (lado menor >= 200) e vira 16:9; 3000x199 é recusada: o mínimo vale para o ORIGINAL (reduzida a 2560 daria 170 e 2560x199 teria o mesmo veredito, mas a conta é feita no arquivo enviado).
+		$id = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 200 ), 'a.jpg', 'capa' );
 		$this->assertIsInt( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
-		$this->assertLessThan( 450, wp_getimagesize( get_attached_file( $id ) )[1] );
-		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 449 ), 'a.jpg', 'capa' );
+		$meta = wp_get_attachment_metadata( $id );
+		$this->assertEqualsWithDelta( 16 / 9, $meta['width'] / $meta['height'], 0.01 );
+		$r = $this->processar( Fabrica::imagem( 'image/jpeg', 3000, 199 ), 'a.jpg', 'capa' );
 		$this->assertWPError( $r );
 	}
 

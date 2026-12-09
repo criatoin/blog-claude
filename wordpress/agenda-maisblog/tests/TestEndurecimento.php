@@ -177,19 +177,21 @@ final class TestEndurecimento extends AgendaTestCase {
 		return substr( $jpeg, 0, 2 ) . $seg . substr( $jpeg, 2 );
 	}
 
-	public function test_capa_rotacionada_que_fica_estreita_e_recusada(): void {
-		$org     = Fabrica::organizador();
-		$caminho = Fabrica::arquivo( $this->jpeg_com_orientacao( 800, 450, 6 ), 'jpg' );
+	public function test_capa_rotacionada_e_medida_ja_girada(): void {
+		$org = Fabrica::organizador();
 		if ( ! function_exists( 'exif_read_data' ) ) {
 			$this->markTestSkipped( 'PHP sem a extensão exif.' );
 		}
-		$r = Upload::processar( $caminho, 'a.jpg', $org, 'capa' );
-		$this->assertWPError( $r, 'depois de girar fica 450x800: abaixo do mínimo' );
+		// 600x150 girada fica 150x600: o lado menor (150) fica abaixo do mínimo só DEPOIS de girar.
+		$r = Upload::processar( Fabrica::arquivo( $this->jpeg_com_orientacao( 600, 150, 6 ), 'jpg' ), 'a.jpg', $org, 'capa' );
+		$this->assertWPError( $r, 'depois de girar fica 150x600: abaixo do mínimo' );
 		$this->assertSame( 'agenda_upload_pequena', $r->get_error_code() );
 
-		// Controle: sem rotação a mesma imagem passa.
-		$ok = Upload::processar( Fabrica::arquivo( $this->jpeg_com_orientacao( 800, 450, 1 ), 'jpg' ), 'a.jpg', $org, 'capa' );
+		// 800x450 girada fica 450x800 (em pé): é aceita e enquadrada em 16:9.
+		$ok = Upload::processar( Fabrica::arquivo( $this->jpeg_com_orientacao( 800, 450, 6 ), 'jpg' ), 'a.jpg', $org, 'capa' );
 		$this->assertIsInt( $ok, is_wp_error( $ok ) ? $ok->get_error_message() : '' );
+		$meta = wp_get_attachment_metadata( $ok );
+		$this->assertEqualsWithDelta( 16 / 9, $meta['width'] / $meta['height'], 0.01 );
 	}
 
 	// --- 6. Limite ---------------------------------------------------------

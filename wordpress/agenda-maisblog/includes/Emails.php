@@ -16,7 +16,7 @@ final class Emails {
 	/**
 	 * Envia um e-mail HTML.
 	 *
-	 * @param array $conteudo titulo, paragrafos (string[]), linhas (rótulo => valor), imagem (URL), botao {texto, url}.
+	 * @param array $conteudo titulo, paragrafos (string[]), linhas (rótulo => valor), imagem (URL), botao {texto, url}, codigo (só dígitos), previa (texto curto).
 	 */
 	public static function enviar( string $para, string $assunto, array $conteudo ): bool {
 		$para = trim( $para );
@@ -33,6 +33,8 @@ final class Emails {
 			'linhas'     => (array) ( $conteudo['linhas'] ?? [] ),
 			'imagem'     => (string) ( $conteudo['imagem'] ?? '' ),
 			'botao'      => self::botao( $conteudo['botao'] ?? null ),
+			'codigo'     => substr( (string) preg_replace( '/\D/', '', (string) ( $conteudo['codigo'] ?? '' ) ), 0, 8 ),
+			'previa'     => trim( wp_strip_all_tags( (string) ( $conteudo['previa'] ?? '' ) ) ),
 			'site'       => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 		];
 		$html = self::renderizar( $vars );

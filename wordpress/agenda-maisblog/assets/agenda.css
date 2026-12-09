@@ -214,31 +214,78 @@
 	.agenda__semana-colunas { grid-template-columns: repeat(7, 1fr); gap: var(--agenda-esp-2); }
 }
 
-/* Formulários da comunidade (mínimo; o desenho final é de outro plano). */
-.agenda-form { max-width: 480px; margin: var(--agenda-esp-4) auto; }
+/* Formulários da comunidade (entrar, código, perfil, enviar).
+   O tema estiliza button/input com !important em alguns pontos: as regras aqui vêm com .agenda para ganhar a disputa. */
+.agenda-form { max-width: 480px; margin: var(--agenda-esp-5) auto; padding: 0 var(--agenda-esp-3); color: var(--agenda-texto); }
+.agenda .agenda-form__titulo { margin: 0 0 var(--agenda-esp-2); font-size: clamp(1.75rem, 4vw, 2.25rem); line-height: 1.15; font-weight: 700; color: var(--agenda-grafite); }
+.agenda-form__ajuda { margin: 0 0 var(--agenda-esp-3); color: var(--agenda-mudo); line-height: 1.5; }
+.agenda-form__intro { font-size: 1.0625rem; color: var(--agenda-texto); }
 .agenda-form__campo { margin: 0 0 var(--agenda-esp-3); }
-.agenda-form__rotulo { display: block; margin-bottom: var(--agenda-esp-1); font-weight: 700; }
-.agenda-form__entrada { width: 100%; padding: 10px; box-sizing: border-box; font-family: inherit; }
-.agenda-form__entrada--codigo { font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
-.agenda-form__campo--caixa { display: flex; flex-wrap: wrap; gap: var(--agenda-esp-2); align-items: baseline; }
-.agenda-form__botao { min-height: var(--agenda-toque); padding: 0 24px; background: var(--agenda-roxo); color: var(--agenda-sobre-escuro); border: 0; border-radius: 999px; font-family: inherit; font-weight: 600; cursor: pointer; }
-.agenda-form__aviso { padding: 10px 12px; border-radius: var(--agenda-raio-p); background: var(--agenda-fundo-suave); color: var(--agenda-perigo); }
+.agenda-form__campo:last-child { margin-bottom: 0; }
+.agenda .agenda-form__rotulo, .agenda .agenda-regra label { display: block; margin-bottom: 6px; font-size: .9375rem; font-weight: 600; color: var(--agenda-grafite); }
+.agenda .agenda-form__entrada, .agenda .agenda-regra input:not([type=checkbox]):not([type=radio]), .agenda .agenda-regra select {
+	width: 100%; min-height: 48px; padding: 10px 14px; box-sizing: border-box;
+	border: 1.5px solid var(--agenda-linha); border-radius: 10px; background: var(--agenda-fundo);
+	color: var(--agenda-texto); font-family: inherit; font-size: 1rem; line-height: 1.4;
+	transition: border-color .15s, box-shadow .15s;
+}
+.agenda .agenda-form__entrada:focus, .agenda .agenda-regra input:focus, .agenda .agenda-regra select:focus { outline: none; border-color: var(--agenda-roxo); box-shadow: 0 0 0 3px var(--agenda-sombra-roxa); }
+.agenda textarea.agenda-form__entrada { min-height: 140px; resize: vertical; }
+.agenda .agenda-form__entrada--codigo { font-size: 2rem; font-weight: 700; letter-spacing: .4em; text-align: center; padding-left: calc(14px + .4em); }
+.agenda .agenda-form__entrada[type=file] { padding: 14px; border-style: dashed; background: var(--agenda-fundo-suave); cursor: pointer; }
+.agenda .agenda-form__entrada[type=file]::file-selector-button { margin-right: 12px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--agenda-roxo); color: var(--agenda-sobre-escuro); font-family: inherit; font-weight: 600; cursor: pointer; }
+.agenda-form__campo--caixa { display: flex; flex-wrap: wrap; gap: var(--agenda-esp-2); align-items: center; }
+.agenda-form__campo--caixa input[type=checkbox], .agenda-form__campo--caixa input[type=radio] { width: 20px; height: 20px; margin: 0; accent-color: var(--agenda-roxo); }
+.agenda-form__campo--caixa label { flex: 1 1 0; min-width: 0; }
+
+/* Gratuito / Pago como botões de alternar */
+.agenda-form__opcoes { gap: 0; }
+.agenda-form__opcoes input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.agenda .agenda-form__opcoes label { flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 48px; margin: 0; border: 1.5px solid var(--agenda-linha); background: var(--agenda-fundo); font-weight: 600; cursor: pointer; }
+.agenda .agenda-form__opcoes label:first-of-type { border-radius: 10px 0 0 10px; }
+.agenda .agenda-form__opcoes label:last-of-type { border-radius: 0 10px 10px 0; border-left: 0; }
+.agenda .agenda-form__opcoes input:checked + label { background: var(--agenda-roxo); border-color: var(--agenda-roxo); color: var(--agenda-sobre-escuro); }
+.agenda .agenda-form__opcoes input:focus-visible + label { box-shadow: 0 0 0 3px var(--agenda-sombra-roxa); }
+
+/* Botão principal: amarelo do +blog com texto preto */
+.agenda .agenda-form__botao { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; margin-top: var(--agenda-esp-2); padding: 0 28px; border: 0 !important; border-radius: 999px; background: var(--agenda-lima) !important; color: var(--agenda-sobre-lima) !important; font-family: inherit; font-size: 1.0625rem; font-weight: 700; text-transform: none; box-shadow: none; cursor: pointer; transition: transform .12s, filter .12s; }
+.agenda .agenda-form__botao:hover { filter: brightness(.95); transform: translateY(-1px); }
+.agenda .agenda-form__botao:focus-visible { outline: 3px solid var(--agenda-roxo); outline-offset: 3px; }
+
+.agenda-form__link { font-weight: 600; color: var(--agenda-roxo); }
+.agenda-form__aviso { margin: 0 0 var(--agenda-esp-3); padding: 12px 14px; border-left: 4px solid var(--agenda-perigo); border-radius: var(--agenda-raio-p); background: #FDF2F1; color: var(--agenda-perigo); }
 .agenda-form__aviso--rejeicao p { margin: var(--agenda-esp-1) 0; }
-.agenda-form__erro { margin: var(--agenda-esp-1) 0 0; color: var(--agenda-perigo); flex-basis: 100%; }
+.agenda-form__erro { margin: 6px 0 0; color: var(--agenda-perigo); font-size: .875rem; font-weight: 600; flex-basis: 100%; }
 .agenda-form__isca { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
-/* Tela de envio (Task 12): formulário público */
-.agenda-form--enviar { max-width: 640px; }
-.agenda-form__grupo { margin: 0 0 var(--agenda-esp-3); padding: 12px; border: 1px solid var(--agenda-linha); border-radius: var(--agenda-raio-p); }
-.agenda-form__grupo legend { font-weight: 700; padding: 0 var(--agenda-esp-1); }
-.agenda-form--enviar .agenda-regra { margin: 0 0 var(--agenda-esp-3); padding: 12px; border: 1px solid var(--agenda-linha); border-radius: var(--agenda-raio-p); }
-.agenda-form--enviar .agenda-regra [hidden] { display: none; }
-.agenda-form--enviar textarea.agenda-form__entrada { resize: vertical; }
+/* Entrar / código / perfil: um cartão centrado */
+.agenda-form--entrar, .agenda-form--codigo, .agenda-form--perfil, .agenda-form--confirmacao, .agenda-form--aviso, .agenda-form--meus-eventos {
+	padding: var(--agenda-esp-5) var(--agenda-esp-4); border-radius: 20px; background: var(--agenda-fundo); box-shadow: 0 10px 40px var(--agenda-sombra-roxa); border-top: 6px solid var(--agenda-rosa);
+}
+
+/* Tela de envio: seções em cartões */
+.agenda-form--enviar { max-width: 720px; }
+.agenda .agenda-form__grupo, .agenda .agenda-form--enviar .agenda-regra { margin: 0 0 var(--agenda-esp-4); padding: var(--agenda-esp-4); border: 1px solid var(--agenda-linha); border-radius: 16px; background: var(--agenda-fundo); box-shadow: var(--agenda-sombra); }
+.agenda .agenda-form__grupo > legend, .agenda .agenda-form--enviar .agenda-regra > legend { float: left; width: 100%; margin: 0 0 var(--agenda-esp-3); padding: 0; font-size: 1.1875rem; font-weight: 700; color: var(--agenda-grafite); }
+.agenda .agenda-form__grupo > legend + *, .agenda .agenda-form--enviar .agenda-regra > legend + * { clear: both; }
+.agenda .agenda-form__grupo > legend::before, .agenda .agenda-form--enviar .agenda-regra > legend::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 50%; background: var(--agenda-rosa); vertical-align: middle; }
+/* grupo dentro de grupo (local novo, dias da semana, datas avulsas): sem cartão */
+.agenda .agenda-form__grupo .agenda-form__grupo, .agenda .agenda-regra fieldset { margin: var(--agenda-esp-3) 0 0; padding: var(--agenda-esp-3); border: 1px dashed var(--agenda-linha); border-radius: 12px; background: var(--agenda-fundo-suave); box-shadow: none; }
+.agenda .agenda-form__grupo .agenda-form__grupo > legend, .agenda .agenda-regra fieldset > legend { float: none; width: auto; margin: 0; padding: 0 6px; font-size: .9375rem; font-weight: 600; }
+.agenda .agenda-form__grupo .agenda-form__grupo > legend::before, .agenda .agenda-regra fieldset > legend::before { content: none; }
+.agenda .agenda-regra > div, .agenda .agenda-regra > p { margin: 0 0 var(--agenda-esp-3); }
+.agenda .agenda-regra [hidden] { display: none; }
+.agenda-form__linha { display: grid; gap: 0 var(--agenda-esp-3); }
+.agenda-form--enviar > .agenda-form__form > .agenda-form__campo--caixa { margin: 0 0 var(--agenda-esp-3); padding: 0 var(--agenda-esp-2); }
+@media (min-width: 640px) {
+	.agenda-form__linha { grid-template-columns: 1fr 1fr; }
+	.agenda .agenda-form--enviar .agenda-form__botao { width: auto; min-width: 260px; }
+}
 .agenda-contato { margin: var(--agenda-esp-3) 0; }
 .agenda-contato__link { font-weight: 700; }
 
-/* Convite para o público enviar evento (topo da lista) */
-.agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2); margin: 0 0 var(--agenda-esp-3); padding: var(--agenda-esp-2) var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }
 
 /* Convite para o público enviar evento (topo da lista) */
-.agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2); margin: 0 0 var(--agenda-esp-3); padding: var(--agenda-esp-2) var(--agenda-esp-3); background: var(--agenda-fundo-suave); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }
+.agenda__chamada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--agenda-esp-2) var(--agenda-esp-3); margin: 0 0 var(--agenda-esp-3); padding: 14px var(--agenda-esp-3) 14px var(--agenda-esp-4); background: var(--agenda-fundo-suave); border-left: 5px solid var(--agenda-rosa); border-radius: var(--agenda-raio); color: var(--agenda-grafite); font-weight: 600; }
+.agenda .agenda__chamada .agenda__botao { border-color: var(--agenda-lima); background: var(--agenda-lima); color: var(--agenda-sobre-lima) !important; font-weight: 700; }
+.agenda .agenda__chamada .agenda__botao:hover { filter: brightness(.95); }
