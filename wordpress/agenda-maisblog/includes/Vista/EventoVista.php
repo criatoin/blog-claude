@@ -2,6 +2,7 @@
 namespace MaisBlog\Agenda\Vista;
 
 use MaisBlog\Agenda\Ocorrencias;
+use MaisBlog\Agenda\Patrocinio;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -21,6 +22,9 @@ final class EventoVista {
 		$cidade  = ( is_array( $cidades ) && $cidades ) ? reset( $cidades ) : null;
 
 		$html = '<h1 class="agenda__titulo">' . esc_html( get_the_title( $ev ) ) . '</h1>';
+		if ( 'nenhum' !== Patrocinio::nivel_efetivo( $id, new \DateTimeImmutable( 'now', wp_timezone() ) ) ) {
+			$html .= '<p><span class="agenda__selo agenda__selo--patrocinado">' . esc_html__( 'Patrocinado', 'agenda-maisblog' ) . '</span></p>';
+		}
 		if ( $cancelado ) {
 			$html .= '<p><span class="agenda__selo agenda__selo--cancelado">' . esc_html__( 'Cancelado', 'agenda-maisblog' ) . '</span></p>';
 		}

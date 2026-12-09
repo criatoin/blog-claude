@@ -24,6 +24,9 @@ $classes      = 'agenda__card' . ( '' !== $item['categoria'] ? ' agenda__card--c
 			<?php if ( $item['gratuito'] ) : ?>
 				<span class="agenda__selo agenda__selo--gratuito"><?php esc_html_e( 'Gratuito', 'agenda-maisblog' ); ?></span>
 			<?php endif; ?>
+			<?php if ( ! empty( $item['patrocinado'] ) ) : ?>
+				<span class="agenda__selo agenda__selo--patrocinado"><?php esc_html_e( 'Patrocinado', 'agenda-maisblog' ); ?></span>
+			<?php endif; ?>
 		</p>
 		<h3 class="agenda__card-titulo"><a href="<?php echo esc_url( $item['permalink'] ); ?>"><?php echo esc_html( $item['titulo'] ); ?></a></h3>
 		<p class="agenda__hora"><?php echo esc_html( Formato::horario( $item['inicio'], $item['fim'] ) ); ?></p>

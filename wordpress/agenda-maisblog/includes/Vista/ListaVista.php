@@ -2,6 +2,7 @@
 namespace MaisBlog\Agenda\Vista;
 
 use MaisBlog\Agenda\Consulta;
+use MaisBlog\Agenda\Destaques;
 use MaisBlog\Agenda\Tipos;
 
 defined( 'ABSPATH' ) || exit;
@@ -22,6 +23,7 @@ final class ListaVista {
 			return '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>'
 				. Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] )
 				. Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] )
+				. self::destaques( $f )
 				. ( 'mes' === $visao ? CalendarioVista::mes( $f ) : CalendarioVista::semana( $f ) );
 		}
 		// visao, mes e semana só dizem como mostrar: nunca vão para Consulta.
@@ -31,6 +33,7 @@ final class ListaVista {
 		$html   = '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>';
 		$html  .= Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] );
 		$html  .= Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] );
+		$html  .= self::destaques( $f );
 		$html  .= Formato::parte( 'semana', [ 'f' => $f, 'cidade' => $cidade, 'hoje' => self::hoje( $f ) ] );
 
 		if ( 0 === $r['total'] ) {
@@ -41,6 +44,12 @@ final class ListaVista {
 		$html .= '<p class="agenda__contagem">' . esc_html( sprintf( /* translators: %d: total */ _n( '%d evento encontrado', '%d eventos encontrados', $r['total'], 'agenda-maisblog' ), $r['total'] ) ) . '</p>';
 		$html .= self::grupos( $r['itens'] );
 		return $html . self::paginacao( $f, $cidade, $pagina, (int) ceil( $r['total'] / $pp ) );
+	}
+
+	/** Vitrine do topo (destaque regional e de cidade); some quando nenhum casa com os filtros. */
+	private static function destaques( array $f ): string {
+		$agora = ( $f['agora'] ?? null ) instanceof \DateTimeImmutable ? $f['agora'] : new \DateTimeImmutable( 'now', wp_timezone() );
+		return Formato::parte( 'destaque', [ 'itens' => Destaques::para( array_diff_key( $f, [ 'visao' => 1, 'mes' => 1, 'semana' => 1, 'pagina' => 1 ] ), $agora ) ] );
 	}
 
 	/** Hoje (Y-m-d) no fuso do site; `agora` dos filtros existe para os testes. */

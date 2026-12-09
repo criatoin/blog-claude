@@ -54,7 +54,7 @@ final class Consulta {
 
 		$itens = [];
 		foreach ( (array) $linhas as $l ) {
-			$itens[] = self::item( $l );
+			$itens[] = self::item( $l, $agora );
 		}
 		return [ 'itens' => $itens, 'total' => $total ];
 	}
@@ -138,7 +138,7 @@ final class Consulta {
 		$linhas = $wpdb->get_results( $wpdb->prepare( "SELECT o.id, o.evento_id, o.inicio, o.fim, o.cancelada, p.post_title {$from} ORDER BY o.inicio ASC, o.id ASC LIMIT %d", $limite ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$itens  = [];
 		foreach ( (array) $linhas as $l ) {
-			$itens[] = self::item( $l );
+			$itens[] = self::item( $l, ( $f['agora'] ?? null ) instanceof \DateTimeImmutable ? $f['agora'] : null );
 		}
 		return [ 'itens' => $itens, 'total' => $total, 'cortado' => $total > $limite ];
 	}
@@ -149,12 +149,14 @@ final class Consulta {
 		return $post && 'agenda_evento' === $post->post_type && 'publish' === $post->post_status && '' === (string) $post->post_password;
 	}
 
-	private static function item( object $l ): array {
+	/** @internal Monta o item público de uma linha (ocorrência + post). $agora define a validade do patrocínio. */
+	public static function item( object $l, ?\DateTimeImmutable $agora = null ): array {
 		$id     = (int) $l->evento_id;
 		$cidade = get_the_terms( $id, 'agenda_cidade' );
 		$local  = get_post( (int) get_post_meta( $id, '_agenda_local_id', true ) );
 		$cats   = get_the_terms( $id, 'agenda_categoria' );
 		$cat    = ( is_array( $cats ) && $cats ) ? reset( $cats ) : null;
+		$nivel  = Patrocinio::nivel_efetivo( $id, $agora ?? new \DateTimeImmutable( 'now', wp_timezone() ) );
 
 		return [
 			'ocorrencia_id' => (int) $l->id,
@@ -172,6 +174,8 @@ final class Consulta {
 			'categoria'     => $cat ? $cat->slug : '',
 			'categoria_nome' => $cat ? $cat->name : '',
 			'dia'           => substr( (string) $l->inicio, 0, 10 ),
+			'nivel'         => $nivel,
+			'patrocinado'   => 'nenhum' !== $nivel,
 		];
 	}
 }

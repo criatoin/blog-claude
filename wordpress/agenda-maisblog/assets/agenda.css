@@ -138,6 +138,37 @@
 }
 @media (prefers-reduced-motion: reduce) { .agenda__card { transition: none; } }
 
+/* selo patrocinado (sempre com texto, nunca só cor) */
+.agenda__selo--patrocinado { background: var(--agenda-fundo); color: var(--agenda-texto); box-shadow: inset 0 0 0 1px var(--agenda-mudo); font-weight: 600; }
+
+/* vitrine do topo */
+.agenda__destaques { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 0 var(--agenda-esp-4); padding-bottom: var(--agenda-esp-1); }
+.agenda__destaque { --agenda-cat-bg: var(--agenda-grafite); position: relative; flex: 0 0 86%; scroll-snap-align: start; min-height: 260px; overflow: hidden; border-radius: var(--agenda-raio); background: var(--agenda-cat-bg); color: var(--agenda-sobre-escuro); box-shadow: var(--agenda-sombra); }
+.agenda__destaque--cat-show { --agenda-cat-bg: var(--agenda-cat-show-bg); }
+.agenda__destaque--cat-teatro { --agenda-cat-bg: var(--agenda-cat-teatro-bg); }
+.agenda__destaque--cat-festa { --agenda-cat-bg: var(--agenda-cat-festa-bg); }
+.agenda__destaque--cat-infantil { --agenda-cat-bg: var(--agenda-cat-infantil-bg); }
+.agenda__destaque--cat-gastronomia { --agenda-cat-bg: var(--agenda-cat-gastronomia-bg); }
+.agenda__destaque--cat-esporte { --agenda-cat-bg: var(--agenda-cat-esporte-bg); }
+.agenda__destaque--cat-cultura { --agenda-cat-bg: var(--agenda-cat-cultura-bg); }
+.agenda__destaque--cat-cursooficina { --agenda-cat-bg: var(--agenda-cat-cursooficina-bg); }
+.agenda__destaque--cat-feira { --agenda-cat-bg: var(--agenda-cat-feira-bg); }
+.agenda__destaque-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.agenda__destaque::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--agenda-veu)); pointer-events: none; }
+.agenda__destaque-texto { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 20px; }
+.agenda__destaque-titulo { margin: 6px 0 4px; font-size: 1.5rem; line-height: 1.2; }
+.agenda__destaque-link { color: var(--agenda-sobre-escuro) !important; text-decoration: none; }
+.agenda__destaque-link::before { content: ""; position: absolute; inset: 0; z-index: 3; }
+.agenda__destaque-info { margin: 0; font-size: .9rem; }
+.agenda__bloco-data { position: absolute; z-index: 2; top: 0; left: 20px; padding: 10px 14px 8px; border-radius: 0 0 var(--agenda-raio-p) var(--agenda-raio-p); background: var(--agenda-grafite); color: var(--agenda-sobre-escuro); text-align: center; line-height: 1; }
+.agenda__bloco-data small { display: block; font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.agenda__bloco-data strong { display: block; margin-top: 2px; font-size: 2rem; }
+@media (min-width: 760px) {
+	.agenda__destaques { display: grid; overflow: visible; gap: var(--agenda-esp-3); }
+	.agenda__destaque { min-height: 380px; }
+	.agenda__destaques--varios { grid-template-columns: 2fr 1fr 1fr; }
+}
+
 /* calendário: mês e semana */
 .agenda__mes-topo { display: flex; align-items: center; justify-content: space-between; margin: var(--agenda-esp-3) 0 var(--agenda-esp-2); }
 .agenda__mes-titulo { margin: 0; font-size: 1.25rem; text-transform: capitalize; color: var(--agenda-grafite); }

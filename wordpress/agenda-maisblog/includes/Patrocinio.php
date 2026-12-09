@@ -65,6 +65,23 @@ final class Patrocinio {
 		return is_array( $edicao ) && ! empty( $edicao['pediu_patrocinio'] );
 	}
 
+	/**
+	 * Nível de patrocínio em vigor: o gravado, ou 'nenhum' se a validade (_agenda_patrocinio_ate, Y-m-d) já passou.
+	 * Validade vazia = vale enquanto houver ocorrência. A restrição (restrito()) NÃO depende da validade:
+	 * o evento continua só do dono (decisão 14a).
+	 */
+	public static function nivel_efetivo( int $evento_id, \DateTimeImmutable $agora ): string {
+		$nivel = (string) get_post_meta( $evento_id, '_agenda_nivel_patrocinio', true );
+		if ( ! in_array( $nivel, [ 'patrocinado', 'destaque_cidade', 'destaque_regional' ], true ) ) {
+			return 'nenhum';
+		}
+		$ate = (string) get_post_meta( $evento_id, '_agenda_patrocinio_ate', true );
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $ate ) && $ate < $agora->setTimezone( wp_timezone() )->format( 'Y-m-d' ) ) {
+			return 'nenhum';
+		}
+		return $nivel;
+	}
+
 	/** save_post_agenda_evento: todo evento novo ou salvo ganha a derivada ('1' ou '0'). */
 	public static function ao_salvar_evento( $post_id ): void {
 		self::atualizar_restrito( (int) $post_id );
