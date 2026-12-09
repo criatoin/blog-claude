@@ -27,6 +27,24 @@ final class Formato {
 		return $d ? mb_substr( self::DIAS[ (int) $d->format( 'w' ) ], 0, 3 ) . ', ' . $d->format( 'd/m/Y' ) : '';
 	}
 
+	/** "dez" a partir de 'Y-m-d…'. */
+	public static function mes_curto( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		return $d ? mb_substr( self::MESES[ (int) $d->format( 'n' ) ], 0, 3 ) : '';
+	}
+
+	/** "20" (dia do mês, 2 dígitos) a partir de 'Y-m-d…'. */
+	public static function dia_do_mes( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		return $d ? $d->format( 'd' ) : '';
+	}
+
+	/** "seg" + "02" para os botões da faixa da semana. */
+	public static function dia_semana_curto( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		return $d ? mb_substr( self::DIAS[ (int) $d->format( 'w' ) ], 0, 3 ) : '';
+	}
+
 	public static function hora( string $datahora ): string {
 		return substr( $datahora, 11, 5 );
 	}
@@ -49,6 +67,9 @@ final class Formato {
 		}
 		foreach ( [ 'agora', 'por_pagina' ] as $interno ) {
 			unset( $args[ $interno ] ); // parâmetros internos, nunca vão para a URL.
+		}
+		if ( 'lista' === ( $args['visao'] ?? '' ) ) {
+			unset( $args['visao'] ); // a lista é o padrão.
 		}
 		return self::url_com_filtros( home_url( $caminho ), $args );
 	}

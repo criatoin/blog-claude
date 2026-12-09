@@ -145,10 +145,10 @@ class TestPaginasComunidade extends AgendaTestCase {
 		$this->assertSame( home_url( '/agenda/enviar/?editar=3' ), $this->despachar() );
 
 		$_GET = [ 'volta' => 'https://evil.example/agenda/enviar/' ];
-		$this->assertSame( Links::meus_eventos(), $this->despachar() );
+		$this->assertSame( Links::enviar(), $this->despachar() );
 
 		$_GET = [ 'volta' => [ 'x' ] ];
-		$this->assertSame( Links::meus_eventos(), $this->despachar() );
+		$this->assertSame( Links::enviar(), $this->despachar() );
 	}
 
 	public function test_entrar_logado_incompleto_nao_redireciona(): void {
@@ -200,7 +200,7 @@ class TestPaginasComunidade extends AgendaTestCase {
 	}
 
 	public function test_volta_segura_recusa_externo(): void {
-		$padrao = Links::meus_eventos();
+		$padrao = Links::enviar();
 		foreach ( [
 			'',
 			'https://evil.example/agenda/enviar/',

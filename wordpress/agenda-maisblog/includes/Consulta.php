@@ -106,6 +106,8 @@ final class Consulta {
 		$id     = (int) $l->evento_id;
 		$cidade = get_the_terms( $id, 'agenda_cidade' );
 		$local  = get_post( (int) get_post_meta( $id, '_agenda_local_id', true ) );
+		$cats   = get_the_terms( $id, 'agenda_categoria' );
+		$cat    = ( is_array( $cats ) && $cats ) ? reset( $cats ) : null;
 
 		return [
 			'ocorrencia_id' => (int) $l->id,
@@ -120,6 +122,9 @@ final class Consulta {
 			'gratuito'      => '1' === (string) get_post_meta( $id, '_agenda_gratuito', true ),
 			'preco'         => (string) get_post_meta( $id, '_agenda_preco', true ),
 			'capa_url'      => (string) get_the_post_thumbnail_url( $id, 'medium_large' ),
+			'categoria'     => $cat ? $cat->slug : '',
+			'categoria_nome' => $cat ? $cat->name : '',
+			'dia'           => substr( (string) $l->inicio, 0, 10 ),
 		];
 	}
 }

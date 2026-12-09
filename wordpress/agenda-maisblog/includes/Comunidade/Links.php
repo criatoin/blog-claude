@@ -41,11 +41,12 @@ final class Links {
 
 	/**
 	 * Destino pós-login: só /agenda/enviar/ ou /agenda/meus-eventos/ deste site (com a query string);
-	 * qualquer outra coisa (externo, protocolo relativo, traversal, quebra de linha) cai em "Meus eventos".
+	 * qualquer outra coisa (externo, protocolo relativo, traversal, quebra de linha) cai em "Enviar evento"
+	 * (decisão R4 do dono, 09/12/2026: "Meus eventos" ainda é só "em breve").
 	 */
 	public static function volta_segura( string $volta ): string {
 		$relativa = self::normalizar_volta( $volta );
-		return null === $relativa ? self::meus_eventos() : home_url( $relativa );
+		return null === $relativa ? self::enviar() : home_url( $relativa );
 	}
 
 	/** Chaves e valores escalares codificados (add_query_arg não codifica). */

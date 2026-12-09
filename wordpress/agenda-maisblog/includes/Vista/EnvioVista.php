@@ -50,12 +50,19 @@ final class EnvioVista {
 		$local_sel = $v( 'local_id' );
 		$cidade_nl = $nv( 'cidade' );
 		$caixa    = '' !== $v( 'pediu_patrocinio' ) && filter_var( $v( 'pediu_patrocinio' ), FILTER_VALIDATE_BOOLEAN );
+		$motivo   = $edicao ? self::motivo_da_rejeicao( $evento_id ) : '';
 
 		ob_start();
 		?>
 		<section class="agenda-form agenda-form--enviar">
 			<h1 class="agenda-form__titulo"><?php echo $edicao ? esc_html__( 'Editar evento', 'agenda-maisblog' ) : esc_html__( 'Enviar evento', 'agenda-maisblog' ); ?></h1>
 			<?php echo self::aviso( isset( $erros['_geral'] ) && is_scalar( $erros['_geral'] ) ? (string) $erros['_geral'] : '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- aviso() escapa. ?>
+			<?php if ( '' !== $motivo ) : ?>
+				<div class="agenda-form__aviso agenda-form__aviso--rejeicao" role="note">
+					<p><strong><?php esc_html_e( 'A equipe não aprovou este envio. Motivo:', 'agenda-maisblog' ); ?></strong></p>
+					<p><?php echo esc_html( $motivo ); ?></p>
+				</div>
+			<?php endif; ?>
 			<p class="agenda-form__ajuda"><?php esc_html_e( 'Preencha os dados do evento. A equipe do +blog revisa antes de publicar e avisa você por e-mail.', 'agenda-maisblog' ); ?></p>
 			<form class="agenda-form__form" method="post" enctype="multipart/form-data" action="<?php echo esc_url( Links::enviar( $evento_id ) ); ?>">
 				<input type="hidden" name="agenda_enviar_nonce" value="<?php echo esc_attr( wp_create_nonce( 'agenda_enviar' ) ); ?>">
@@ -210,6 +217,16 @@ final class EnvioVista {
 	public static function nao_encontrado(): string {
 		return '<section class="agenda-form agenda-form--aviso"><p class="agenda-form__aviso agenda-form__aviso--erro" role="alert">' . esc_html__( 'Evento não encontrado.', 'agenda-maisblog' ) . '</p>'
 			. '<p class="agenda-form__ajuda"><a class="agenda-form__link" href="' . esc_url( Links::enviar() ) . '">' . esc_html__( 'Enviar um evento', 'agenda-maisblog' ) . '</a></p></section>';
+	}
+
+	/** Motivo da rejeição (decisão R5): só do próprio autor, só enquanto o evento está rejeitado; '' caso contrário. */
+	private static function motivo_da_rejeicao( int $evento_id ): string {
+		$post = get_post( $evento_id );
+		if ( ! $post || 'agenda_evento' !== $post->post_type || 'agenda_rejeitado' !== $post->post_status
+			|| (int) $post->post_author !== get_current_user_id() || get_current_user_id() <= 0 ) {
+			return '';
+		}
+		return trim( (string) get_post_meta( $evento_id, '_agenda_motivo_rejeicao', true ) );
 	}
 
 	/** Conta sem permissão de enviar ($motivo: bloqueado | sem_permissao). */

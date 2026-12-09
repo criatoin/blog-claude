@@ -237,6 +237,18 @@ final class Publico {
 		if ( '' !== $cidade && isset( Tipos::CIDADES[ $cidade ] ) ) {
 			$f['cidade'] = $cidade;
 		}
+		// Só dizem COMO mostrar (alternador e grades); nunca entram em Consulta.
+		if ( in_array( $texto( 'visao' ), [ 'lista', 'mes', 'semana' ], true ) ) {
+			$f['visao'] = $texto( 'visao' );
+		}
+		$mes = \DateTimeImmutable::createFromFormat( '!Y-m', $texto( 'mes' ) );
+		if ( $mes && $mes->format( 'Y-m' ) === $texto( 'mes' ) ) {
+			$f['mes'] = $texto( 'mes' );
+		}
+		$semana = \DateTimeImmutable::createFromFormat( '!Y-m-d', $texto( 'semana' ) );
+		if ( $semana && $semana->format( 'Y-m-d' ) === $texto( 'semana' ) ) {
+			$f['semana'] = $texto( 'semana' );
+		}
 		$f['pagina'] = min( 1000, max( 1, (int) $texto( 'pagina' ) ) );
 		return $f;
 	}

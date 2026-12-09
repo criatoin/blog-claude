@@ -459,7 +459,7 @@ class TestLogin extends AgendaTestCase {
 		$id = Fabrica::organizador( [], false );
 		wp_set_current_user( $id );
 		$destino = $this->enviar( $this->perfil_valido( [ 'novidades' => '1' ] ) );
-		$this->assertSame( Links::meus_eventos(), $destino );
+		$this->assertSame( Links::enviar(), $destino );
 		$this->assertTrue( Organizador::perfil_completo( $id ) );
 		$this->assertSame( 'Maria da Silva', get_user_meta( $id, 'first_name', true ) );
 		$this->assertSame( '1', (string) get_user_meta( $id, 'agenda_optin', true ) );
@@ -533,10 +533,10 @@ class TestLogin extends AgendaTestCase {
 	public function test_perfil_salvo_vai_para_volta_segura(): void {
 		$id = Fabrica::organizador( [], false );
 		wp_set_current_user( $id );
-		$this->assertSame( Links::meus_eventos(), $this->enviar( $this->perfil_valido(), '//evil.com' ), 'protocolo relativo' );
+		$this->assertSame( Links::enviar(), $this->enviar( $this->perfil_valido(), '//evil.com' ), 'protocolo relativo' );
 
 		$this->wipe_perfil( $id );
-		$this->assertSame( Links::meus_eventos(), $this->enviar( $this->perfil_valido(), 'https://evil.com/agenda/enviar/' ), 'outro site' );
+		$this->assertSame( Links::enviar(), $this->enviar( $this->perfil_valido(), 'https://evil.com/agenda/enviar/' ), 'outro site' );
 
 		$this->wipe_perfil( $id );
 		$this->assertSame( Links::enviar(), $this->enviar( $this->perfil_valido(), '/agenda/enviar/' ), 'volta legítima' );
@@ -567,10 +567,10 @@ class TestLogin extends AgendaTestCase {
 
 	public function test_login_de_perfil_completo_vai_para_volta_segura(): void {
 		$id = Fabrica::organizador();
-		$this->assertSame( Links::meus_eventos(), $this->entrar_pela_tela( $this->email_de( $id ), '//evil.com' ), 'protocolo relativo' );
+		$this->assertSame( Links::enviar(), $this->entrar_pela_tela( $this->email_de( $id ), '//evil.com' ), 'protocolo relativo' );
 		wp_set_current_user( 0 );
 		unset( $_COOKIE[ Acesso::COOKIE ] );
-		$this->assertSame( Links::meus_eventos(), $this->entrar_pela_tela( $this->email_de( $id ), 'https://evil.com/agenda/enviar/' ), 'outro site' );
+		$this->assertSame( Links::enviar(), $this->entrar_pela_tela( $this->email_de( $id ), 'https://evil.com/agenda/enviar/' ), 'outro site' );
 		wp_set_current_user( 0 );
 		unset( $_COOKIE[ Acesso::COOKIE ] );
 		$this->assertSame( Links::enviar(), $this->entrar_pela_tela( $this->email_de( $id ), '/agenda/enviar/' ), 'volta legítima' );

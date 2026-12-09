@@ -15,11 +15,14 @@ final class ListaVista {
 		$cidade = isset( $f['cidade'] ) && isset( Tipos::CIDADES[ $f['cidade'] ] ) ? (string) $f['cidade'] : null;
 		$pp     = max( 1, min( 100, (int) ( $f['por_pagina'] ?? self::POR_PAGINA ) ) );
 		$pagina = max( 1, (int) ( $f['pagina'] ?? 1 ) );
-		$r      = Consulta::ocorrencias( $f + [ 'por_pagina' => $pp ] );
+		// visao, mes e semana só dizem como mostrar: nunca vão para Consulta.
+		$r      = Consulta::ocorrencias( array_diff_key( $f, [ 'visao' => 1, 'mes' => 1, 'semana' => 1 ] ) + [ 'por_pagina' => $pp ] );
 
 		$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
 		$html   = '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>';
 		$html  .= Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] );
+		$html  .= Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] );
+		$html  .= Formato::parte( 'semana', [ 'f' => $f, 'cidade' => $cidade, 'hoje' => self::hoje( $f ) ] );
 
 		if ( 0 === $r['total'] ) {
 			return $html . '<div class="agenda__vazio"><p>' . esc_html__( 'Nenhum evento encontrado para esse filtro.', 'agenda-maisblog' ) . '</p>'
@@ -29,6 +32,12 @@ final class ListaVista {
 		$html .= '<p class="agenda__contagem">' . esc_html( sprintf( /* translators: %d: total */ _n( '%d evento encontrado', '%d eventos encontrados', $r['total'], 'agenda-maisblog' ), $r['total'] ) ) . '</p>';
 		$html .= self::grupos( $r['itens'] );
 		return $html . self::paginacao( $f, $cidade, $pagina, (int) ceil( $r['total'] / $pp ) );
+	}
+
+	/** Hoje (Y-m-d) no fuso do site; `agora` dos filtros existe para os testes. */
+	private static function hoje( array $f ): string {
+		$agora = ( $f['agora'] ?? null ) instanceof \DateTimeImmutable ? $f['agora']->setTimezone( wp_timezone() ) : new \DateTimeImmutable( 'now', wp_timezone() );
+		return $agora->format( 'Y-m-d' );
 	}
 
 	/** Cards agrupados por dia (itens já ordenados por início). */
