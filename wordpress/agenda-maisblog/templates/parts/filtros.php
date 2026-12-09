@@ -22,6 +22,7 @@ $precos   = [
 $cats     = get_terms( [ 'taxonomy' => 'agenda_categoria', 'hide_empty' => false, 'orderby' => 'name' ] );
 $cats     = is_array( $cats ) ? $cats : [];
 
+$em_grade = in_array( $f['visao'] ?? 'lista', [ 'mes', 'semana' ], true ); // o período não vale nas grades (a grade tem o seu).
 $mantidos = array_diff_key( $f, [ 'cidade' => 1, 'pagina' => 1 ] );
 $abas     = [ '' => __( 'Todas as cidades', 'agenda-maisblog' ) ] + Tipos::CIDADES;
 ?>
@@ -35,6 +36,12 @@ $abas     = [ '' => __( 'Todas as cidades', 'agenda-maisblog' ) ] + Tipos::CIDAD
 </nav>
 
 <form class="agenda__filtros" method="get" action="<?php echo esc_url( Formato::url_lista( $cidade ) ); ?>">
+	<?php foreach ( [ 'visao', 'mes', 'semana' ] as $oculto ) : ?>
+		<?php if ( ! empty( $f[ $oculto ] ) && ! ( 'visao' === $oculto && 'lista' === $f[ $oculto ] ) ) : ?>
+			<input type="hidden" name="<?php echo esc_attr( $oculto ); ?>" value="<?php echo esc_attr( (string) $f[ $oculto ] ); ?>">
+		<?php endif; ?>
+	<?php endforeach; ?>
+	<?php if ( ! $em_grade ) : ?>
 	<p>
 		<label for="agenda-periodo"><?php esc_html_e( 'Quando', 'agenda-maisblog' ); ?></label>
 		<select id="agenda-periodo" name="periodo">
@@ -43,6 +50,7 @@ $abas     = [ '' => __( 'Todas as cidades', 'agenda-maisblog' ) ] + Tipos::CIDAD
 			<?php endforeach; ?>
 		</select>
 	</p>
+	<?php endif; ?>
 	<p>
 		<label for="agenda-categoria"><?php esc_html_e( 'Categoria', 'agenda-maisblog' ); ?></label>
 		<select id="agenda-categoria" name="categoria">

@@ -15,6 +15,15 @@ final class ListaVista {
 		$cidade = isset( $f['cidade'] ) && isset( Tipos::CIDADES[ $f['cidade'] ] ) ? (string) $f['cidade'] : null;
 		$pp     = max( 1, min( 100, (int) ( $f['por_pagina'] ?? self::POR_PAGINA ) ) );
 		$pagina = max( 1, (int) ( $f['pagina'] ?? 1 ) );
+		$visao  = (string) ( $f['visao'] ?? 'lista' );
+		$calendario = in_array( $visao, [ 'mes', 'semana' ], true );
+		if ( $calendario ) {
+			$titulo = $cidade ? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] ) : __( 'Agenda', 'agenda-maisblog' );
+			return '<h1 class="agenda__titulo">' . esc_html( $titulo ) . '</h1>'
+				. Formato::parte( 'filtros', [ 'f' => $f, 'cidade' => $cidade ] )
+				. Formato::parte( 'visoes', [ 'f' => $f, 'cidade' => $cidade ] )
+				. ( 'mes' === $visao ? CalendarioVista::mes( $f ) : CalendarioVista::semana( $f ) );
+		}
 		// visao, mes e semana só dizem como mostrar: nunca vão para Consulta.
 		$r      = Consulta::ocorrencias( array_diff_key( $f, [ 'visao' => 1, 'mes' => 1, 'semana' => 1 ] ) + [ 'por_pagina' => $pp ] );
 

@@ -27,6 +27,12 @@ final class Formato {
 		return $d ? mb_substr( self::DIAS[ (int) $d->format( 'w' ) ], 0, 3 ) . ', ' . $d->format( 'd/m/Y' ) : '';
 	}
 
+	/** "dezembro de 2026" a partir de 'Y-m' (ou 'Y-m-d…'). */
+	public static function mes_extenso( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 7 ) . '-01' );
+		return $d ? self::MESES[ (int) $d->format( 'n' ) ] . ' de ' . $d->format( 'Y' ) : '';
+	}
+
 	/** "dez" a partir de 'Y-m-d…'. */
 	public static function mes_curto( string $data ): string {
 		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
