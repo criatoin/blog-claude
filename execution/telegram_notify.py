@@ -22,6 +22,9 @@ Uso:
     # Envia mensagem de texto simples
     python execution/telegram_notify.py send-text --message "Texto aqui"
 
+    # Alerta de falha da automação (deduplicado por chave, 6 h)
+    python execution/telegram_notify.py send-alert --chave K --mensagem "O que falhou"
+
     # Escuta callbacks e executa ações (Publicar/Descartar)
     # Roda por até --timeout segundos esperando respostas pendentes
     python execution/telegram_notify.py listen [--timeout 1800]
@@ -43,6 +46,8 @@ load_dotenv()
 
 PENDING_FILE = Path(".tmp/pending_approvals.json")
 PENDING_PAUTAS_FILE = Path(".tmp/pending_pautas.json")
+ALERTAS_FILE = Path(".tmp/alertas_enviados.json")
+ALERTA_JANELA_SECS = 6 * 3600  # mesma chave não é reenviada antes disso
 
 
 def _token() -> str:
@@ -271,6 +276,35 @@ def cmd_send_text(message: str) -> dict:
         },
     )
     return {"ok": result.get("ok"), "message_id": result.get("result", {}).get("message_id")}
+
+
+def cmd_send_alert(chave: str, mensagem: str) -> dict:
+    """
+    Alerta de falha da automação. Deduplica por `chave` (6 h) em .tmp/alertas_enviados.json,
+    para que o mesmo erro em vários e-mails/ciclos gere um aviso só.
+    `mensagem` é texto simples (será escapado para HTML).
+    """
+    import html as _html
+    try:
+        enviados = json.loads(ALERTAS_FILE.read_text(encoding="utf-8")) if ALERTAS_FILE.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        enviados = {}
+    agora = time.time()
+    ultimo = enviados.get(chave)
+    if ultimo is not None and agora - float(ultimo) < ALERTA_JANELA_SECS:
+        return {"enviado": False, "motivo": "repetido"}
+
+    texto = f"⚠️ Automação +blog com problema\n\n{_html.escape(mensagem)}"
+    res = cmd_send_text(texto)
+    if not res.get("ok"):
+        return {"enviado": False, "motivo": "telegram_falhou"}
+
+    enviados[chave] = agora
+    # descarta chaves antigas para o arquivo não crescer
+    enviados = {k: v for k, v in enviados.items() if agora - float(v) < 7 * 24 * 3600}
+    ALERTAS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ALERTAS_FILE.write_text(json.dumps(enviados, ensure_ascii=False), encoding="utf-8")
+    return {"enviado": True, "message_id": res.get("message_id")}
 
 
 def _load_pending_pautas() -> dict:
@@ -612,6 +646,10 @@ def main() -> None:
     p_st = subparsers.add_parser("send-text", help="Envia mensagem de texto")
     p_st.add_argument("--message", required=True)
 
+    p_sa = subparsers.add_parser("send-alert", help="Alerta de falha (deduplicado por 6h)")
+    p_sa.add_argument("--chave", required=True)
+    p_sa.add_argument("--mensagem", required=True)
+
     p_ls = subparsers.add_parser("listen", help="Processa callbacks pendentes")
     p_ls.add_argument("--timeout", type=int, default=1800,
                        help="Tempo máximo de espera em segundos (padrão: 1800 = 30min)")
@@ -643,6 +681,8 @@ def main() -> None:
             result = cmd_listen(args.listen_timeout)
     elif args.command == "send-text":
         result = cmd_send_text(args.message)
+    elif args.command == "send-alert":
+        result = cmd_send_alert(args.chave, args.mensagem)
     elif args.command == "listen":
         result = cmd_listen(args.timeout)
 

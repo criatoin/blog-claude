@@ -27,13 +27,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Guard: roda apenas em dias úteis (seg-sex) entre 8h e 18h (horário de Brasília explícito)
 from datetime import datetime
 from zoneinfo import ZoneInfo
-_now = datetime.now(ZoneInfo("America/Sao_Paulo"))
-if _now.weekday() >= 5 or not (8 <= _now.hour < 18):
-    print(f"[releases] Fora do horário operacional ({_now.strftime('%a %H:%M')}). Encerrando.")
-    sys.exit(0)
+
+
+def _guard_horario() -> None:
+    """Roda apenas em dias úteis (seg-sex) entre 8h e 18h (horário de Brasília explícito)."""
+    agora = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    if agora.weekday() >= 5 or not (8 <= agora.hour < 18):
+        print(f"[releases] Fora do horário operacional ({agora.strftime('%a %H:%M')}). Encerrando.")
+        sys.exit(0)
+
 
 SCRIPT_DIR = Path(__file__).parent
 PROJECT_DIR = SCRIPT_DIR.parent
@@ -85,6 +89,26 @@ def _run_json(args: list[str]) -> dict | list | None:
     except json.JSONDecodeError as e:
         print(f"[run_releases] JSON inválido de {args[0]}: {e}\nSaída: {result.stdout[:500]}", file=sys.stderr)
         return None
+
+
+def _alertar(chave: str, mensagem: str) -> None:
+    """Alerta no Telegram (deduplicado por chave em 6 h pelo telegram_notify). Nunca levanta erro."""
+    try:
+        r = _run([str(SCRIPT_DIR / "telegram_notify.py"), "send-alert",
+                  "--chave", chave, "--mensagem", mensagem])
+        if r.returncode != 0:
+            print(f"[run_releases] Aviso: alerta não enviado ({r.stderr[:200]})", file=sys.stderr)
+    except Exception as e:
+        print(f"[run_releases] Aviso: alerta não enviado ({e})", file=sys.stderr)
+
+
+def _texto_puro(html: str) -> str:
+    import html as _h
+    import re as _re
+    return _h.unescape(_re.sub(r"<[^>]+>", " ", html or "")).strip()
+
+
+MIN_CHARS_MATERIA = 200
 
 
 def _pipeline_imagem(email: dict, slug: str, titulo: str = "", fatos: dict | None = None) -> dict:
@@ -184,6 +208,20 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
             body_text, fatos, avaliacao, sender=sender,
             release_titulo=subject, hierarchy=hierarchy,
         )
+
+    # Nunca cria rascunho vazio: modelo fora do ar → fallback sem texto. Alerta e tenta de novo na próxima hora.
+    if post.get("_fallback") or len(_texto_puro(post.get("html", ""))) < MIN_CHARS_MATERIA:
+        detalhe = post.get("_erro") or post.get("_fallback") or "matéria sem texto suficiente"
+        print(f"[run_releases]   Conteúdo não gerado ({detalhe}). Sem rascunho; e-mail fica para a próxima hora.",
+              file=sys.stderr)
+        if not dry_run:
+            _alertar(
+                f"conteudo_falhou:{str(detalhe)[:80]}",
+                f"Não consegui escrever a matéria do e-mail \"{subject[:80]}\" e NÃO criei rascunho. "
+                f"Erro: {str(detalhe)[:200]}. O e-mail será tentado de novo no próximo ciclo. "
+                f"Se o erro for de modelo inexistente, trocar CREATIVE_MODEL no Coolify.",
+            )
+        return {"email_id": email_id, "relevante": True, "erro": "conteudo_falhou", "detalhe": str(detalhe)}
 
     titulo = post.get("titulo_site") or subject[:65]
     slug = post.get("slug") or "post-sem-slug"
@@ -384,6 +422,24 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Avalia relevância mas não publica nada")
     args = parser.parse_args()
 
+    _guard_horario()
+
+    # Checa se os modelos do OpenRouter ainda existem ANTES de tocar nos e-mails
+    from llm_call import modelos_em_uso, modelos_indisponiveis
+    faltando = modelos_indisponiveis(modelos_em_uso())
+    if faltando:
+        print(f"[run_releases] Modelo(s) indisponível(is) no OpenRouter: {faltando}. Ciclo encerrado.", file=sys.stderr)
+        if not args.dry_run:
+            for m in faltando:
+                _alertar(
+                    f"modelo_indisponivel:{m}",
+                    f"O modelo {m} não existe mais no OpenRouter. Nenhum e-mail foi processado. "
+                    f"Trocar CREATIVE_MODEL (ou OPENROUTER_MODEL/EDITORIAL_MODEL) no Coolify por um modelo válido.",
+                )
+        print(json.dumps({"resultados": [], "resumo": {"total": 0, "erros": 1}, "erro": "modelo_indisponivel",
+                          "modelos": faltando}, ensure_ascii=False, indent=2))
+        sys.exit(0)
+
     print(f"[run_releases] Buscando até {args.max} emails não lidos...", file=sys.stderr)
 
     emails_result = _run_json([
@@ -411,7 +467,7 @@ def main() -> None:
     # Resumo
     relevantes = [r for r in resultados if r.get("relevante")]
     descartados = [r for r in resultados if not r.get("relevante")]
-    erros = [r for r in relevantes if r.get("error")]
+    erros = [r for r in relevantes if r.get("error") or r.get("erro")]
     publicados = [r for r in relevantes if r.get("post_id")]
 
     print(f"\n[run_releases] === Resumo ===", file=sys.stderr)

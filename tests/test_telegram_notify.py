@@ -41,3 +41,41 @@ def test_send_image_pending_registra_estado(monkeypatch, tmp_path):
     datas = [b["callback_data"] for row in kb for b in row]
     assert "sendphoto:42" in datas
     assert "usethis:42" not in datas  # sem sugestão, botão "usar" não aparece
+
+
+# ─── Alerta com deduplicação ──────────
+
+def test_send_alert_deduplica_por_6h(monkeypatch, tmp_path):
+    import telegram_notify as tn
+
+    monkeypatch.setattr(tn, "ALERTAS_FILE", tmp_path / "alertas.json")
+    chamadas = []
+    monkeypatch.setattr(tn, "cmd_send_text", lambda m: chamadas.append(m) or {"ok": True})
+    agora = [1000.0]
+    monkeypatch.setattr(tn.time, "time", lambda: agora[0])
+
+    r1 = tn.cmd_send_alert("k1", "o modelo <X> sumiu")
+    assert r1["enviado"] is True and len(chamadas) == 1
+    assert chamadas[0].startswith("⚠️ Automação +blog com problema")
+    assert "&lt;X&gt;" in chamadas[0]
+
+    agora[0] += 3600
+    r2 = tn.cmd_send_alert("k1", "o modelo <X> sumiu")
+    assert r2 == {"enviado": False, "motivo": "repetido"} and len(chamadas) == 1
+
+    # outra chave não é bloqueada
+    assert tn.cmd_send_alert("k2", "outro")["enviado"] is True
+
+    agora[0] += 6 * 3600 + 1
+    assert tn.cmd_send_alert("k1", "o modelo <X> sumiu")["enviado"] is True
+    assert len(chamadas) == 3
+
+
+def test_send_alert_nao_grava_chave_se_envio_falhar(monkeypatch, tmp_path):
+    import telegram_notify as tn
+
+    monkeypatch.setattr(tn, "ALERTAS_FILE", tmp_path / "alertas.json")
+    monkeypatch.setattr(tn, "cmd_send_text", lambda m: {"ok": False})
+    assert tn.cmd_send_alert("k", "m")["enviado"] is False
+    monkeypatch.setattr(tn, "cmd_send_text", lambda m: {"ok": True})
+    assert tn.cmd_send_alert("k", "m")["enviado"] is True

@@ -28,6 +28,25 @@ com mais naturalidade e evita clichês de assessoria de imprensa.
 
 ---
 
+## Falha do modelo de texto
+
+- **Checagem no início do ciclo:** `run_releases.py main()` consulta o catálogo público do OpenRouter
+  (`llm_call.modelos_indisponiveis`) para `OPENROUTER_MODEL`, `CREATIVE_MODEL` e `EDITORIAL_MODEL`. Se algum
+  não existir, envia alerta ao Telegram, **não processa nenhum e-mail** e sai com código 0 e JSON
+  `"erro": "modelo_indisponivel"`. Se a própria consulta falhar (rede), o ciclo segue normalmente.
+- **Rascunho vazio nunca é criado:** se `gerar_conteudo` cair no fallback (`_fallback`, com a causa em `_erro`)
+  ou o HTML tiver menos de 200 caracteres de texto, `processar_email` não cria rascunho, arte, legenda nem
+  checagem; envia alerta e devolve `"erro": "conteudo_falhou"`.
+- **Alerta sem spam:** `telegram_notify.py send-alert` deduplica por chave (`modelo_indisponivel:<id>`,
+  `conteudo_falhou:<80 primeiros caracteres do erro>`) por 6 h em `.tmp/alertas_enviados.json`.
+- **Nova tentativa:** nesses casos o e-mail **não** é marcado como processado; o ciclo da hora seguinte tenta de novo.
+- **Aprendizado (10/12/2026):** modelos do OpenRouter somem sem aviso (`google/gemini-2.5-flash` deu 404 e
+  gerou 19 rascunhos vazios desde 01/12 sem ninguém saber). E `CREATIVE_MODEL` definido no Coolify
+  sobrescreve o padrão do código: ao trocar de modelo, conferir lá também.
+- `run_pauta_produce.py` não tem esse padrão: erro do modelo levanta exceção e encerra com código 1, sem criar rascunho.
+
+---
+
 ## Checagem factual (código + Jev)
 
 O LLM só escreve. Quem confere é `execution/fact_check.py`, sem LLM gerador:

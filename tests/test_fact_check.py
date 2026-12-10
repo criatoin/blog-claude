@@ -126,6 +126,8 @@ POST_OK = {
 
 
 def test_tudo_suportado_aprova(monkeypatch):
+    # a cobertura (dados do release ausentes na matéria) tem testes próprios; aqui isola-se a camada Jev
+    monkeypatch.setattr(fc, "checar_cobertura", lambda release, texto: [])
     monkeypatch.setattr(fc, "jev_classificar", _fake_jev({"Programa perfeito": "opinion"}))
     r = fc.verificar_post(RELEASE_MAC, POST_OK)
     assert r["status"] == "aprovado"
@@ -163,6 +165,7 @@ def test_post_vazio_nao_aprova(monkeypatch):
 
 
 def test_risco_intermediario_vira_alerta(monkeypatch):
+    monkeypatch.setattr(fc, "checar_cobertura", lambda release, texto: [])
     def fake(release, frase):
         return {"choice": "opinion", "probabilities": {"opinion": 0.55, "insufficient_evidence": 0.45}, "cost": 0}
     monkeypatch.setattr(fc, "jev_classificar", fake)

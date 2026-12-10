@@ -458,10 +458,10 @@ Release original:
             if "creditos_wordpress" in result:
                 result["creditos_wordpress"]["usar_apenas_no_html_wordpress"] = True
             return result
-        return _FALLBACK
+        return {**_FALLBACK, "_erro": "resposta do modelo sem titulo_site"}
     except Exception as e:
         print(f"[editorial] gerar_conteudo falhou: {e}", file=sys.stderr)
-        return _FALLBACK
+        return {**_FALLBACK, "_erro": str(e)}
 
 
 def gerar_legenda(

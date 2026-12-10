@@ -38,6 +38,40 @@ def creative_model() -> str:
     return os.getenv("CREATIVE_MODEL", DEFAULT_CREATIVE_MODEL)
 
 
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+
+
+def modelos_em_uso() -> list[str]:
+    """Modelos que o pipeline de releases usa, sem duplicatas (mesma ordem de prioridade)."""
+    candidatos = [
+        os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL),
+        creative_model(),
+        os.getenv("EDITORIAL_MODEL", "deepseek/deepseek-chat"),
+    ]
+    vistos: list[str] = []
+    for m in candidatos:
+        if m and m not in vistos:
+            vistos.append(m)
+    return vistos
+
+
+def modelos_indisponiveis(modelos: list[str]) -> list[str]:
+    """
+    Devolve os ids que NÃO estão no catálogo do OpenRouter (GET público, sem chave).
+    Se a consulta em si falhar (rede/HTTP), devolve [] — a checagem nunca trava o ciclo.
+    """
+    try:
+        resp = requests.get(OPENROUTER_MODELS_URL, timeout=20)
+        resp.raise_for_status()
+        disponiveis = {m.get("id") for m in resp.json().get("data", [])}
+    except Exception as e:
+        print(f"[llm_call] Aviso: não consegui consultar o catálogo de modelos ({e}).", file=sys.stderr)
+        return []
+    if not disponiveis:
+        return []
+    return [m for m in modelos if m not in disponiveis]
+
+
 def llm_call(
     system: str,
     user: str,
