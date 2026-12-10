@@ -393,9 +393,9 @@ class TestPublico extends AgendaTestCase {
 
 	public function test_titulo_do_documento(): void {
 		$this->go_to( '/agenda/' );
-		$this->assertSame( 'Agenda — +blog', wp_get_document_title() );
+		$this->assertSame( 'Agenda cultural de Americana, Santa Bárbara d&#039;Oeste e Nova Odessa — +blog', wp_get_document_title() );
 		$this->go_to( '/agenda/americana/' );
-		$this->assertSame( 'Agenda de Americana — +blog', wp_get_document_title() );
+		$this->assertSame( 'Agenda de Americana: shows, teatro e eventos — +blog', wp_get_document_title() );
 		$id = Fabrica::evento( [ 'titulo' => 'Meu Show' ] );
 		$this->go_to( get_permalink( $id ) );
 		$this->assertSame( 'Meu Show — Agenda — +blog', wp_get_document_title() );

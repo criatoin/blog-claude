@@ -24,6 +24,7 @@ final class Plugin {
 		Guarda::iniciar();
 		Patrocinio::iniciar();
 		Seo::iniciar();
+		SeoPaginas::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\PatrocinioMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();

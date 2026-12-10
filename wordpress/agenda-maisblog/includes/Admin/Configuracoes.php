@@ -16,12 +16,15 @@ final class Configuracoes {
 	public const OPCAO_EMAIL    = 'agenda_maisblog_contato_email';
 	public const OPCAO_WHATSAPP = 'agenda_maisblog_contato_whatsapp';
 	public const OPCAO_CABECALHO = 'agenda_maisblog_cabecalho_ip';
+	/** ID do anexo (imagem) usado no compartilhamento (og:image) da lista e da página "Como divulgar". */
+	public const OPCAO_IMAGEM   = 'agenda_maisblog_imagem_compartilhamento';
 	public const CABECALHOS     = [ 'REMOTE_ADDR', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' ];
 	public const TELA           = 'agenda-configuracoes';
 
 	public static function iniciar(): void {
 		add_action( 'admin_menu', [ self::class, 'registrar_menu' ] );
 		add_action( 'admin_post_agenda_configuracoes', [ self::class, 'tratar_salvar' ] );
+		add_action( 'admin_enqueue_scripts', [ self::class, 'enfileirar_midia' ] );
 		add_filter( 'agenda_maisblog_contato_email', [ self::class, 'filtrar_email' ], 5 );
 		add_filter( 'agenda_maisblog_contato_whatsapp', [ self::class, 'filtrar_whatsapp' ], 5 );
 		add_filter( 'agenda_maisblog_ip', [ self::class, 'filtrar_ip' ], 5 );
@@ -84,7 +87,17 @@ final class Configuracoes {
 		if ( ! in_array( $cabecalho, self::CABECALHOS, true ) ) {
 			return new \WP_Error( 'agenda_config_cabecalho', __( 'Cabeçalho de IP desconhecido.', 'agenda-maisblog' ) );
 		}
+		$imagem = null; // ausente no formulário = não mexe; 0/vazio = limpa.
+		if ( array_key_exists( 'agenda_imagem_compartilhamento', $dados ) ) {
+			$imagem = is_scalar( $dados['agenda_imagem_compartilhamento'] ) ? (int) $dados['agenda_imagem_compartilhamento'] : 0;
+			if ( $imagem < 0 || ( $imagem > 0 && ! wp_attachment_is_image( $imagem ) ) ) {
+				return new \WP_Error( 'agenda_config_imagem', __( 'A imagem de compartilhamento precisa ser uma imagem da biblioteca de mídia.', 'agenda-maisblog' ) );
+			}
+		}
 		update_option( self::OPCAO_EMAIL, $email, false );
+		if ( null !== $imagem ) {
+			update_option( self::OPCAO_IMAGEM, $imagem, false );
+		}
 		update_option( self::OPCAO_WHATSAPP, $whatsapp, false );
 		update_option( self::OPCAO_CABECALHO, $cabecalho, false );
 		Log::registrar( $ator, 'configuracoes', 'site', 0, [ 'cabecalho_ip' => $cabecalho ] ); // contato (dado pessoal) nunca vai para o log.
@@ -103,6 +116,13 @@ final class Configuracoes {
 	}
 
 	// --- Tela ----------------------------------------------------------------
+
+	/** Biblioteca de mídia (só na tela de configurações) para escolher a imagem de compartilhamento. */
+	public static function enfileirar_midia( $gancho ): void {
+		if ( is_string( $gancho ) && str_ends_with( $gancho, '_page_' . self::TELA ) && Patrocinio::e_dono( get_current_user_id() ) ) {
+			wp_enqueue_media();
+		}
+	}
 
 	public static function registrar_menu(): void {
 		if ( ! Patrocinio::e_dono( get_current_user_id() ) ) {
@@ -129,7 +149,7 @@ final class Configuracoes {
 			<?php if ( 'ok' === $resultado ) : ?>
 				<div class="notice notice-success"><p><?php esc_html_e( 'Configurações salvas.', 'agenda-maisblog' ); ?></p></div>
 			<?php elseif ( '' !== $resultado ) : ?>
-				<div class="notice notice-error"><p><?php esc_html_e( 'Nada foi salvo: confira os campos (e-mail válido, WhatsApp com 10 a 13 dígitos).', 'agenda-maisblog' ); ?></p></div>
+				<div class="notice notice-error"><p><?php esc_html_e( 'Nada foi salvo: confira os campos (e-mail válido, WhatsApp com 10 a 13 dígitos, imagem da biblioteca).', 'agenda-maisblog' ); ?></p></div>
 			<?php endif; ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="agenda_configuracoes">
@@ -153,6 +173,29 @@ final class Configuracoes {
 							<?php endforeach; ?>
 							</select>
 							<p class="description"><?php esc_html_e( 'Use outro que não REMOTE_ADDR só se o servidor estiver atrás de proxy ou CDN que sobrescreve esse cabeçalho (senão qualquer visitante o forja e burla os limites de uso).', 'agenda-maisblog' ); ?></p></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="agenda-imagem-compartilhamento"><?php esc_html_e( 'Imagem de compartilhamento da agenda', 'agenda-maisblog' ); ?></label></th>
+						<td>
+							<?php $imagem_id = (int) get_option( self::OPCAO_IMAGEM, 0 ); ?>
+							<input type="hidden" id="agenda-imagem-compartilhamento" name="agenda_imagem_compartilhamento" value="<?php echo esc_attr( (string) $imagem_id ); ?>">
+							<p id="agenda-imagem-previa"><?php echo $imagem_id > 0 ? wp_get_attachment_image( $imagem_id, [ 240, 126 ] ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML do núcleo. ?></p>
+							<button type="button" class="button" id="agenda-imagem-escolher"><?php esc_html_e( 'Escolher imagem', 'agenda-maisblog' ); ?></button>
+							<button type="button" class="button-link" id="agenda-imagem-remover"><?php esc_html_e( 'Remover', 'agenda-maisblog' ); ?></button>
+							<p class="description"><?php esc_html_e( 'Aparece quando a lista da agenda e a página "Como divulgar" são compartilhadas (WhatsApp, Facebook). Sem imagem, usa a capa do primeiro destaque, a do próximo evento ou o logo do +blog. Tamanho ideal: 1200 × 630.', 'agenda-maisblog' ); ?></p>
+							<script>
+							(function(){
+								var campo=document.getElementById('agenda-imagem-compartilhamento'),previa=document.getElementById('agenda-imagem-previa');
+								document.getElementById('agenda-imagem-escolher').addEventListener('click',function(){
+									if(!window.wp||!wp.media){return;}
+									var q=wp.media({title:'<?php echo esc_js( __( 'Imagem de compartilhamento', 'agenda-maisblog' ) ); ?>',library:{type:'image'},multiple:false});
+									q.on('select',function(){var a=q.state().get('selection').first().toJSON();campo.value=a.id;var u=(a.sizes&&a.sizes.medium?a.sizes.medium.url:a.url);previa.innerHTML='<img src="'+u+'" style="max-width:240px;height:auto" alt="">';});
+									q.open();
+								});
+								document.getElementById('agenda-imagem-remover').addEventListener('click',function(){campo.value='';previa.innerHTML='';});
+							}());
+							</script>
+						</td>
 					</tr>
 				</table>
 				<?php submit_button( __( 'Salvar', 'agenda-maisblog' ) ); ?>

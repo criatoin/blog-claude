@@ -17,6 +17,45 @@ final class DivulgarVista {
 		return (string) preg_replace( '/R\$\s?\d+(?:[.,]\d+)?/u', '<span class="agenda-divulgar__valor">$0</span>', $html );
 	}
 
+	/**
+	 * Perguntas frequentes (texto puro): a página as mostra e o FAQPage em JSON-LD usa exatamente as mesmas.
+	 *
+	 * @return array<int,array{0:string,1:string}> Pares pergunta/resposta.
+	 */
+	public static function perguntas(): array {
+		return [
+			[
+				__( 'Quanto custa divulgar um evento gratuito?', 'agenda-maisblog' ),
+				__( 'Nada. Divulgar evento gratuito na agenda do +blog é grátis.', 'agenda-maisblog' ),
+			],
+			[
+				__( 'Quanto custa divulgar um evento pago?', 'agenda-maisblog' ),
+				__( 'O valor de 1 ingresso inteira do próprio evento. Exemplo: com ingresso de R$ 40, a divulgação custa R$ 40.', 'agenda-maisblog' ),
+			],
+			[
+				__( 'Quanto custa o destaque no topo da agenda?', 'agenda-maisblog' ),
+				__( 'Destaque na cidade custa 2 ingressos inteira e destaque na região custa 3. Com ingresso de R$ 40, ficam R$ 80 e R$ 120. O destaque aparece nos 30 dias antes do evento, até o dia dele.', 'agenda-maisblog' ),
+			],
+			[
+				__( 'Como é feita a cobrança?', 'agenda-maisblog' ),
+				__( 'Por e-mail: depois que você envia o evento pago, enviamos os dados para pagamento. O evento entra na agenda assim que o pagamento for confirmado.', 'agenda-maisblog' ),
+			],
+			[
+				__( 'Como funciona a revisão do evento?', 'agenda-maisblog' ),
+				__( 'A equipe do +blog confere as informações de cada evento antes de publicar e você recebe um e-mail assim que houver uma decisão.', 'agenda-maisblog' ),
+			],
+		];
+	}
+
+	/** Bloco visível de perguntas e respostas (as mesmas do JSON-LD). */
+	private static function faq(): string {
+		$html = '<section class="agenda-divulgar__faq"><h2 class="agenda-divulgar__subtitulo">' . esc_html__( 'Perguntas frequentes', 'agenda-maisblog' ) . '</h2><dl class="agenda-divulgar__perguntas">';
+		foreach ( self::perguntas() as [ $pergunta, $resposta ] ) {
+			$html .= '<dt>' . esc_html( $pergunta ) . '</dt><dd>' . esc_html( $resposta ) . '</dd>';
+		}
+		return $html . '</dl></section>';
+	}
+
 	public static function render(): string {
 		$planos = [
 			[
@@ -85,12 +124,13 @@ final class DivulgarVista {
 		foreach ( [
 			[ __( 'Envie', 'agenda-maisblog' ), __( 'Preencha o formulário com os dados e a imagem do evento.', 'agenda-maisblog' ) ],
 			[ __( 'Revisão', 'agenda-maisblog' ), __( 'A equipe do +blog confere as informações.', 'agenda-maisblog' ) ],
-			[ __( 'Pagamento', 'agenda-maisblog' ), __( 'Só para evento pago ou com destaque: enviamos os dados por e-mail após a aprovação.', 'agenda-maisblog' ) ],
+			[ __( 'Pagamento', 'agenda-maisblog' ), __( 'Só para evento pago ou com destaque: enviamos os dados por e-mail e o evento entra na agenda depois da confirmação do pagamento.', 'agenda-maisblog' ) ],
 			[ __( 'No ar', 'agenda-maisblog' ), __( 'Seu evento aparece na agenda.', 'agenda-maisblog' ) ],
 		] as $passo ) {
 			$html .= '<li class="agenda-divulgar__passo"><span class="agenda-divulgar__passo-texto"><strong>' . esc_html( $passo[0] ) . '</strong><span>' . esc_html( $passo[1] ) . '</span></span></li>';
 		}
 		$html .= '</ol>'
+			. self::faq()
 			. Contato::linha_html()
 			. '<p class="agenda-divulgar__acao">' . $botao . '</p></section>';
 		return $html;

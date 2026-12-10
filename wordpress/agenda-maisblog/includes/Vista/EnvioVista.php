@@ -138,7 +138,7 @@ final class EnvioVista {
 						<label for="agenda-gratuito-nao"><?php esc_html_e( 'Pago', 'agenda-maisblog' ); ?></label>
 					</div>
 					<div class="agenda-form__pago" data-agenda-pago>
-					<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Divulgar evento pago custa o valor de um ingresso inteira do próprio evento. Ex.: se a entrada custa R$ 40, a divulgação custa R$ 40. Se o evento for aprovado, enviamos por e-mail os dados para pagamento.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
+					<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Divulgar evento pago custa o valor de um ingresso inteira do próprio evento. Ex.: se a entrada custa R$ 40, a divulgação custa R$ 40. Enviamos por e-mail os dados para pagamento e o evento entra na agenda depois da confirmação.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
 					<div class="agenda-form__linha">
 					<div class="agenda-form__campo">
 						<label class="agenda-form__rotulo" for="agenda-preco"><?php esc_html_e( 'Preço (se for pago)', 'agenda-maisblog' ); ?></label>
@@ -200,7 +200,7 @@ final class EnvioVista {
 				</div>
 				<?php if ( ! $edicao || $caixa ) : ?>
 					<div class="agenda-form__patrocinio" data-agenda-patrocinio>
-						<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Patrocínio coloca seu evento em destaque no topo da agenda nos 30 dias antes do evento, até o dia dele: na sua cidade, pelo valor de 2 ingressos inteira; em toda a região, pelo valor de 3 ingressos inteira. Ex.: ingresso de R$ 40 → destaque na cidade R$ 80, na região R$ 120. Se aprovado, enviamos por e-mail os dados para pagamento.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
+						<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Patrocínio coloca seu evento em destaque no topo da agenda nos 30 dias antes do evento, até o dia dele: na sua cidade, pelo valor de 2 ingressos inteira; em toda a região, pelo valor de 3 ingressos inteira. Ex.: ingresso de R$ 40 → destaque na cidade R$ 80, na região R$ 120. Enviamos por e-mail os dados para pagamento e o destaque entra depois da confirmação.', 'agenda-maisblog' ); ?> <a href="<?php echo esc_url( Links::como_divulgar() ); ?>"><?php esc_html_e( 'Veja como funciona', 'agenda-maisblog' ); ?></a></div>
 					</div>
 				<?php endif; ?>
 
@@ -227,7 +227,7 @@ final class EnvioVista {
 			<?php endif; ?>
 			<p class="agenda-form__ajuda"><?php esc_html_e( 'Ele será analisado pela nossa equipe. Você recebe um e-mail assim que houver uma decisão.', 'agenda-maisblog' ); ?></p>
 			<?php if ( $pago ) : ?>
-				<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Como o evento é pago, se ele for aprovado enviaremos por e-mail os dados para pagamento (o valor de um ingresso inteira).', 'agenda-maisblog' ); ?></div>
+				<div class="agenda-form__aviso agenda-form__aviso--info" role="note"><?php esc_html_e( 'Como o evento é pago, enviaremos por e-mail os dados para pagamento (o valor de um ingresso inteira). O evento entra na agenda depois da confirmação do pagamento.', 'agenda-maisblog' ); ?></div>
 			<?php endif; ?>
 			<?php echo Contato::linha_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- linha_html() escapa. ?>
 			<p class="agenda-form__ajuda"><a class="agenda-form__link" href="<?php echo esc_url( Links::enviar() ); ?>"><?php esc_html_e( 'Enviar outro evento', 'agenda-maisblog' ); ?></a></p>

@@ -185,7 +185,7 @@ final class RevisarVista {
 		$html = self::enviado_por( $id );
 		if ( Patrocinio::restrito( $id ) ) {
 			$html .= '<div class="agenda-revisar__alerta" role="note"><strong>' . esc_html__( 'Evento pago / pediu patrocínio:', 'agenda-maisblog' ) . '</strong> '
-				. esc_html__( 'depois de aprovar, envie os dados para pagamento por e-mail.', 'agenda-maisblog' ) . '</div>';
+				. esc_html__( 'envie os dados para pagamento por e-mail e só aprove depois de recebido.', 'agenda-maisblog' ) . '</div>';
 		}
 		$html .= '<div class="agenda-revisar__caixa"><h3>' . esc_html__( 'O que conferir', 'agenda-maisblog' ) . '</h3><ul class="agenda-revisar__conferir">';
 		foreach ( [

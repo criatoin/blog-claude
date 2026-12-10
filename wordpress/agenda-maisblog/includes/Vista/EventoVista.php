@@ -34,6 +34,7 @@ final class EventoVista {
 			$html .= '<p><span class="agenda__selo agenda__selo--encerrado">' . esc_html__( 'Encerrado', 'agenda-maisblog' ) . '</span></p>';
 		}
 
+		$html .= self::resumo( $id, new \DateTimeImmutable( 'now', wp_timezone() ) );
 		$html .= self::imagens( $id, $ev );
 		$html .= self::acoes( $id, $ev );
 		$html .= '<div class="agenda__descricao">' . wpautop( esc_html( $ev->post_content ) ) . '</div>';
@@ -43,6 +44,75 @@ final class EventoVista {
 
 		$voltar = Formato::url_lista( $cidade ? $cidade->slug : null );
 		return $html . '<p><a class="agenda__voltar" href="' . esc_url( $voltar ) . '">' . esc_html__( 'Voltar para a agenda', 'agenda-maisblog' ) . '</a></p>';
+	}
+
+	/**
+	 * Resumo em uma frase-resposta (AEO/GEO), montado só com os campos públicos do evento: nome, data, hora, local,
+	 * endereço, preço e (se recorrente) as próximas datas. Nunca traz dados de quem enviou nem o organizador.
+	 */
+	public static function resumo( int $id, \DateTimeImmutable $agora ): string {
+		$ev = get_post( $id );
+		if ( ! $ev || 'agenda_evento' !== $ev->post_type ) {
+			return '';
+		}
+		$nome      = trim( html_entity_decode( wp_strip_all_tags( (string) $ev->post_title ), ENT_QUOTES, 'UTF-8' ) );
+		$meta      = static fn( string $k ): string => trim( (string) get_post_meta( $id, $k, true ) );
+		$cancelado = '' !== $meta( '_agenda_cancelado' ) && '0' !== $meta( '_agenda_cancelado' );
+		$limite    = $agora->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:s' );
+		$todas     = Ocorrencias::do_evento( $id );
+		$futuras   = array_values( array_filter( $todas, static fn( $o ) => ! (int) $o->cancelada && $o->fim >= $limite ) );
+		$passado   = ! $futuras;
+		$o         = $futuras ? $futuras[0] : ( $todas ? end( $todas ) : null );
+		if ( '' === $nome || ! $o ) {
+			return '';
+		}
+
+		$cidades = get_the_terms( $id, 'agenda_cidade' );
+		$cidade  = ( is_array( $cidades ) && $cidades ) ? (string) reset( $cidades )->name : '';
+		$quando  = Formato::dia_completo( $o->inicio );
+		$hora    = Formato::hora_curta( $o->inicio );
+		$quando .= '' !== $hora ? ', ' . sprintf( /* translators: %s: hora, ex. 18h */ __( 'às %s', 'agenda-maisblog' ), $hora ) : '';
+
+		$onde  = '';
+		$local = get_post( (int) $meta( '_agenda_local_id' ) );
+		if ( $local && 'agenda_local' === $local->post_type && 'publish' === $local->post_status && '' === (string) $local->post_password ) {
+			$ends  = get_the_terms( $local->ID, 'agenda_cidade' );
+			$cid   = ( is_array( $ends ) && $ends ) ? (string) reset( $ends )->name : $cidade;
+			$ender = Formato::endereco_texto( $local->ID, $cid );
+			$onde  = trim( html_entity_decode( wp_strip_all_tags( (string) $local->post_title ), ENT_QUOTES, 'UTF-8' ) ) . ( '' !== $ender ? ' (' . $ender . ')' : '' );
+		} elseif ( '' !== $cidade ) {
+			$onde = $cidade . ' – SP';
+		}
+		$onde = '' !== $onde ? ', ' . sprintf( /* translators: %s: local e endereço */ __( 'em %s', 'agenda-maisblog' ), $onde ) : '';
+
+		$nome_html = '<strong>' . esc_html( $nome ) . '</strong>';
+		if ( count( $futuras ) > 1 ) {
+			$outras = array_map( static fn( $x ) => Formato::dia_curto( $x->inicio ), array_slice( $futuras, 1, 3 ) );
+			$frase  = sprintf( /* translators: %s: nome do evento */ esc_html__( '%s tem mais de uma data.', 'agenda-maisblog' ), $nome_html )
+				. ' ' . esc_html( sprintf( /* translators: %s: data e hora */ __( 'Próxima data: %s', 'agenda-maisblog' ), $quando . $onde ) ) . '. '
+				. esc_html( sprintf( /* translators: %s: datas */ __( 'Outras datas: %s', 'agenda-maisblog' ), implode( '; ', $outras ) ) ) . '.';
+		} else {
+			// "no domingo / no sábado", "na quarta-feira": o artigo depende do dia da semana.
+			$artigo = preg_match( '/^(domingo|sábado)/u', $quando ) ? 'o' : 'a';
+			$verbo  = $cancelado
+				? __( 'estava marcado para', 'agenda-maisblog' ) . ' ' . $artigo
+				: ( $passado ? __( 'aconteceu', 'agenda-maisblog' ) : __( 'acontece', 'agenda-maisblog' ) ) . ' n' . $artigo;
+			$frase = $nome_html . ' ' . esc_html( $verbo . ' ' . $quando . $onde ) . '.';
+			if ( $cancelado ) {
+				$frase = esc_html__( 'Evento cancelado.', 'agenda-maisblog' ) . ' ' . $frase;
+			}
+		}
+
+		if ( '1' === $meta( '_agenda_gratuito' ) ) {
+			$frase .= ' ' . esc_html__( 'Entrada gratuita.', 'agenda-maisblog' );
+		} elseif ( '' !== $meta( '_agenda_preco' ) ) {
+			$frase .= ' ' . esc_html( sprintf( /* translators: %s: preço informado pelo organizador */ __( 'Ingresso: %s.', 'agenda-maisblog' ), rtrim( $meta( '_agenda_preco' ), '. ' ) ) );
+		}
+		$ingresso = Formato::link_externo( $meta( '_agenda_link_ingresso' ), __( 'Comprar ingresso', 'agenda-maisblog' ) );
+		if ( '' !== $ingresso && '1' !== $meta( '_agenda_gratuito' ) ) {
+			$frase .= ' ' . $ingresso . '.';
+		}
+		return '<p class="agenda-evento__resumo">' . $frase . '</p>';
 	}
 
 	/** Bloco de data grande da próxima data (ou da última, se já passou). */

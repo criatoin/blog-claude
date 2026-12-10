@@ -189,14 +189,24 @@ final class Publico {
 		return self::PAGINA_DIVULGAR === get_query_var( 'agenda_pagina' );
 	}
 
+	/** Texto da meta description da página "Como divulgar". */
+	public static function descricao_divulgar(): string {
+		return __( 'Divulgar evento gratuito na agenda do +blog é grátis. Evento pago custa 1 ingresso inteira; destaque no topo da agenda, 2 ou 3. Ex.: ingresso de R$ 40 → R$ 40, R$ 80 ou R$ 120.', 'agenda-maisblog' );
+	}
+
+	/** Título da página "Como divulgar" (com o sufixo do site). */
+	public static function titulo_divulgar(): string {
+		return __( 'Como divulgar seu evento — Agenda — +blog', 'agenda-maisblog' );
+	}
+
 	/** Meta description da página "Como divulgar". */
 	public static function meta_divulgar(): void {
 		if ( self::e_divulgar() && ! is_404() ) {
-			echo '<meta name="description" content="' . esc_attr( __( 'Divulgar evento gratuito na agenda do +blog é grátis. Evento pago custa 1 ingresso inteira; destaque no topo da agenda, 2 ou 3. Ex.: ingresso de R$ 40 → R$ 40, R$ 80 ou R$ 120.', 'agenda-maisblog' ) ) . '">' . "\n";
+			echo '<meta name="description" content="' . esc_attr( self::descricao_divulgar() ) . '">' . "\n";
 		}
 	}
 
-	private static function e_lista(): bool {
+	public static function e_lista(): bool {
 		return 'lista' === get_query_var( 'agenda_pagina' );
 	}
 
@@ -402,15 +412,10 @@ final class Publico {
 		}
 		$limpo = static fn( string $t ): string => esc_html( wp_strip_all_tags( $t ) );
 		if ( self::e_lista() ) {
-			$cidade = (string) get_query_var( 'agenda_cidade' );
-			return $limpo(
-				isset( Tipos::CIDADES[ $cidade ] )
-					? sprintf( /* translators: %s: cidade */ __( 'Agenda de %s — +blog', 'agenda-maisblog' ), Tipos::CIDADES[ $cidade ] )
-					: __( 'Agenda — +blog', 'agenda-maisblog' )
-			);
+			return $limpo( SeoPaginas::titulo_lista( (string) get_query_var( 'agenda_cidade' ) ) . ' — +blog' );
 		}
 		if ( self::e_divulgar() ) {
-			return $limpo( __( 'Como divulgar seu evento — Agenda — +blog', 'agenda-maisblog' ) );
+			return $limpo( self::titulo_divulgar() );
 		}
 		$pagina = self::pagina_comunidade();
 		if ( '' !== $pagina ) {
@@ -422,8 +427,13 @@ final class Publico {
 			// translators: %s: nome da página (Entrar, Enviar evento, Meus eventos)
 			return $limpo( sprintf( __( '%s — Agenda — +blog', 'agenda-maisblog' ), $nomes[ $pagina ] ) );
 		}
-		if ( is_singular( [ 'agenda_evento', 'agenda_local' ] ) ) {
-			// translators: %s: título do evento ou nome do local
+		if ( is_singular( 'agenda_evento' ) ) {
+			$id = (int) get_queried_object_id();
+			// translators: %s: título SEO do evento (nome, cidade e dia)
+			return $limpo( sprintf( __( '%s — Agenda — +blog', 'agenda-maisblog' ), Seo::titulo_evento( $id, new \DateTimeImmutable( 'now', wp_timezone() ) ) ) );
+		}
+		if ( is_singular( 'agenda_local' ) ) {
+			// translators: %s: nome do local
 			return $limpo( sprintf( __( '%s — Agenda — +blog', 'agenda-maisblog' ), wp_strip_all_tags( get_the_title( get_queried_object_id() ) ) ) );
 		}
 		return $titulo;

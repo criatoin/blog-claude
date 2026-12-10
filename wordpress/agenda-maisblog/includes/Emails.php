@@ -130,7 +130,7 @@ final class Emails {
 		$titulo     = self::titulo( $id );
 		$paragrafos = [ 'Seu evento "' . $titulo . '" está na fila de revisão. Avisaremos por e-mail assim que houver uma decisão.' ];
 		if ( '1' !== (string) get_post_meta( $id, '_agenda_gratuito', true ) ) {
-			$paragrafos[] = 'Como o evento é pago, se ele for aprovado enviaremos os dados para pagamento (o valor de um ingresso inteira).';
+			$paragrafos[] = 'Como o evento é pago, vamos te enviar por e-mail os dados para pagamento (o valor de um ingresso inteira). Ele entra na agenda assim que o pagamento for confirmado.';
 		}
 		$paragrafos[] = Contato::linha();
 		return self::enviar(

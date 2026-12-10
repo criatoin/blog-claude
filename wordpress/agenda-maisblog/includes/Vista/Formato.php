@@ -27,6 +27,26 @@ final class Formato {
 		return $d ? mb_substr( self::DIAS[ (int) $d->format( 'w' ) ], 0, 3 ) . ', ' . $d->format( 'd/m/Y' ) : '';
 	}
 
+	/** "quarta-feira, 10 de dezembro de 2026" (dia da semana por extenso) a partir de 'Y-m-d…'. */
+	public static function dia_completo( string $data ): string {
+		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );
+		if ( ! $d ) {
+			return '';
+		}
+		$dia = self::DIAS[ (int) $d->format( 'w' ) ];
+		$dia .= in_array( $dia, [ 'domingo', 'sábado' ], true ) ? '' : '-feira';
+		return $dia . ', ' . $d->format( 'j' ) . ' de ' . self::MESES[ (int) $d->format( 'n' ) ] . ' de ' . $d->format( 'Y' );
+	}
+
+	/** "18h" ou "18h30" a partir de 'Y-m-d H:i…'; '' sem hora ou à meia-noite (evento sem horário definido). */
+	public static function hora_curta( string $datahora ): string {
+		$h = self::hora( $datahora );
+		if ( ! preg_match( '/^(\d{2}):(\d{2})$/', $h, $m ) || '00:00' === $h ) {
+			return '';
+		}
+		return (int) $m[1] . 'h' . ( '00' !== $m[2] ? $m[2] : '' );
+	}
+
 	/** "dezembro de 2026" a partir de 'Y-m' (ou 'Y-m-d…'). */
 	public static function mes_extenso( string $data ): string {
 		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 7 ) . '-01' );
@@ -127,6 +147,17 @@ final class Formato {
 			include $arquivo;
 		} )( $arquivo, $vars );
 		return (string) ob_get_clean();
+	}
+
+	/** "Rua X, 123, Centro, Nova Odessa – SP" (sem CEP), para textos corridos. '' se não há nada. */
+	public static function endereco_texto( int $local_id, string $cidade ): string {
+		$meta  = static fn( string $k ): string => trim( (string) get_post_meta( $local_id, $k, true ) );
+		$rua   = trim( $meta( '_agenda_rua' ) . ( '' !== $meta( '_agenda_numero' ) ? ', ' . $meta( '_agenda_numero' ) : '' ), ', ' );
+		$parte = array_filter( [ $rua, $meta( '_agenda_bairro' ) ], static fn( $v ) => '' !== $v );
+		if ( '' !== $cidade ) {
+			$parte[] = $cidade . ' – SP';
+		}
+		return implode( ', ', $parte );
 	}
 
 	/**

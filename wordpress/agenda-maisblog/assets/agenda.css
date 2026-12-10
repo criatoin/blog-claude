@@ -176,6 +176,8 @@ body.agenda-sem-rolagem { overflow: hidden; }
 .agenda__card-titulo a { color: inherit; text-decoration: none; }
 .agenda__card-titulo a:hover { text-decoration: underline; }
 .agenda__hora { font-weight: 600; font-size: .875rem !important; color: var(--agenda-roxo) !important; }
+.agenda-evento__resumo { margin: 0 0 var(--agenda-esp-3); font-size: 1rem; line-height: 1.55; color: var(--agenda-grafite); }
+.agenda-evento__resumo strong { font-weight: 700; }
 .agenda__preco { font-weight: 600; color: var(--agenda-grafite) !important; }
 .agenda__card-selos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--agenda-esp-1) !important; }
 .agenda__card-selos:empty { display: none; }
@@ -465,3 +467,9 @@ body.agenda-sem-rolagem { overflow: hidden; }
 	.agenda-divulgar__cartao { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
 	.agenda-divulgar__cabeca { min-height: 0; }
 }
+
+/* Perguntas frequentes da página "Como divulgar" (as mesmas do FAQPage em JSON-LD). */
+.agenda-divulgar__faq { margin: 0 0 var(--agenda-esp-4); }
+.agenda-divulgar__perguntas { margin: 0; padding: 0; }
+.agenda-divulgar__perguntas dt { margin: var(--agenda-esp-3) 0 4px; font-weight: 700; color: var(--agenda-grafite); }
+.agenda-divulgar__perguntas dd { margin: 0; line-height: 1.55; }
