@@ -74,16 +74,19 @@ final class EventoVista {
 		$quando .= '' !== $hora ? ', ' . sprintf( /* translators: %s: hora, ex. 18h */ __( 'às %s', 'agenda-maisblog' ), $hora ) : '';
 
 		$onde  = '';
+		$prep  = 'em';
 		$local = get_post( (int) $meta( '_agenda_local_id' ) );
 		if ( $local && 'agenda_local' === $local->post_type && 'publish' === $local->post_status && '' === (string) $local->post_password ) {
 			$ends  = get_the_terms( $local->ID, 'agenda_cidade' );
 			$cid   = ( is_array( $ends ) && $ends ) ? (string) reset( $ends )->name : $cidade;
 			$ender = Formato::endereco_texto( $local->ID, $cid );
-			$onde  = trim( html_entity_decode( wp_strip_all_tags( (string) $local->post_title ), ENT_QUOTES, 'UTF-8' ) ) . ( '' !== $ender ? ' (' . $ender . ')' : '' );
+			$nome_local = trim( html_entity_decode( wp_strip_all_tags( (string) $local->post_title ), ENT_QUOTES, 'UTF-8' ) );
+			$prep       = Formato::preposicao_local( $nome_local );
+			$onde       = $nome_local . ( '' !== $ender ? ' (' . $ender . ')' : '' );
 		} elseif ( '' !== $cidade ) {
 			$onde = $cidade . ' – SP';
 		}
-		$onde = '' !== $onde ? ', ' . sprintf( /* translators: %s: local e endereço */ __( 'em %s', 'agenda-maisblog' ), $onde ) : '';
+		$onde = '' !== $onde ? ', ' . $prep . ' ' . $onde : '';
 
 		$nome_html = '<strong>' . esc_html( $nome ) . '</strong>';
 		if ( count( $futuras ) > 1 ) {

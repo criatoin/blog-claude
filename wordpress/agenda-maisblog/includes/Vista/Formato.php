@@ -21,6 +21,32 @@ final class Formato {
 		return self::DIAS[ (int) $d->format( 'w' ) ] . ', ' . $d->format( 'd' ) . ' de ' . self::MESES[ (int) $d->format( 'n' ) ];
 	}
 
+	/** Primeira palavra de locais que pedem "na" (artigo feminino). */
+	public const LOCAL_FEMININO = [ 'rodoviaria', 'praca', 'igreja', 'casa', 'biblioteca', 'estacao', 'fabrica', 'arena', 'escola', 'camara', 'pinacoteca', 'usina', 'concha', 'feira', 'associacao', 'fundacao', 'sociedade', 'paroquia', 'capela', 'galeria', 'livraria', 'cervejaria', 'choperia', 'pizzaria', 'lanchonete', 'padaria', 'academia' ];
+
+	/** Primeira palavra de locais que pedem "no" (artigo masculino). */
+	public const LOCAL_MASCULINO = [ 'teatro', 'centro', 'parque', 'museu', 'espaco', 'clube', 'bar', 'ginasio', 'estadio', 'salao', 'auditorio', 'cine', 'cinema', 'shopping', 'restaurante', 'pub', 'patio', 'instituto', 'sesc', 'senac', 'senai', 'mercado', 'galpao', 'recanto', 'sitio', 'rancho', 'hotel', 'cafe' ];
+
+	/**
+	 * "na" / "no" / "em" para o nome de um local: olha só a primeira palavra, sem acento e sem caixa.
+	 * Nome desconhecido (ex.: "Villa Bar") fica com "em".
+	 */
+	public static function preposicao_local( string $nome ): string {
+		$nome = trim( $nome );
+		if ( '' === $nome ) {
+			return 'em';
+		}
+		$palavra = preg_split( '/[\s,;:\-–—]+/u', $nome, 2 )[0];
+		$chave   = strtolower( remove_accents( mb_strtolower( $palavra ) ) );
+		if ( in_array( $chave, self::LOCAL_FEMININO, true ) ) {
+			return 'na';
+		}
+		if ( in_array( $chave, self::LOCAL_MASCULINO, true ) ) {
+			return 'no';
+		}
+		return 'em';
+	}
+
 	/** "sex, 04/12/2026" resumido para a página do evento. */
 	public static function dia_curto( string $data ): string {
 		$d = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $data, 0, 10 ) );

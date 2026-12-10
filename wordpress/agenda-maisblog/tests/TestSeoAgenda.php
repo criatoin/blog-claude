@@ -7,12 +7,15 @@ use MaisBlog\Agenda\Emails;
 use MaisBlog\Agenda\Ocorrencias;
 use MaisBlog\Agenda\Publico;
 use MaisBlog\Agenda\Seo;
+use MaisBlog\Agenda\Sitemap;
+use MaisBlog\Agenda\SitemapProvider;
 use MaisBlog\Agenda\SeoPaginas;
 use MaisBlog\Agenda\Tipos;
 use MaisBlog\Agenda\Vista\DivulgarVista;
 use MaisBlog\Agenda\Vista\EventoVista;
+use MaisBlog\Agenda\Vista\Formato;
 
-/** SEO, GEO e AEO da agenda (0.3.9). "Agora" fixo: 2026-12-01 10:00 (UTC-3). */
+/** SEO, GEO e AEO da agenda (0.3.9 e 0.3.10). "Agora" fixo: 2026-12-01 10:00 (UTC-3). */
 final class TestSeoAgenda extends AgendaTestCase {
 
 	private DateTimeImmutable $agora;
@@ -72,7 +75,7 @@ final class TestSeoAgenda extends AgendaTestCase {
 	public function test_descricao_tem_gratis_e_hora_depois_do_dia(): void {
 		$id = $this->evento( 'Show', [ 'local' => 'Teatro Municipal', 'gratuito' => true ] );
 		$d  = Seo::descricao( $id, $this->agora );
-		$this->assertStringStartsWith( 'domingo, 20 de dezembro às 20h · Grátis · Teatro Municipal · Americana', $d );
+		$this->assertStringStartsWith( 'Domingo, 20 de dezembro às 20h · Grátis · Teatro Municipal · Americana', $d );
 	}
 
 	public function test_descricao_de_evento_pago_nao_diz_gratis(): void {
@@ -98,7 +101,7 @@ final class TestSeoAgenda extends AgendaTestCase {
 		$id = $this->evento( 'Pocket Show', [ 'cidade' => 'nova-odessa', 'local' => 'Rodoviária' ] );
 		$this->abrir( $id );
 		$this->assertSame( 'Pocket Show em Nova Odessa — 20/12 • +blog', Seo::filtrar_titulo_aioseo( 'Pocket Show • +blog' ) );
-		$this->assertStringStartsWith( 'domingo, 20 de dezembro às 20h · Grátis · Rodoviária · Nova Odessa', Seo::filtrar_descricao_aioseo( 'qualquer coisa' ) );
+		$this->assertStringStartsWith( 'Domingo, 20 de dezembro às 20h · Grátis · Rodoviária · Nova Odessa', Seo::filtrar_descricao_aioseo( 'qualquer coisa' ) );
 	}
 
 	public function test_filtros_do_aioseo_respeitam_valor_manual_do_editor(): void {
@@ -165,7 +168,7 @@ final class TestSeoAgenda extends AgendaTestCase {
 		$html = EventoVista::resumo( $id, $this->agora );
 		$this->assertStringStartsWith( '<p class="agenda-evento__resumo"><strong>Pocket Show</strong>', $html );
 		$this->assertSame(
-			'Pocket Show acontece na quarta-feira, 16 de dezembro de 2026, às 18h, em Rodoviária de Nova Odessa (Rua X, 123, Nova Odessa – SP). Entrada gratuita.',
+			'Pocket Show acontece na quarta-feira, 16 de dezembro de 2026, às 18h, na Rodoviária de Nova Odessa (Rua X, 123, Nova Odessa – SP). Entrada gratuita.',
 			$this->texto( $html )
 		);
 	}
@@ -486,5 +489,130 @@ final class TestSeoAgenda extends AgendaTestCase {
 		$html = DivulgarVista::render();
 		$this->assertStringNotContainsString( 'após a aprovação', $html );
 		$this->assertStringContainsString( 'depois da confirmação do pagamento', $html );
+	}
+
+	// --- 0.3.10: maiúscula, artigo do local e sitemap ----------------------------------
+
+	public function test_descricao_comeca_com_maiuscula(): void {
+		$id = $this->evento( 'Show' );
+		$this->assertMatchesRegularExpression( '/^\p{Lu}/u', Seo::descricao( $id, $this->agora ) );
+		// Dia da semana acentuado ("sábado"): multibyte não pode quebrar o início.
+		$sab = $this->evento( 'Sab', [], '2026-12-19 20:00:00', '2026-12-19 23:00:00' );
+		$this->assertStringStartsWith( 'Sábado, 19 de dezembro', Seo::descricao( $sab, $this->agora ) );
+		$this->assertStringStartsWith( 'Evento cancelado.', Seo::descricao( $this->evento( 'C', [ 'cancelado' => true ] ), $this->agora ) );
+	}
+
+	/** @dataProvider preposicoes */
+	public function test_preposicao_do_local( string $nome, string $esperado ): void {
+		$this->assertSame( $esperado, Formato::preposicao_local( $nome ) );
+	}
+
+	public static function preposicoes(): array {
+		return [
+			'feminino'               => [ 'Rodoviária Nova Odessa', 'na' ],
+			'feminino sem acento'    => [ 'praca da matriz', 'na' ],
+			'feminino com caixa alta' => [ 'ESTAÇÃO Cultura', 'na' ],
+			'casa amarela'           => [ 'Casa Amarela', 'na' ],
+			'masculino'              => [ 'Teatro Municipal', 'no' ],
+			'masculino com acento'   => [ 'Pátio do Shopping', 'no' ],
+			'sigla'                  => [ 'Sesc Americana', 'no' ],
+			'desconhecido'           => [ 'Villa Bar', 'em' ],
+			'so a primeira palavra'  => [ 'Villa Teatro', 'em' ],
+			'vazio'                  => [ '', 'em' ],
+		];
+	}
+
+	public function test_resumo_usa_na_no_ou_em_conforme_o_local(): void {
+		$na = $this->evento( 'A', [ 'local' => 'Rodoviária Nova Odessa' ] );
+		$this->assertStringContainsString( ', na Rodoviária Nova Odessa', $this->texto( EventoVista::resumo( $na, $this->agora ) ) );
+		$no = $this->evento( 'B', [ 'local' => 'Teatro Municipal' ] );
+		$this->assertStringContainsString( ', no Teatro Municipal', $this->texto( EventoVista::resumo( $no, $this->agora ) ) );
+		$em = $this->evento( 'C', [ 'local' => 'Villa Bar' ] );
+		$this->assertStringContainsString( ', em Villa Bar', $this->texto( EventoVista::resumo( $em, $this->agora ) ) );
+		$sem = $this->evento( 'D' );
+		$this->assertStringContainsString( ', em Americana – SP', $this->texto( EventoVista::resumo( $sem, $this->agora ) ) );
+	}
+
+	public function test_sitemap_tem_lista_cidades_e_como_divulgar_e_mais_nada(): void {
+		$locs = array_column( Sitemap::entradas(), 'loc' );
+		$this->assertSame(
+			[
+				home_url( '/agenda/' ),
+				home_url( '/agenda/americana/' ),
+				home_url( '/agenda/santa-barbara-doeste/' ),
+				home_url( '/agenda/nova-odessa/' ),
+				home_url( '/agenda/como-divulgar/' ),
+			],
+			$locs
+		);
+		foreach ( $locs as $l ) {
+			$this->assertStringNotContainsString( '?', $l );
+			$this->assertDoesNotMatchRegularExpression( '#/(entrar|enviar|meus-eventos)/#', $l );
+			$this->assertStringNotContainsString( 'sumare', $l );
+		}
+	}
+
+	public function test_sitemap_lastmod_geral_e_por_cidade(): void {
+		$a = $this->evento( 'A', [ 'cidade' => 'americana' ] );
+		$n = $this->evento( 'N', [ 'cidade' => 'nova-odessa' ] );
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-12-05 10:00:00' ], [ 'ID' => $a ] );
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-12-08 12:30:00' ], [ 'ID' => $n ] );
+		clean_post_cache( $a );
+		clean_post_cache( $n );
+		$por = array_column( Sitemap::entradas(), 'lastmod', 'loc' );
+		$this->assertSame( '2026-12-08T12:30:00+00:00', $por[ home_url( '/agenda/' ) ] );
+		$this->assertSame( '2026-12-05T10:00:00+00:00', $por[ home_url( '/agenda/americana/' ) ] );
+		$this->assertSame( '2026-12-08T12:30:00+00:00', $por[ home_url( '/agenda/nova-odessa/' ) ] );
+		$this->assertSame( '', $por[ home_url( '/agenda/santa-barbara-doeste/' ) ] );
+		$this->assertSame( '2026-12-10T00:00:00+00:00', $por[ home_url( '/agenda/como-divulgar/' ) ] );
+	}
+
+	public function test_sitemap_lastmod_ignora_evento_nao_publicado(): void {
+		$a = $this->evento( 'A', [ 'cidade' => 'americana' ] );
+		wp_update_post( [ 'ID' => $a, 'post_status' => 'draft' ] );
+		$por = array_column( Sitemap::entradas(), 'lastmod', 'loc' );
+		$this->assertSame( '', $por[ home_url( '/agenda/americana/' ) ] );
+		$this->assertSame( '', $por[ home_url( '/agenda/' ) ] );
+	}
+
+	public function test_sitemap_xml_valido_e_escapado(): void {
+		$xml = Sitemap::xml( [ [ 'loc' => 'https://x.test/a?b=1&c=2', 'lastmod' => '2026-12-10T00:00:00+00:00' ], [ 'loc' => 'https://x.test/b/', 'lastmod' => '' ] ] );
+		$d   = simplexml_load_string( $xml );
+		$this->assertNotFalse( $d );
+		$this->assertCount( 2, $d->url );
+		$this->assertSame( 'https://x.test/a?b=1&c=2', (string) $d->url[0]->loc );
+		$this->assertSame( 1, substr_count( $xml, '<lastmod>' ) );
+	}
+
+	public function test_aioseo_indice_ganha_o_sub_sitemap_da_agenda(): void {
+		add_filter( 'agenda_maisblog_aioseo_ativo', '__return_true' );
+		$ind = apply_filters( 'aioseo_sitemap_indexes', [ [ 'loc' => 'https://x.test/post-sitemap.xml', 'lastmod' => '2026-01-01T00:00:00+00:00' ] ] );
+		$this->assertCount( 2, $ind );
+		$this->assertSame( home_url( '/agenda-sitemap.xml' ), $ind[1]['loc'] );
+		$this->assertSame( 5, $ind[1]['count'] );
+		$this->assertSame( 'https://x.test/post-sitemap.xml', $ind[0]['loc'] );
+	}
+
+	public function test_sem_aioseo_o_indice_nao_muda_e_o_nucleo_lista_as_paginas(): void {
+		$this->assertSame( [ 'a' ], Sitemap::acrescentar_ao_indice( [ 'a' ] ) );
+		$this->assertTrue( Sitemap::e_pedido( 'agenda-sitemap.xml' ) );
+		$this->assertFalse( Sitemap::e_pedido( 'agenda/americana' ) );
+		$prov = new SitemapProvider();
+		$urls = array_column( $prov->get_url_list( 1 ), 'loc' );
+		$this->assertContains( home_url( '/agenda/como-divulgar/' ), $urls );
+		$this->assertCount( 5, $urls );
+		$this->assertSame( [], $prov->get_url_list( 2 ) );
+		$this->assertSame( 1, $prov->get_max_num_pages() );
+	}
+
+	public function test_nucleo_registra_o_provider_da_agenda(): void {
+		$servidor = new \WP_Sitemaps();
+		Sitemap::registrar_no_nucleo( $servidor );
+		$this->assertInstanceOf( SitemapProvider::class, $servidor->registry->get_provider( 'agenda' ) );
+		add_filter( 'agenda_maisblog_aioseo_ativo', '__return_true' );
+		$outro = new \WP_Sitemaps();
+		Sitemap::registrar_no_nucleo( $outro );
+		$this->assertNull( $outro->registry->get_provider( 'agenda' ) );
 	}
 }

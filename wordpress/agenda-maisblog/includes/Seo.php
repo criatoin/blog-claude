@@ -170,7 +170,7 @@ final class Seo {
 	}
 
 	/**
-	 * Até 155 caracteres: "sábado, 20 de dezembro às 20h · Grátis · Local · Cidade — início da descrição".
+	 * Até 155 caracteres: "Sábado, 20 de dezembro às 20h · Grátis · Local · Cidade — início da descrição".
 	 * Cancelado ou encerrado: começa com "Evento cancelado." / "Evento encerrado.".
 	 */
 	public static function descricao( int $evento_id, \DateTimeImmutable $agora ): string {
@@ -200,6 +200,8 @@ final class Seo {
 			$txt = __( 'Evento encerrado.', 'agenda-maisblog' ) . ' ' . $txt;
 		}
 		$txt   = trim( $txt );
+		// Primeira letra maiúscula ("Quinta, 10 de dezembro…"): multibyte, para não quebrar acentos.
+		$txt   = mb_strtoupper( mb_substr( $txt, 0, 1 ) ) . mb_substr( $txt, 1 );
 		$corpo = trim( (string) preg_replace( '/\s+/', ' ', self::texto( (string) $post->post_content ) ) );
 		if ( '' !== $corpo ) {
 			$txt .= ( '' !== $txt ? ' — ' : '' ) . $corpo;
