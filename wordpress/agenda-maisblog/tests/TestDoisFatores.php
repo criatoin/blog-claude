@@ -1,19 +1,16 @@
 <?php
 namespace MaisBlog\Agenda\Tests;
 
-/** Curador aprova o que vai ao ar: entra na verificação em duas etapas do SG Security junto com admin e editor. */
+/** Desde a 0.3.11 o curador NÃO usa 2FA por aplicativo: a agenda não mexe mais na lista de papéis do SG Security. */
 final class TestDoisFatores extends AgendaTestCase {
 
-	public function test_curador_entra_nos_papeis_do_2fa_sem_tirar_os_outros(): void {
+	public function test_curador_nao_entra_nos_papeis_do_2fa_e_os_outros_ficam(): void {
 		$papeis = apply_filters( 'sg_security_2fa_roles', [ 'editor', 'administrator' ] );
-		$this->assertContains( 'agenda_curador', $papeis );
-		$this->assertContains( 'editor', $papeis );
-		$this->assertContains( 'administrator', $papeis );
-		$this->assertSame( $papeis, array_values( array_unique( $papeis ) ), 'sem duplicar' );
-		$this->assertSame( $papeis, apply_filters( 'sg_security_2fa_roles', $papeis ), 'idempotente' );
+		$this->assertNotContains( 'agenda_curador', $papeis );
+		$this->assertSame( [ 'editor', 'administrator' ], $papeis );
 	}
 
-	public function test_organizador_fica_de_fora(): void {
+	public function test_organizador_tambem_fica_de_fora(): void {
 		$this->assertNotContains( 'agenda_organizador', apply_filters( 'sg_security_2fa_roles', [ 'administrator' ] ) );
 	}
 }

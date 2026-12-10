@@ -473,3 +473,12 @@ body.agenda-sem-rolagem { overflow: hidden; }
 .agenda-divulgar__perguntas { margin: 0; padding: 0; }
 .agenda-divulgar__perguntas dt { margin: var(--agenda-esp-3) 0 4px; font-weight: 700; color: var(--agenda-grafite); }
 .agenda-divulgar__perguntas dd { margin: 0; line-height: 1.55; }
+
+/* [agenda_proximos] (home do blog): 1 coluna no celular, 3 no computador; botão amarelo com texto preto */
+.agenda--proximos { padding-left: 0; padding-right: 0; }
+.agenda--proximos .agenda__titulo { margin-top: var(--agenda-esp-3); }
+.agenda--proximos .agenda__cards { grid-template-columns: 1fr; }
+@media (min-width: 760px) { .agenda--proximos .agenda__cards { grid-template-columns: repeat(3, 1fr); } }
+.agenda__proximos-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--agenda-esp-3); margin: var(--agenda-esp-4) 0 0; }
+.agenda .agenda__botao--amarelo { border-color: var(--agenda-lima); background: var(--agenda-lima); color: var(--agenda-sobre-lima) !important; font-weight: 700; }
+.agenda .agenda__botao--amarelo:hover { filter: brightness(.95); }

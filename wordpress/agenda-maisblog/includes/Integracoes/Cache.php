@@ -64,5 +64,6 @@ final class Cache {
 
 	public static function limpar_tudo(): void {
 		do_action( 'litespeed_purge', self::TAG );
+		do_action( 'litespeed_purge_url', home_url( '/' ) ); // a home exibe [agenda_proximos]
 	}
 }

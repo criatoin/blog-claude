@@ -26,12 +26,12 @@ final class Plugin {
 		Seo::iniciar();
 		SeoPaginas::iniciar();
 		Sitemap::iniciar();
+		Proximos::iniciar();
 		Admin\EventoMetabox::iniciar();
 		Admin\PatrocinioMetabox::iniciar();
 		Admin\LocalMetabox::iniciar();
 		Admin\ListaPendentes::iniciar();
 		Admin\Configuracoes::iniciar();
 		Integracoes\Cache::iniciar();
-		Integracoes\DoisFatores::iniciar();
 	}
 }
