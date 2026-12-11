@@ -2,7 +2,7 @@
 
 ## Objetivo
 Quando um release traz evento gratuito, cadastrá-lo na Agenda da Comunidade (plugin WP
-`agenda-maisblog`, versão **0.3.14**) como **rascunho**, e pedir aprovação no Telegram com
+`agenda-maisblog`, versão **0.3.16**) como **rascunho**, e pedir aprovação no Telegram com
 [Publicar na agenda] / [Descartar]. Nada vai ao ar sem clique humano.
 Roda dentro de `execution/run_releases.py`, logo depois de `extrair_fatos` e antes da relevância
 do post. Falha na agenda nunca derruba o post (erro vira log "Agenda falhou (seguindo)").
