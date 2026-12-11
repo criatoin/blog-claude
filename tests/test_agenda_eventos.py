@@ -544,7 +544,7 @@ def test_4xx_do_site_recusa_marca_e_avisa(monkeypatch, tmp_path):
 
 
 def test_5xx_e_status_zero_nao_marcam(monkeypatch, tmp_path):
-    for st in (500, 0, 429):
+    for st in (500, 0, 429, 401, 403):
         f = Fakes(monkeypatch, tmp_path, [ev()],
                   importar=lambda p, st=st: {"ok": False, "status": st, "message": "x"})
         r = rodar(f, email={**EMAIL, "id": f"e{st}"})
