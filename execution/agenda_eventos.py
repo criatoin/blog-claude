@@ -82,19 +82,24 @@ def _cidade_slug(c) -> str | None:
     return CIDADES.get(_norm(c))
 
 
-_GRATIS = {"gratuito", "gratuita", "gratis", "livre", "entrada franca"}
+_PAGO_RE = re.compile(r"(?<![a-z0-9])(?:pago|paga|pagos|pagas|valor|valores|inteira|meia entrada)(?![a-z0-9])")
+_GRATIS_RE = re.compile(r"(?<![a-z0-9])(?:gratuito|gratuita|gratuitos|gratuitas|gratis|livre|entrada franca|franca)(?![a-z0-9])")
 _NAO_INFO = {"", "nao informado", "none", "null"}
 
 
 def _classe_preco(p) -> str:
-    """'gratuito' | 'pago' | 'nao_informado' | 'invalido' (lado seguro: recusa)."""
-    n = _norm(p) if isinstance(p, str) else ("" if p is None else "?")
+    """'pago' | 'gratuito' | 'nao_informado' | 'ambiguo' | 'invalido' (lado seguro: recusa)."""
+    if p is not None and not isinstance(p, str):
+        return "invalido"
+    n = _norm(p)
+    if "r$" in str(p or "").lower() or _PAGO_RE.search(n):
+        return "pago"
+    if _GRATIS_RE.search(n):
+        return "gratuito"
     if n in _NAO_INFO:
         return "nao_informado"
-    if n in ("pago", "paga") or "r$" in str(p).lower() or "ingresso" in n or re.search(r"\d", n):
-        return "pago"
-    if n in _GRATIS:
-        return "gratuito"
+    if "ingresso" in n or re.search(r"\d", n):
+        return "ambiguo"
     return "invalido"
 
 
@@ -222,6 +227,8 @@ def _avaliar(e: dict, hoje: date) -> tuple[bool, dict]:
         motivo = "cidade fora da área de cobertura"
     elif preco == "pago":
         motivo = "evento pago"
+    elif preco == "ambiguo":
+        motivo = "preço ambíguo"
     elif preco == "invalido":
         motivo = "preço não reconhecido"
     elif e.get("politico") is not False or e.get("tema_ok") is not True:
