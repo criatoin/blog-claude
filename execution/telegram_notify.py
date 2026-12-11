@@ -390,6 +390,90 @@ def cmd_send_image_pending(data: dict) -> dict:
     return {"ok": False, "error": result}
 
 
+PENDING_AGENDA_FILE = Path(".tmp/pending_agenda.json")
+
+
+def _load_pending_agenda() -> dict:
+    if PENDING_AGENDA_FILE.exists():
+        try:
+            return json.loads(PENDING_AGENDA_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _save_pending_agenda(data: dict) -> None:
+    PENDING_AGENDA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PENDING_AGENDA_FILE.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def texto_card_agenda(dados: dict) -> str:
+    """Texto do card de aprovacao de evento da agenda (MarkdownV2 ja escapado)."""
+    e = _escape
+    linhas = [f"*{e(dados.get('titulo', ''))}*", ""]
+    if dados.get("quando"):
+        linhas.append(f"📅 {e(dados['quando'])}")
+    local = " · ".join(x for x in (dados.get("onde", ""), dados.get("cidade_nome", "")) if x)
+    if local:
+        linhas.append(f"📍 {e(local)}")
+    if dados.get("categoria_nome"):
+        linhas.append(f"🏷️ {e(dados['categoria_nome'])}")
+    if dados.get("assunto_release"):
+        linhas.append(f"✉️ Release: {e(dados['assunto_release'])}")
+    for alerta in dados.get("alertas") or []:
+        linhas.append(f"⚠️ {e(alerta)}")
+    links = []
+    if dados.get("preview_url"):
+        links.append(f"[Ver prévia]({_escape_url(dados['preview_url'])})")
+    if dados.get("edit_url"):
+        links.append(f"[Editar no painel]({_escape_url(dados['edit_url'])})")
+    if links:
+        linhas.append("")
+        linhas.append(" · ".join(links))
+    return "\n".join(linhas)
+
+
+def _escape_url(url: str) -> str:
+    """Dentro de (...) do MarkdownV2 so ) e \\ precisam de escape."""
+    return url.replace("\\", "\\\\").replace(")", "\\)")
+
+
+def teclado_agenda(evento_id: int) -> dict:
+    return {"inline_keyboard": [[
+        {"text": "✅ Publicar na agenda", "callback_data": f"agpub:{evento_id}"},
+        {"text": "🗑️ Descartar", "callback_data": f"agdesc:{evento_id}"},
+    ]]}
+
+
+def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
+    """Envia o card do evento da agenda e registra o estado por message_id."""
+    texto = texto_card_agenda(dados)
+    keyboard = teclado_agenda(int(dados["evento_id"]))
+    if foto and Path(foto).exists():
+        caption = texto if len(texto) <= 1024 else texto[:1021] + "…"
+        with Path(foto).open("rb") as f:
+            result = _api("sendPhoto", data={
+                "chat_id": _chat_id(), "caption": caption,
+                "parse_mode": "MarkdownV2",
+                "reply_markup": json.dumps(keyboard),
+            }, files={"photo": f})
+    else:
+        result = _api("sendMessage", json={
+            "chat_id": _chat_id(), "text": texto,
+            "parse_mode": "MarkdownV2", "reply_markup": keyboard,
+        })
+    if result.get("ok"):
+        msg_id = str(result["result"]["message_id"])
+        state = _load_pending_agenda()
+        state[msg_id] = {"evento_id": int(dados["evento_id"]),
+                         "titulo": dados.get("titulo", "")}
+        _save_pending_agenda(state)
+        print(f"Card da agenda enviado. message_id={msg_id}", file=sys.stderr)
+        return {"ok": True, "message_id": int(msg_id)}
+    return {"ok": False, "error": result}
+
+
 def cmd_send_pauta_list(pautas: list[dict]) -> dict:
     """
     Envia lista de sugestões de pauta com botões [Produzir N].
@@ -643,6 +727,10 @@ def main() -> None:
     p_sip = subparsers.add_parser("send-image-pending", help="Card de rascunho sem imagem")
     p_sip.add_argument("--data", required=True, help="JSON com entry de imagem pendente")
 
+    p_sa = subparsers.add_parser("send-agenda", help="Card de evento da agenda")
+    p_sa.add_argument("--data", required=True, help="JSON com dados do card")
+    p_sa.add_argument("--foto", default="", help="Caminho da foto (opcional)")
+
     p_st = subparsers.add_parser("send-text", help="Envia mensagem de texto")
     p_st.add_argument("--message", required=True)
 
@@ -658,6 +746,8 @@ def main() -> None:
 
     if args.command == "send-pauta-list":
         result = cmd_send_pauta_list(json.loads(args.data))
+    elif args.command == "send-agenda":
+        result = cmd_send_agenda(json.loads(args.data), args.foto)
     elif args.command == "send-image-pending":
         result = cmd_send_image_pending(json.loads(args.data))
     elif args.command == "send-release":

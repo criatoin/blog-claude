@@ -15,6 +15,7 @@ Uso:
 Deve rodar continuamente (daemon). Configure no Task Scheduler ou Docker.
 """
 
+import html
 import json
 import os
 import subprocess
@@ -313,6 +314,44 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
         _send_text(f"📷 Aguardando foto para o post #{entry['post_id']} — envie como imagem aqui no chat.")
 
 
+def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
+                            msg_id: str, user: str) -> None:
+    """Callbacks agpub:<id> e agdesc:<id> do card da agenda."""
+    sys.path.insert(0, str(SCRIPT_DIR))
+    from telegram_notify import _load_pending_agenda, _save_pending_agenda
+    import wp_publish
+
+    state = _load_pending_agenda()
+    entry = state.get(msg_id)
+    if not entry or entry.get("evento_id") != evento_id:
+        _api("answerCallbackQuery", json={"callback_query_id": cb_id,
+                                          "text": "Este card já foi processado."})
+        return
+
+    publicar = action == "agpub"
+    _api("answerCallbackQuery", json={
+        "callback_query_id": cb_id,
+        "text": "⏳ Publicando..." if publicar else "⏳ Descartando..."})
+    res = (wp_publish.agenda_publicar(evento_id) if publicar
+           else wp_publish.agenda_descartar(evento_id))
+
+    if not res.get("ok"):
+        msg = res.get("message") or "erro desconhecido"
+        _send_text(f"⚠️ Não foi possível {'publicar' if publicar else 'descartar'} "
+                   f"o evento: {html.escape(str(msg))}")
+        return
+
+    _api("editMessageReplyMarkup", json={
+        "chat_id": _chat_id(), "message_id": int(msg_id),
+        "reply_markup": json.dumps({"inline_keyboard": []})})
+    state.pop(msg_id, None)
+    _save_pending_agenda(state)
+    if publicar:
+        _send_text(f"✅ Publicado na agenda: {html.escape(str(res.get('url', '')))}")
+    else:
+        _send_text("🗑️ Descartado")
+
+
 def _handle_photo_message(message: dict) -> None:
     """Foto recebida no chat: se há pendência aguardando, resolve com ela."""
     sys.path.insert(0, str(SCRIPT_DIR))
@@ -430,6 +469,13 @@ def run_bot() -> None:
                 elif data_str.startswith(("usethis:", "sendphoto:")):
                     action, pid = data_str.split(":", 1)
                     _handle_image_callback(action, pid, cb_id, msg_id)
+
+                elif data_str.startswith(("agpub:", "agdesc:")):
+                    action, eid = data_str.split(":", 1)
+                    try:
+                        _handle_agenda_callback(action, int(eid), cb_id, msg_id, user)
+                    except ValueError:
+                        _api("answerCallbackQuery", json={"callback_query_id": cb_id})
 
                 else:
                     # Callback de aprovação: publish:id:row ou discard:id:row
