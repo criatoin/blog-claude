@@ -232,3 +232,12 @@ def test_preco_misto_ou_ambiguo_recusado():
     assert ok == [] and rec[0]["motivo_recusa"] == "preço ambíguo"
     ok, rec = um(preco="talvez")
     assert rec[0]["motivo_recusa"] == "preço não reconhecido"
+
+
+def test_preco_com_rotulo_valor():
+    ok, _ = um(preco="Valor: gratuito")
+    assert ok and ok[0]["alertas"] == []
+    ok, rec = um(preco="Valor: R$ 10")
+    assert ok == [] and rec[0]["motivo_recusa"] == "evento pago"
+    ok, rec = um(preco="Valor a definir")
+    assert ok == [] and rec[0]["motivo_recusa"] == "preço não reconhecido"
