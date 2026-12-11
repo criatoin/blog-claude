@@ -195,7 +195,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
                 print(f"[run_releases]     recusado: {r['titulo']} ({r['motivo_recusa']})", file=sys.stderr)
             for er in ag["erros"]:
                 print(f"[run_releases]     erro agenda: {er}", file=sys.stderr)
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         print(f"[run_releases]   Agenda falhou (seguindo): {e}", file=sys.stderr)
 
     # 2. Avalia relevância
