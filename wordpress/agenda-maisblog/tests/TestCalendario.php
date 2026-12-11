@@ -65,6 +65,14 @@ final class TestCalendario extends AgendaTestCase {
 		$this->assertFalse( $m['semanas'][0][2]['hoje'] );
 	}
 
+	public function test_calendario_sem_fim_ocupa_so_o_dia(): void {
+		$this->evento( '2026-12-20', [ 'titulo' => 'Sem fim', 'regra' => $this->regra( '2026-12-20', '18:00', '' ) ] );
+		$m = Calendario::mes( '2026-12', [], $this->agora );
+		$this->assertSame( [ 'Sem fim' ], $this->titulos_do_dia( $m, '2026-12-20' ) );
+		$this->assertSame( [], $this->titulos_do_dia( $m, '2026-12-21' ) );
+		$this->assertSame( [ '2026-12-20' ], Calendario::dias_da_ocorrencia( '2026-12-20 18:00:00', '2026-12-21 00:00:00' ) );
+	}
+
 	public function test_evento_madrugada_so_no_dia_do_inicio(): void {
 		$this->evento( '2026-12-10', [ 'titulo' => 'Balada', 'regra' => $this->regra( '2026-12-10', '22:00', '02:00' ) ] );
 		$m = Calendario::mes( '2026-12', [], $this->agora );

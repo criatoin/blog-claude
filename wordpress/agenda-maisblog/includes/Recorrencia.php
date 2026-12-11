@@ -25,11 +25,11 @@ class Recorrencia {
 		$ocorrencias = [];
 		switch ( $regra['tipo'] ) {
 			case 'unico':
-				$ocorrencias[] = self::ocorrencia( $regra['data'], $regra['hora_inicio'], $regra['hora_fim'], $tz );
+				$ocorrencias[] = self::ocorrencia( $regra['data'], $regra['hora_inicio'], $regra['hora_fim'] ?? '', $tz );
 				break;
 			case 'avulsas':
 				foreach ( $regra['datas'] as $d ) {
-					$ocorrencias[] = self::ocorrencia( $d['data'], $d['hora_inicio'], $d['hora_fim'], $tz );
+					$ocorrencias[] = self::ocorrencia( $d['data'], $d['hora_inicio'], $d['hora_fim'] ?? '', $tz );
 				}
 				break;
 			case 'semanal':
@@ -152,8 +152,12 @@ class Recorrencia {
 	}
 
 	private static function validar_horas( array $r ): ?string {
+		// hora_inicio é obrigatória; hora_fim pode ficar vazia (evento sem término conhecido).
 		foreach ( [ 'hora_inicio', 'hora_fim' ] as $c ) {
-			$h = $r[ $c ] ?? null;
+			$h = $r[ $c ] ?? ( 'hora_fim' === $c ? '' : null );
+			if ( 'hora_fim' === $c && '' === $h ) {
+				continue;
+			}
 			if ( ! is_string( $h ) || ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $h ) ) {
 				return 'Horário inválido.';
 			}
@@ -169,10 +173,17 @@ class Recorrencia {
 		return $o && $o->format( 'Y-m-d' ) === $d;
 	}
 
-	/** Monta uma ocorrência; fim no dia seguinte se hora_fim <= hora_inicio. */
+	/** Monta uma ocorrência; fim no dia seguinte se hora_fim <= hora_inicio, ou à meia-noite se hora_fim é vazia. */
 	private static function ocorrencia( string $data, string $hi, string $hf, DateTimeZone $tz ): array {
 		$inicio = new DateTimeImmutable( "$data $hi:00", $tz );
-		$fim    = new DateTimeImmutable( "$data $hf:00", $tz );
+		if ( '' === $hf ) {
+			$fim = new DateTimeImmutable( "$data 00:00:00", $tz );
+			return [
+				'inicio' => $inicio->format( 'Y-m-d H:i:s' ),
+				'fim'    => $fim->modify( '+1 day' )->format( 'Y-m-d H:i:s' ),
+			];
+		}
+		$fim = new DateTimeImmutable( "$data $hf:00", $tz );
 		if ( $hf <= $hi ) {
 			$fim = $fim->modify( '+1 day' );
 		}
@@ -188,7 +199,7 @@ class Recorrencia {
 		$ate = new DateTimeImmutable( $r['ate'], $tz );
 		while ( $dia <= $ate ) {
 			if ( in_array( (int) $dia->format( 'N' ), $r['dias'], true ) ) {
-				$out[] = self::ocorrencia( $dia->format( 'Y-m-d' ), $r['hora_inicio'], $r['hora_fim'], $tz );
+				$out[] = self::ocorrencia( $dia->format( 'Y-m-d' ), $r['hora_inicio'], $r['hora_fim'] ?? '', $tz );
 			}
 			$dia = $dia->modify( '+1 day' );
 		}
@@ -206,7 +217,7 @@ class Recorrencia {
 		while ( $mes <= $ate ) {
 			$alvo = $mes->modify( "$ord $nome of this month" );
 			if ( $alvo >= $de && $alvo <= $ate ) {
-				$out[] = self::ocorrencia( $alvo->format( 'Y-m-d' ), $r['hora_inicio'], $r['hora_fim'], $tz );
+				$out[] = self::ocorrencia( $alvo->format( 'Y-m-d' ), $r['hora_inicio'], $r['hora_fim'] ?? '', $tz );
 			}
 			$mes = $mes->modify( 'first day of next month' );
 		}

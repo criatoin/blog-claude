@@ -60,6 +60,21 @@ final class TestSeo extends AgendaTestCase {
 		$this->assertSame( 'BR', $d['location']['address']['addressCountry'] );
 	}
 
+	public function test_seo_sem_end_date_quando_sem_fim(): void {
+		$regra = [ 'tipo' => 'unico', 'data' => '2026-12-20', 'hora_inicio' => '18:00', 'hora_fim' => '' ];
+		$sem   = Fabrica::evento( [ 'titulo' => 'Sem fim', 'cidade' => 'americana', 'regra' => $regra ] );
+		$d     = $this->ld( $sem );
+		$this->assertSame( '2026-12-20T18:00:00-03:00', $d['startDate'] );
+		$this->assertArrayNotHasKey( 'endDate', $d );
+		$com = Fabrica::evento( [ 'titulo' => 'Com fim', 'cidade' => 'americana', 'regra' => [ 'hora_fim' => '20:00' ] + $regra ] );
+		$this->assertSame( '2026-12-20T20:00:00-03:00', $this->ld( $com )['endDate'] );
+		$av = Fabrica::evento( [ 'titulo' => 'Avulsas', 'cidade' => 'americana', 'regra' => [ 'tipo' => 'avulsas', 'datas' => [
+			[ 'data' => '2026-12-20', 'hora_inicio' => '18:00', 'hora_fim' => '' ],
+			[ 'data' => '2026-12-22', 'hora_inicio' => '18:00', 'hora_fim' => '20:00' ],
+		] ] ] );
+		$this->assertArrayNotHasKey( 'endDate', $this->ld( $av ), 'primeira ocorrencia das avulsas nao tem fim' );
+	}
+
 	public function test_json_ld_usa_a_proxima_data_ou_a_ultima_se_encerrado(): void {
 		$id = $this->evento( 'Temporada' );
 		Ocorrencias::sincronizar( $id, [

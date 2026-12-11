@@ -26,6 +26,37 @@ class TestRecorrencia extends TestCase {
 		$this->assertSame( '2026-12-06 02:00:00', $r[0]['fim'] );
 	}
 
+	public function test_hora_fim_vazia_e_valida(): void {
+		$this->assertNull( Recorrencia::validar( [ 'tipo' => 'unico', 'data' => '2026-12-20', 'hora_inicio' => '18:00', 'hora_fim' => '' ], $this->tz() ) );
+	}
+
+	public function test_hora_fim_vazia_termina_meia_noite(): void {
+		$r = Recorrencia::gerar( [ 'tipo' => 'unico', 'data' => '2026-12-20', 'hora_inicio' => '18:00', 'hora_fim' => '' ], $this->tz() );
+		$this->assertSame( [ [ 'inicio' => '2026-12-20 18:00:00', 'fim' => '2026-12-21 00:00:00' ] ], $r );
+	}
+
+	public function test_hora_inicio_vazia_continua_invalida(): void {
+		$this->assertSame( 'Horário inválido.', Recorrencia::validar( [ 'tipo' => 'unico', 'data' => '2026-12-20', 'hora_inicio' => '', 'hora_fim' => '' ], $this->tz() ) );
+	}
+
+	public function test_avulsas_linha_sem_fim(): void {
+		$regra = [ 'tipo' => 'avulsas', 'datas' => [
+			[ 'data' => '2026-12-20', 'hora_inicio' => '18:00', 'hora_fim' => '' ],
+			[ 'data' => '2026-12-22', 'hora_inicio' => '18:00', 'hora_fim' => '20:00' ],
+		] ];
+		$this->assertNull( Recorrencia::validar( $regra, $this->tz() ) );
+		$r = Recorrencia::gerar( $regra, $this->tz() );
+		$this->assertSame( [ 'inicio' => '2026-12-20 18:00:00', 'fim' => '2026-12-21 00:00:00' ], $r[0] );
+		$this->assertSame( [ 'inicio' => '2026-12-22 18:00:00', 'fim' => '2026-12-22 20:00:00' ], $r[1] );
+	}
+
+	public function test_semanal_e_mensal_sem_fim(): void {
+		$s = Recorrencia::gerar( [ 'tipo' => 'semanal', 'dias' => [ 4 ], 'hora_inicio' => '20:00', 'hora_fim' => '', 'de' => '2026-12-01', 'ate' => '2026-12-07' ], $this->tz() );
+		$this->assertSame( [ [ 'inicio' => '2026-12-03 20:00:00', 'fim' => '2026-12-04 00:00:00' ] ], $s );
+		$m = Recorrencia::gerar( [ 'tipo' => 'mensal', 'ordem' => 1, 'dia_semana' => 5, 'hora_inicio' => '21:00', 'hora_fim' => '', 'de' => '2026-12-01', 'ate' => '2026-12-31' ], $this->tz() );
+		$this->assertSame( [ [ 'inicio' => '2026-12-04 21:00:00', 'fim' => '2026-12-05 00:00:00' ] ], $m );
+	}
+
 	public function test_semanal_quinta_e_sexta(): void {
 		$this->assertSame(
 			[ '2026-12-03 20:00:00', '2026-12-04 20:00:00', '2026-12-10 20:00:00', '2026-12-11 20:00:00' ],

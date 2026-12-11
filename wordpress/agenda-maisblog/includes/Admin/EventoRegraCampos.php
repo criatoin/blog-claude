@@ -136,10 +136,10 @@ final class EventoRegraCampos {
 			<p data-tipos="unico semanal mensal">
 				<label for="agenda-regra-hi"><?php esc_html_e( 'Começa às', 'agenda-maisblog' ); ?></label>
 				<input type="time" id="agenda-regra-hi" name="agenda[regra][hora_inicio]" value="<?php echo esc_attr( $v( 'hora_inicio' ) ); ?>">
-				<label for="agenda-regra-hf"><?php esc_html_e( 'Termina às', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-hf"><?php esc_html_e( 'Termina às (opcional)', 'agenda-maisblog' ); ?></label>
 				<input type="time" id="agenda-regra-hf" name="agenda[regra][hora_fim]" value="<?php echo esc_attr( $v( 'hora_fim' ) ); ?>">
 			</p>
-			<p class="agenda-regra__dica" data-tipos="unico semanal mensal"><?php esc_html_e( 'Se termina depois da meia-noite, é só colocar o horário (ex.: 02:00): entendemos que é no dia seguinte.', 'agenda-maisblog' ); ?></p>
+			<p class="agenda-regra__dica" data-tipos="unico semanal mensal"><?php esc_html_e( 'Sem término, o evento aparece só com o horário de início. Se termina depois da meia-noite, é só colocar o horário (ex.: 02:00).', 'agenda-maisblog' ); ?></p>
 
 			<fieldset data-tipos="avulsas">
 				<legend><?php esc_html_e( 'Datas avulsas (até 20; deixe em branco as linhas que não usar)', 'agenda-maisblog' ); ?></legend>

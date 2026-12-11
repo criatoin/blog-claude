@@ -115,7 +115,9 @@ final class Seo {
 		$o = self::ocorrencia( $evento_id, $agora );
 		if ( $o ) {
 			$dados['startDate'] = ( new \DateTimeImmutable( $o->inicio, $tz ) )->format( 'c' );
-			$dados['endDate']   = ( new \DateTimeImmutable( $o->fim, $tz ) )->format( 'c' );
+			if ( ! self::sem_fim( $evento_id, $o->inicio ) ) {
+				$dados['endDate'] = ( new \DateTimeImmutable( $o->fim, $tz ) )->format( 'c' );
+			}
 		}
 		$lugar = self::lugar( $evento_id );
 		if ( $lugar ) {
@@ -130,6 +132,23 @@ final class Seo {
 			$dados['offers'] = $oferta;
 		}
 		return $dados;
+	}
+
+	/** A regra do evento não tem término para a ocorrência que começa em $inicio? (então não há endDate) */
+	private static function sem_fim( int $evento_id, string $inicio ): bool {
+		$regra = get_post_meta( $evento_id, '_agenda_regra', true );
+		if ( ! is_array( $regra ) ) {
+			return false;
+		}
+		if ( 'avulsas' !== ( $regra['tipo'] ?? '' ) ) {
+			return '' === trim( (string) ( $regra['hora_fim'] ?? 'x' ) );
+		}
+		foreach ( (array) ( $regra['datas'] ?? [] ) as $linha ) {
+			if ( is_array( $linha ) && ( $linha['data'] ?? '' ) === substr( $inicio, 0, 10 ) && ( $linha['hora_inicio'] ?? '' ) === substr( $inicio, 11, 5 ) ) {
+				return '' === trim( (string) ( $linha['hora_fim'] ?? 'x' ) );
+			}
+		}
+		return false;
 	}
 
 	/** Evento marcado como cancelado? */
