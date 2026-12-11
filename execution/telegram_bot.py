@@ -317,7 +317,7 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
 def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
                             msg_id: str, user: str, chat_id: str = "") -> None:
     """Callbacks agpub:<id> e agdesc:<id> do card da agenda."""
-    if str(chat_id) != str(_chat_id()):
+    if str(chat_id).strip() != str(_chat_id()).strip():
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
                                           "text": "Não autorizado"})
         return

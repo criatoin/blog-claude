@@ -6,6 +6,7 @@ o que entra é o código (filtrar): preço, cidade, política, data, regra de re
 O formato de `regra` espelha wordpress/agenda-maisblog/includes/Recorrencia.php
 (dias da semana 1=segunda ... 7=domingo, igual ao esquema da IA).
 """
+import calendar
 import hashlib
 import json
 import os
@@ -19,7 +20,10 @@ import telegram_notify
 import wp_publish
 from llm_call import llm_call_json
 
-PROCESSADOS_FILE = Path(__file__).parent.parent / ".tmp" / "agenda_processados.json"
+# Ancorados na raiz do projeto (o cron roda de outro diretorio que o bot).
+PROCESSADOS_FILE = Path(__file__).resolve().parent.parent / ".tmp" / "agenda_processados.json"
+TENTATIVAS_FILE = Path(__file__).resolve().parent.parent / ".tmp" / "agenda_tentativas.json"
+MAX_TENTATIVAS = 3
 
 CIDADES = {
     "americana": "americana",
@@ -150,7 +154,25 @@ def extrair_eventos(texto_release: str, fatos: dict) -> list[dict] | None:
 
 def _fim_plausivel(hi: str, hf: str) -> str:
     """Fim anterior ao início só é aceito se vira a noite (até 06:00); senão é erro provável da IA."""
+    if hf == hi:  # fim igual ao início não é horário de término
+        return ""
     return "" if hf and hf < hi and hf > "06:00" else hf
+
+
+def _tem_ocorrencia(de: date, ate: date, dias=None, ordem=None, dia_semana=None) -> bool:
+    """A série tem ao menos uma ocorrência entre de e ate (mesma lógica do Recorrencia.php)?"""
+    d = de
+    while d <= ate:
+        wd = d.isoweekday()
+        if dias is not None:
+            if wd in dias:
+                return True
+        elif wd == dia_semana:
+            ultimo = d.day + 7 > calendar.monthrange(d.year, d.month)[1]
+            if (ordem == -1 and ultimo) or (ordem != -1 and (d.day - 1) // 7 + 1 == ordem):
+                return True
+        d = date.fromordinal(d.toordinal() + 1)
+    return False
 
 
 def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
@@ -209,10 +231,14 @@ def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
             dias = sorted({d for d in (dias_raw if isinstance(dias_raw, list) else []) if _int(d) and 1 <= d <= 7})
             if not dias:
                 return None, "série semanal sem dias da semana"
+            if not _tem_ocorrencia(de, ate, dias=dias):
+                return None, "série sem nenhuma data"
             return {"tipo": "semanal", "dias": dias, **{k: base[k] for k in ("de", "ate", "hora_inicio", "hora_fim")}}, ""
         ordem, ds = e.get("ordem"), e.get("dia_semana")
         if not _int(ordem) or ordem not in (1, 2, 3, 4, -1) or not _int(ds) or not 1 <= ds <= 7:
             return None, "série mensal sem posição ou dia da semana"
+        if not _tem_ocorrencia(de, ate, ordem=ordem, dia_semana=ds):
+            return None, "série sem nenhuma data"
         base.update({"ordem": ordem, "dia_semana": ds})
         return base, ""
 
@@ -357,6 +383,16 @@ def _onde(e: dict) -> str:
     return ", ".join(x for x in (nome, end) if x)
 
 
+def _nome_local(e: dict) -> str:
+    """O site exige local.nome; sem nome, usa o endereço (rua e número)."""
+    nome = str(e.get("local_nome") or "").strip()
+    if nome:
+        return nome
+    rua = str(e.get("local_rua") or "").strip()
+    num = str(e.get("local_numero") or "").strip()
+    return f"{rua}, {num}" if rua and num else rua
+
+
 def _card_pendente(r: dict) -> bool:
     """Importação repetida de rascunho que nunca ganhou card (card falhou na rodada anterior)."""
     if r.get("status") != "draft" or r.get("id") is None:
@@ -384,6 +420,54 @@ def _marcar_processado(email_id: str) -> None:
     os.replace(tmp, PROCESSADOS_FILE)
 
 
+def _ler_tentativas() -> dict[str, int]:
+    try:
+        d = json.loads(TENTATIVAS_FILE.read_text(encoding="utf-8"))
+        return ({str(k): int(v) for k, v in d.items() if _int(v)} if isinstance(d, dict) else {})
+    except (OSError, ValueError):
+        return {}
+
+
+def _gravar_tentativas(d: dict[str, int]) -> None:
+    TENTATIVAS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = TENTATIVAS_FILE.with_name(TENTATIVAS_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(dict(list(d.items())[-500:]), ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, TENTATIVAS_FILE)
+
+
+def _finalizar(email_id: str, assunto: str, out: dict) -> dict:
+    """Sem erros: marca o email. Com erros: conta a tentativa; na 3a desiste e avisa."""
+    tent = _ler_tentativas()
+    if not out["erros"]:
+        _marcar_processado(email_id)
+        if tent.pop(email_id, None) is not None:
+            _gravar_tentativas(tent)
+        return out
+    n = tent.get(email_id, 0) + 1
+    if n < MAX_TENTATIVAS:
+        tent[email_id] = n
+        _gravar_tentativas(tent)
+        return out
+    tent.pop(email_id, None)
+    _gravar_tentativas(tent)
+    _marcar_processado(email_id)
+    motivo = "; ".join(out["erros"])[:300]
+    try:
+        telegram_notify.cmd_send_text(
+            f"⚠️ Agenda: desisti do release {_html(assunto)} depois de "
+            f"{MAX_TENTATIVAS} tentativas ({_html(motivo)})")
+    except (Exception, SystemExit) as e:
+        print(f"[agenda_eventos] aviso de desistência falhou: {e}")
+    out["desistiu"] = True
+    return out
+
+
+def _recusado_pelo_site(r: dict) -> bool:
+    """4xx do site (exceto 408/429) nunca vai dar certo numa nova tentativa."""
+    s = r.get("status")
+    return _int(s) and 400 <= s < 500 and s not in (408, 429)
+
+
 def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
                       capa, dry_run: bool = False) -> dict:
     """Release -> eventos gratuitos -> rascunhos na agenda + card de aprovação no Telegram.
@@ -400,7 +484,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
 
     eventos = extrair_eventos(texto, fatos)
     if eventos is None:
-        return {**out, "erros": ["extração de eventos falhou"]}
+        return _finalizar(email_id, assunto, {**out, "erros": ["extração de eventos falhou"]})
     aceitos, recusados = filtrar(eventos, hoje)
     out["aceitos"] = len(aceitos)
     out["recusados"] = [{"titulo": r.get("titulo", ""), "motivo_recusa": r.get("motivo_recusa", "")}
@@ -438,12 +522,22 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
             payload = {
                 "titulo": titulo, "descricao": ev_.get("descricao", ""),
                 "cidade": ev_["cidade"], "categoria": ev_["categoria"],
-                "local": {"nome": ev_.get("local_nome", ""), "rua": ev_.get("local_rua", ""),
+                "local": {"nome": _nome_local(ev_), "rua": ev_.get("local_rua", ""),
                           "numero": ev_.get("local_numero", ""), "bairro": ev_.get("local_bairro", "")},
                 "regra": ev_["regra"], "capa_id": capa_id, "chave": chave(email_id, ev_),
                 "fonte": f"{email.get('sender', '')} | {assunto}",
             }
             r = wp_publish.agenda_importar(payload)
+            if not r.get("ok") and _recusado_pelo_site(r):
+                motivo = f"site recusou: {r.get('message') or r.get('status')}"
+                out["recusados"].append({"titulo": titulo, "motivo_recusa": motivo})
+                out["aceitos"] -= 1
+                try:
+                    telegram_notify.cmd_send_text(
+                        f"⚠️ Evento do release não entrou na agenda: {_html(titulo)} ({_html(motivo)})")
+                except (Exception, SystemExit) as e:
+                    out["erros"].append(f"aviso de recusa falhou ({titulo}): {e}")
+                continue
             if not r.get("ok"):
                 out["erros"].append(f"importar '{titulo}' falhou: {r.get('message', r.get('status'))}")
                 continue
@@ -467,6 +561,4 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
             except (Exception, SystemExit) as e:
                 out["erros"].append(f"card '{titulo}' falhou: {e}")
 
-    if not out["erros"]:
-        _marcar_processado(email_id)
-    return out
+    return _finalizar(email_id, assunto, out)

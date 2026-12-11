@@ -283,6 +283,7 @@ class Fakes:
         monkeypatch.setattr(ae.telegram_notify, "cmd_send_text",
                             lambda m: self.textos.append(m) or {"ok": True})
         monkeypatch.setattr(ae, "PROCESSADOS_FILE", tmp_path / "agenda_processados.json")
+        monkeypatch.setattr(ae, "TENTATIVAS_FILE", tmp_path / "agenda_tentativas.json")
 
 
 EMAIL = {"id": "e1", "sender": "Prefeitura <a@b.com>", "subject": "Programação de dezembro"}
@@ -496,3 +497,97 @@ def test_fim_antes_do_inicio():
                       {"data": "2026-12-18", "hora_inicio": "22:00", "hora_fim": "01:00"}])
     d = ok[0]["regra"]["datas"]
     assert d[0]["hora_fim"] == "" and d[1]["hora_fim"] == "01:00"
+
+
+def test_fim_igual_ao_inicio_vira_vazio():
+    ok, _ = um(hora_inicio="20:00", hora_fim="20:00")
+    assert ok[0]["regra"]["hora_fim"] == "" and "término não informado" in ok[0]["alertas"]
+    ok, _ = um(tipo="semanal", dias=[4], de="2026-12-11", ate="2026-12-31",
+               hora_inicio="20:00", hora_fim="20:00")
+    assert ok[0]["regra"]["hora_fim"] == "" and "término não informado" in ok[0]["alertas"]
+    ok, _ = um(tipo="avulsas", hora_inicio="20:00", hora_fim="",
+               datas=[{"data": "2026-12-17", "hora_inicio": "21:00", "hora_fim": "21:00"}])
+    assert ok[0]["regra"]["datas"][0]["hora_fim"] == "" and "término não informado" in ok[0]["alertas"]
+
+
+def test_serie_sem_nenhuma_data_recusada():
+    # 12/12/2026 e sábado e 13/12 e domingo: nenhuma segunda no intervalo
+    _, rec = um(tipo="semanal", dias=[1], de="2026-12-12", ate="2026-12-13")
+    assert rec[0]["motivo_recusa"] == "série sem nenhuma data"
+    ok, _ = um(tipo="semanal", dias=[1, 6], de="2026-12-12", ate="2026-12-13")
+    assert len(ok) == 1
+    # mensal: 1a segunda nao cai em 14 a 20/12
+    _, rec = um(tipo="mensal", ordem=1, dia_semana=1, de="2026-12-14", ate="2026-12-20")
+    assert rec[0]["motivo_recusa"] == "série sem nenhuma data"
+    ok, _ = um(tipo="mensal", ordem=-1, dia_semana=4, de="2026-12-14", ate="2026-12-31")
+    assert len(ok) == 1  # ultima quinta = 31/12
+
+
+def test_local_so_com_rua_usa_endereco_como_nome(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev(local_nome="", local_rua="Rua A", local_numero="10")])
+    rodar(f)
+    assert f.importados[0]["local"]["nome"] == "Rua A, 10"
+    f = Fakes(monkeypatch, tmp_path, [ev(local_nome="", local_rua="Rua B", local_numero="")])
+    rodar(f, email={**EMAIL, "id": "e2"})
+    assert f.importados[0]["local"]["nome"] == "Rua B"
+
+
+def test_4xx_do_site_recusa_marca_e_avisa(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev(titulo="Show <b>")],
+              importar=lambda p: {"ok": False, "status": 422, "message": "agenda_sem_local"})
+    r = rodar(f)
+    assert r["erros"] == [] and r["cards"] == 0
+    assert r["recusados"] == [{"titulo": "Show <b>", "motivo_recusa": "site recusou: agenda_sem_local"}]
+    assert len(f.textos) == 1 and "não entrou na agenda" in f.textos[0]
+    assert "Show &lt;b&gt;" in f.textos[0] and "agenda_sem_local" in f.textos[0] and "—" not in f.textos[0]
+    assert "e1" in _json.loads((tmp_path / "agenda_processados.json").read_text())
+
+
+def test_5xx_e_status_zero_nao_marcam(monkeypatch, tmp_path):
+    for st in (500, 0, 429):
+        f = Fakes(monkeypatch, tmp_path, [ev()],
+                  importar=lambda p, st=st: {"ok": False, "status": st, "message": "x"})
+        r = rodar(f, email={**EMAIL, "id": f"e{st}"})
+        assert len(r["erros"]) == 1 and f.textos == []
+        assert not (tmp_path / "agenda_processados.json").exists()
+
+
+def test_desiste_na_terceira_tentativa(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": False, "status": 500, "message": "boom"})
+    for _ in range(2):
+        r = rodar(f)
+        assert not r.get("desistiu") and not (tmp_path / "agenda_processados.json").exists()
+    assert _json.loads((tmp_path / "agenda_tentativas.json").read_text()) == {"e1": 2}
+    r = rodar(f)
+    assert r["desistiu"] is True
+    assert "e1" in _json.loads((tmp_path / "agenda_processados.json").read_text())
+    assert _json.loads((tmp_path / "agenda_tentativas.json").read_text()) == {}
+    assert len(f.textos) == 1 and "desisti do release Programação de dezembro" in f.textos[0]
+    assert "3 tentativas" in f.textos[0] and "boom" in f.textos[0] and "—" not in f.textos[0]
+    # quarta rodada: ja processado, nao chama IA
+    n = len(f.extracoes)
+    assert rodar(f).get("pulado") and len(f.extracoes) == n
+
+
+def test_falha_da_ia_tambem_conta_tentativas(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, None)
+    for _ in range(3):
+        rodar(f)
+    assert "e1" in _json.loads((tmp_path / "agenda_processados.json").read_text())
+    assert "extração de eventos falhou" in f.textos[0]
+
+
+def test_sucesso_zera_tentativas(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": False, "status": 500, "message": "x"})
+    rodar(f)
+    f2 = Fakes(monkeypatch, tmp_path, [ev()])
+    rodar(f2)
+    assert _json.loads((tmp_path / "agenda_tentativas.json").read_text()) == {}
+
+
+def test_caminhos_ancorados_na_raiz_do_projeto():
+    raiz = Path(__file__).resolve().parent.parent
+    assert ae.PROCESSADOS_FILE == raiz / ".tmp" / "agenda_processados.json"
+    assert ae.TENTATIVAS_FILE == raiz / ".tmp" / "agenda_tentativas.json"
