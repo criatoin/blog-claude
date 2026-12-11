@@ -184,15 +184,20 @@ final class Login {
 
 	private static function pedir( array $cru, array $post ): void {
 		$email = self::texto( $post, 'email', 100 );
-		// Isca: um robô que preenche tudo recebe a mesma tela de sucesso, sem e-mail, sem conta, sem limite gasto.
+		// Isca: um robô que preenche o campo escondido não entra nem cria conta (volta à mesma tela, sem aviso).
 		if ( '' !== self::texto( $post, 'agenda_site', 200 ) ) {
-			self::$resultado = [ 'passo' => 'codigo', 'email' => $email, 'fingir' => true ];
+			self::$resultado = [ 'passo' => 'email', 'email' => $email ];
 			return;
 		}
-		$r = Acesso::receber_pedido( $cru );
-		self::$resultado = is_wp_error( $r )
-			? [ 'passo' => 'email', 'email' => $email, 'erro' => $r->get_error_message() ]
-			: [ 'passo' => 'codigo', 'email' => $email ];
+		// Desde 11/12/2026 entra direto com o e-mail, sem código (o código travava quem queria divulgar).
+		$r = Acesso::receber_entrada( $cru );
+		if ( is_wp_error( $r ) ) {
+			self::$resultado = [ 'passo' => 'email', 'email' => $email, 'erro' => $r->get_error_message() ];
+			return;
+		}
+		$id    = get_current_user_id();
+		$volta = self::volta();
+		self::redirecionar( $id > 0 && Organizador::perfil_completo( $id ) ? Links::volta_segura( $volta ) : Links::entrar( $volta ) );
 	}
 
 	private static function verificar( array $cru, array $post ): void {
@@ -258,7 +263,7 @@ final class Login {
 			'email'           => '',
 			'erro'            => '',
 			'erros'           => [],
-			'valores'         => $perfil_pendente ? self::valores_salvos( $id ) : [],
+			'valores'         => [], // nunca pré-preenche: quem entra só com o e-mail não vê dados já gravados (0.3.15)
 			'url'             => Links::entrar( $volta ),
 			'nonce_pedir'     => Acesso::nonce_pedir(),
 			'nonce_verificar' => $nonce_verificar,
@@ -266,18 +271,6 @@ final class Login {
 			'privacidade_url' => (string) apply_filters( 'agenda_maisblog_aviso_privacidade_url', get_privacy_policy_url() ),
 		];
 		return EntrarVista::render( $estado );
-	}
-
-	/** Valores já gravados para pré-preencher o perfil (conta que começou e parou). */
-	private static function valores_salvos( int $id ): array {
-		return [
-			'nome'               => (string) get_user_meta( $id, 'first_name', true ),
-			'whatsapp'           => (string) get_user_meta( $id, 'agenda_whatsapp', true ),
-			'cidade'             => (string) get_user_meta( $id, 'agenda_cidade', true ),
-			'voce_e'             => (string) get_user_meta( $id, 'agenda_voce_e', true ),
-			'aceite_privacidade' => '' !== (string) get_user_meta( $id, 'agenda_privacidade_em', true ) ? '1' : '',
-			'novidades'          => '1' === (string) get_user_meta( $id, 'agenda_optin', true ) ? '1' : '',
-		];
 	}
 
 	// --- Utilidades --------------------------------------------------------

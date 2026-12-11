@@ -32,7 +32,7 @@ final class EntrarVista {
 		<section class="agenda-form agenda-form--entrar">
 			<h1 class="agenda-form__titulo"><?php esc_html_e( 'Entrar', 'agenda-maisblog' ); ?></h1>
 			<?php echo self::aviso( (string) ( $e['erro'] ?? '' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- aviso() escapa. ?>
-			<p class="agenda-form__ajuda"><?php esc_html_e( 'Informe seu e-mail e enviaremos um código de 6 dígitos para você entrar, sem senha.', 'agenda-maisblog' ); ?></p>
+			<p class="agenda-form__ajuda"><?php esc_html_e( 'Informe seu e-mail para cadastrar eventos', 'agenda-maisblog' ); ?></p>
 			<form class="agenda-form__form" method="post" action="<?php echo esc_url( (string) $e['url'] ); ?>">
 				<input type="hidden" name="agenda_passo" value="pedir">
 				<input type="hidden" name="<?php echo esc_attr( Acesso::CAMPO_NONCE ); ?>" value="<?php echo esc_attr( (string) $e['nonce_pedir'] ); ?>">
@@ -44,7 +44,7 @@ final class EntrarVista {
 					<label for="agenda-site"><?php esc_html_e( 'Não preencha este campo', 'agenda-maisblog' ); ?></label>
 					<input type="text" id="agenda-site" name="agenda_site" value="" tabindex="-1" autocomplete="off">
 				</div>
-				<button class="agenda-form__botao" type="submit"><?php esc_html_e( 'Receber código', 'agenda-maisblog' ); ?></button>
+				<button class="agenda-form__botao" type="submit"><?php esc_html_e( 'Entrar', 'agenda-maisblog' ); ?></button>
 			</form>
 			<div class="agenda-form__opcoes">
 				<?php do_action( 'agenda_maisblog_login_opcoes' ); ?>
