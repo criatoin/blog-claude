@@ -463,9 +463,10 @@ def _finalizar(email_id: str, assunto: str, out: dict) -> dict:
 
 
 def _recusado_pelo_site(r: dict) -> bool:
-    """4xx do site (exceto 408/429) nunca vai dar certo numa nova tentativa."""
+    """4xx do site nunca vai dar certo numa nova tentativa, exceto 401/403 (credencial,
+    problema de configuração) e 408/429, que são retentáveis."""
     s = r.get("status")
-    return _int(s) and 400 <= s < 500 and s not in (408, 429)
+    return _int(s) and 400 <= s < 500 and s not in (401, 403, 408, 429)
 
 
 def processar_release(email: dict, texto: str, fatos: dict, hoje: date,

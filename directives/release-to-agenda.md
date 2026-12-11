@@ -46,10 +46,10 @@ Tipos de repetição: `unico`, `semanal`, `mensal`, `avulsas`. O formato da `reg
 7. `telegram_notify.cmd_send_agenda` manda o card com foto, quando, onde, cidade, categoria, alertas
    e links de editar/prévia. O texto do "quando" é montado por código.
 8. Clique no Telegram: `agpub:<id>` publica, `agdesc:<id>` descarta (`telegram_bot.py`).
-9. **Erros e tentativas.** O site responder 4xx (exceto 408/429) em `agenda_importar` não é erro:
+9. **Erros e tentativas.** O site responder 4xx (exceto 401, 403, 408 e 429) em `agenda_importar` não é erro:
    o evento é recusado (`motivo_recusa = "site recusou: <mensagem>"`), o bot manda uma linha
    "Evento do release não entrou na agenda: TÍTULO (motivo)" e o email pode ser marcado.
-   Só status 0, 5xx, 408 e 429 (e falhas de upload, card ou IA) são `erros` e deixam o email sem
+   Só status 0, 5xx, 401, 403 (credencial errada é problema de configuração), 408 e 429 (e falhas de upload, card ou IA) são `erros` e deixam o email sem
    marca: a próxima rodada reimporta (o WP devolve o mesmo evento) e **reenvia o card** se o
    rascunho ainda não tem entrada em `pending_agenda.json`.
 10. **Teto de 3 tentativas.** Cada rodada com erro soma 1 em `.tmp/agenda_tentativas.json`
