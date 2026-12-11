@@ -356,7 +356,8 @@ def cmd_send_image_pending(data: dict) -> dict:
     return {"ok": False, "error": result}
 
 
-PENDING_AGENDA_FILE = Path(".tmp/pending_agenda.json")
+# Ancorado na raiz do projeto: o cron roda de outro diretorio e o bot em /app.
+PENDING_AGENDA_FILE = Path(__file__).resolve().parent.parent / ".tmp" / "pending_agenda.json"
 
 
 def _load_pending_agenda() -> dict:
@@ -370,8 +371,9 @@ def _load_pending_agenda() -> dict:
 
 def _save_pending_agenda(data: dict) -> None:
     PENDING_AGENDA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PENDING_AGENDA_FILE.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp = PENDING_AGENDA_FILE.with_name(PENDING_AGENDA_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, PENDING_AGENDA_FILE)
 
 
 def texto_card_agenda(dados: dict) -> str:

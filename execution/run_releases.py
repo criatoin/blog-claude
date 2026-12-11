@@ -17,6 +17,7 @@ Uso:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -159,7 +160,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
         from datetime import date as _date
         ag = agenda_eventos.processar_release(
             email, body_text, fatos, _date.today(),
-            capa=lambda: _pipeline_imagem(email, f"agenda-{email_id}")["cover_path"],
+            capa=lambda: _pipeline_imagem(email, f"agenda-{hashlib.sha1(str(email_id).encode()).hexdigest()[:12]}")["cover_path"],
             dry_run=dry_run,
         )
         if ag.get("pulado"):

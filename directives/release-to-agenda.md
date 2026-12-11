@@ -24,7 +24,11 @@ A IA só extrai fatos (`extrair_eventos`, 1 chamada). `filtrar()` em `execution/
    Hora de fim ausente entra com alerta "término não informado".
 5. Data passada, série sem início/fim, série acima de 12 meses ou mais de 20 datas avulsas: recusa.
 6. Hora de fim menor que a de início só vale se virar a noite (até 06:00); senão é descartada
-   como erro da IA (vira "término não informado").
+   como erro da IA (vira "término não informado"). Fim igual ao início também vira "término não informado".
+7. Série semanal/mensal precisa ter ao menos uma ocorrência entre max(de, hoje) e ate; senão é
+   recusada como "série sem nenhuma data".
+8. Evento só com rua (sem nome do local): o payload usa "rua, número" como `local.nome`
+   (o site exige nome, senão responde 422 `agenda_sem_local`).
 
 Tipos de repetição: `unico`, `semanal`, `mensal`, `avulsas`. O formato da `regra` espelha
 `wordpress/agenda-maisblog/includes/Recorrencia.php`.
@@ -42,9 +46,17 @@ Tipos de repetição: `unico`, `semanal`, `mensal`, `avulsas`. O formato da `reg
 7. `telegram_notify.cmd_send_agenda` manda o card com foto, quando, onde, cidade, categoria, alertas
    e links de editar/prévia. O texto do "quando" é montado por código.
 8. Clique no Telegram: `agpub:<id>` publica, `agdesc:<id>` descarta (`telegram_bot.py`).
-9. Sem erro na rodada, o email entra em `agenda_processados.json`. Com erro, não entra: a próxima
-   rodada reimporta (o WP devolve o mesmo evento) e **reenvia o card** se o rascunho ainda não tem
-   entrada em `pending_agenda.json`.
+9. **Erros e tentativas.** O site responder 4xx (exceto 408/429) em `agenda_importar` não é erro:
+   o evento é recusado (`motivo_recusa = "site recusou: <mensagem>"`), o bot manda uma linha
+   "Evento do release não entrou na agenda: TÍTULO (motivo)" e o email pode ser marcado.
+   Só status 0, 5xx, 408 e 429 (e falhas de upload, card ou IA) são `erros` e deixam o email sem
+   marca: a próxima rodada reimporta (o WP devolve o mesmo evento) e **reenvia o card** se o
+   rascunho ainda não tem entrada em `pending_agenda.json`.
+10. **Teto de 3 tentativas.** Cada rodada com erro soma 1 em `.tmp/agenda_tentativas.json`
+    (`{email_id: n}`). Na 3a o email é marcado como feito e o bot avisa "Agenda: desisti do release
+    ASSUNTO depois de 3 tentativas (motivo)". Sucesso zera o contador. Limitação: cada tentativa
+    com aceitos reenvia a capa para a mídia do WP (o upload vem antes do importar), então até 2
+    mídias órfãs por release problemático.
 
 **Evento sem foto:** não é importado. O bot manda aviso "Evento para a agenda sem foto: ..." e a
 pessoa cadastra pelo painel do WP (Agenda), enviando a imagem.
@@ -72,9 +84,13 @@ CLI: `python execution/wp_publish.py agenda-importar --data '{...}' | agenda-pub
 Card manual: `python execution/telegram_notify.py send-agenda --data '{...}' --foto caminho.jpg`.
 
 ## Arquivos de estado (`.tmp/`)
-- `agenda_processados.json`: ids de emails já tratados (últimos 500).
+- `agenda_processados.json`: ids de emails já tratados (últimos 500). Lista simples.
+- `agenda_tentativas.json`: `{email_id: tentativas}` das rodadas com erro.
 - `pending_agenda.json`: cards aguardando clique, indexados por `message_id`
   (`{evento_id, ...}`). Clique em card que não está aqui responde "já foi processado".
+- Todos os caminhos são ancorados na raiz do projeto (`Path(__file__).resolve().parent.parent`),
+  nunca relativos ao cwd: o cron roda de outro diretório que o bot (/app). Escrita atômica
+  (arquivo temporário + `os.replace`).
 
 ---
 
@@ -98,4 +114,8 @@ Card manual: `python execution/telegram_notify.py send-agenda --data '{...}' --f
 - A Guarda (`includes/Guarda.php`) bloqueia exclusão definitiva para quem não é admin. A limpeza
   de rascunho com falha usa o filtro `agenda_maisblog_permitir_exclusao` (liberado só durante a
   limpeza em `Importar.php`). Não tente apagar por outro caminho.
+- Caminho `.tmp/...` relativo ao cwd fez o card gravar em /root/.tmp e o bot nunca o achava
+  (todo clique virava "já processado"). Use sempre caminho ancorado.
+- Erro que nunca passa (4xx do site, série sem datas) não pode ser reexecutado toda hora: cada
+  tentativa custa uma extração de IA paga.
 - O card precisa sobreviver a falhas: legenda longa, fallback sem foto e reenvio de rascunho sem card.

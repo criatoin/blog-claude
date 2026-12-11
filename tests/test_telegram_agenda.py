@@ -207,3 +207,29 @@ def test_callback_excecao_responde_e_mantem_estado(monkeypatch, tmp_path):
     tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan", chat_id="c")
     assert calls[-1][1]["json"]["text"] == "Erro, tente de novo"
     assert "55" in json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
+
+
+def test_estado_nao_depende_do_cwd(monkeypatch, tmp_path):
+    raiz = Path(__file__).resolve().parent.parent
+    # a constante real e absoluta e ancorada na raiz do projeto (nao no cwd do cron)
+    assert tn.PENDING_AGENDA_FILE == raiz / ".tmp" / "pending_agenda.json"
+    alvo = tmp_path / "projeto" / ".tmp" / "pending_agenda.json"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    monkeypatch.setattr(tn, "PENDING_AGENDA_FILE", alvo)
+    cwd = tmp_path / "home_do_cron"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **k: {"ok": True, "result": {"message_id": 9}})
+    assert tn.cmd_send_agenda(DADOS)["ok"]
+    assert alvo.exists() and not (cwd / ".tmp").exists()
+    assert not list(alvo.parent.glob("*.tmp"))  # escrita atomica nao deixa resto
+
+
+def test_callback_chat_id_com_espaco_e_aceito(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", " c ")
+    respostas = []
+    monkeypatch.setattr(tb, "_api", lambda m, **k: respostas.append(k["json"].get("text")) or {"ok": True})
+    tb._handle_agenda_callback("agpub", 7, "cb", "55", "u", chat_id="c")
+    assert "Não autorizado" not in respostas

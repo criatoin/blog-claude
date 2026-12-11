@@ -78,6 +78,7 @@ def upload_image(image_path: str, title: str = "") -> dict:
             headers=headers,
             data=f,
             auth=auth,
+            timeout=60,
         )
 
     data = _check_response(resp)
@@ -88,6 +89,7 @@ def upload_image(image_path: str, title: str = "") -> dict:
             f"{wp_url}/wp-json/wp/v2/media/{data['id']}",
             json={"title": title, "alt_text": title},
             auth=auth,
+            timeout=60,
         )
 
     return {"media_id": data["id"], "url": data.get("source_url", "")}
