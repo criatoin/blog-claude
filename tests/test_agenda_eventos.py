@@ -143,7 +143,7 @@ def test_chave_estavel():
 
 
 def test_palavras_bloqueio_minimas():
-    for p in ("prefeito", "vereadora", "câmara municipal", "pré-candidat", "partido"):
+    for p in ("prefeito", "vereadora", "câmara municipal", "pré-candidat", "partido político"):
         assert p in ae.PALAVRAS_BLOQUEIO
 
 
@@ -165,3 +165,55 @@ def test_extrair_eventos_ia_falha_devolve_vazio(monkeypatch):
 
     monkeypatch.setattr(ae, "llm_call_json", falso)
     assert ae.extrair_eventos("x", {}) == []
+
+
+def test_dados_malformados_nao_derrubam_lote():
+    for kw in (dict(tipo="semanal", dias=5, de="2026-12-11", ate="2026-12-18"),
+               dict(tipo="avulsas", datas=7), dict(tipo="avulsas", datas={})):
+        ok, rec = um(**kw)
+        assert ok == [] and len(rec) == 1
+    assert len(ae.chave("e", ev(tipo="avulsas", datas=7))) == 16
+    ok, rec = ae.filtrar([ev(tipo="mensal", ordem=True, dia_semana=3, de="2026-12-11", ate="2027-01-11"), "lixo"], HOJE)
+    assert ok == [] and len(rec) == 2 and rec[1]["motivo_recusa"] == "dados inválidos da IA"
+
+
+def test_bool_nao_vale_como_dia():
+    ok, _ = um(tipo="semanal", dias=[True], de="2026-12-11", ate="2026-12-18")
+    assert ok == []
+
+
+def test_preco_variacoes():
+    for p in ("PAGO", "paga", "R$ 20", "ingresso solidário", "20 reais"):
+        assert um(preco=p)[0] == [], p
+    for p in ("Gratuito", "GRÁTIS", "entrada franca", "Livre"):
+        ok, _ = um(preco=p)
+        assert ok and ok[0]["alertas"] == [], p
+    for p in (None, "", "não informado", "nao_informado"):
+        ok, _ = um(preco=p)
+        assert ok and "preço não informado" in ok[0]["alertas"], p
+    assert um(preco="talvez")[0] == []
+
+
+def test_partido_alto_nao_bloqueia():
+    ok, _ = um(titulo="Roda de samba Partido Alto")
+    assert ok
+    assert um(titulo="Encontro do partido político X")[0] == []
+
+
+def test_booleanos_estritos():
+    assert um(tema_ok="false")[0] == []
+    assert um(tema_ok="true")[0] == []
+    assert um(politico="false")[0] == []
+    assert um(politico=None)[0] == []
+
+
+def test_cidade_com_sufixo_de_estado():
+    for c in ("Americana - SP", "Americana/SP", "Americana, SP"):
+        ok, _ = um(cidade=c)
+        assert ok and ok[0]["cidade"] == "americana", c
+
+
+def test_avulsas_sem_fim_so_alerta_quando_falta():
+    d = [{"data": "2026-12-12", "hora_inicio": "10:00", "hora_fim": "12:00"}]
+    ok, _ = um(tipo="avulsas", datas=d, hora_fim="")
+    assert ok[0]["alertas"] == []

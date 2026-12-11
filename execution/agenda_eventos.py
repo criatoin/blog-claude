@@ -29,7 +29,8 @@ CATEGORIAS = (
 PALAVRAS_BLOQUEIO: tuple[str, ...] = (
     "prefeito", "prefeita", "vereador", "vereadora", "câmara municipal",
     "audiência pública", "sessão solene", "sessão ordinária", "posse",
-    "ato público", "inauguração de obra", "pré-candidat", "partido",
+    "ato público", "inauguração de obra", "pré-candidat", "partido político",
+    "filiação partidária",
     "deputado", "deputada", "candidato", "candidata", "comício",
 )
 
@@ -70,6 +71,31 @@ def _mais_12_meses(d: date) -> date:
         return d.replace(year=d.year + 1)
     except ValueError:  # 29/02
         return d.replace(year=d.year + 1, day=28)
+
+
+def _int(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _cidade_slug(c) -> str | None:
+    c = re.sub(r"\s*[-/,–]\s*(?:sp|s\.p\.|são paulo|sao paulo)\s*$", "", str(c or ""), flags=re.I)
+    return CIDADES.get(_norm(c))
+
+
+_GRATIS = {"gratuito", "gratuita", "gratis", "livre", "entrada franca"}
+_NAO_INFO = {"", "nao informado", "none", "null"}
+
+
+def _classe_preco(p) -> str:
+    """'gratuito' | 'pago' | 'nao_informado' | 'invalido' (lado seguro: recusa)."""
+    n = _norm(p) if isinstance(p, str) else ("" if p is None else "?")
+    if n in _NAO_INFO:
+        return "nao_informado"
+    if n in ("pago", "paga") or "r$" in str(p).lower() or "ingresso" in n or re.search(r"\d", n):
+        return "pago"
+    if n in _GRATIS:
+        return "gratuito"
+    return "invalido"
 
 
 def _hora(s) -> str:
@@ -116,7 +142,8 @@ def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
 
     if tipo == "avulsas":
         linhas = []
-        for d in e.get("datas") or []:
+        datas = e.get("datas")
+        for d in datas if isinstance(datas, list) else []:
             if not isinstance(d, dict):
                 continue
             dd, dhi = _data(d.get("data")), _hora(d.get("hora_inicio")) or hi
@@ -158,12 +185,13 @@ def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
         base = {"tipo": tipo, "de": de.isoformat(), "ate": ate.isoformat(),
                 "hora_inicio": hi, "hora_fim": hf}
         if tipo == "semanal":
-            dias = sorted({d for d in (e.get("dias") or []) if isinstance(d, int) and 1 <= d <= 7})
+            dias_raw = e.get("dias")
+            dias = sorted({d for d in (dias_raw if isinstance(dias_raw, list) else []) if _int(d) and 1 <= d <= 7})
             if not dias:
                 return None, "série semanal sem dias da semana"
             return {"tipo": "semanal", "dias": dias, **{k: base[k] for k in ("de", "ate", "hora_inicio", "hora_fim")}}, ""
         ordem, ds = e.get("ordem"), e.get("dia_semana")
-        if ordem not in (1, 2, 3, 4, -1) or not isinstance(ds, int) or not 1 <= ds <= 7:
+        if not _int(ordem) or ordem not in (1, 2, 3, 4, -1) or not _int(ds) or not 1 <= ds <= 7:
             return None, "série mensal sem posição ou dia da semana"
         base.update({"ordem": ordem, "dia_semana": ds})
         return base, ""
@@ -175,46 +203,56 @@ def filtrar(eventos: list[dict], hoje: date) -> tuple[list[dict], list[dict]]:
     """Aplica as regras. Devolve (aceitos, recusados)."""
     aceitos, recusados = [], []
     for e in eventos:
-        motivo = ""
-        alertas: list[str] = []
-        slug = CIDADES.get(_norm(e.get("cidade")))
-        texto = _norm(f"{e.get('titulo', '')} {e.get('descricao', '')}")
-        preco = e.get("preco")
-
-        if slug is None:
-            motivo = "cidade fora da área de cobertura"
-        elif preco == "pago":
-            motivo = "evento pago"
-        elif e.get("politico") or not e.get("tema_ok"):
-            motivo = "tema fora da linha editorial ou político"
-        elif _BLOQUEIO.search(texto):
-            motivo = "palavra de bloqueio (política ou governo)"
-        elif not (str(e.get("local_nome") or "").strip() or str(e.get("local_rua") or "").strip()):
-            motivo = "sem local informado"
-        else:
-            regra, motivo = _regra(e, hoje)
-
-        if motivo:
-            recusados.append({**e, "motivo_recusa": motivo})
-            continue
-
-        if preco != "gratuito":
-            alertas.append("preço não informado")
-        fins = [regra.get("hora_fim", "")] + [d.get("hora_fim", "") for d in regra.get("datas", [])]
-        if any(f == "" for f in fins):
-            alertas.append("término não informado")
-
-        categoria = e.get("categoria") if e.get("categoria") in CATEGORIAS else "cultura"
-        aceitos.append({**e, "cidade": slug, "categoria": categoria,
-                        "regra": regra, "alertas": alertas})
+        try:
+            ok, item = _avaliar(e, hoje)
+        except Exception:  # dado inesperado da IA nunca derruba o lote
+            ok, item = False, {**(e if isinstance(e, dict) else {}), "motivo_recusa": "dados inválidos da IA"}
+        (aceitos if ok else recusados).append(item)
     return aceitos, recusados
+
+
+def _avaliar(e: dict, hoje: date) -> tuple[bool, dict]:
+    motivo = ""
+    alertas: list[str] = []
+    slug = _cidade_slug(e.get("cidade"))
+    texto = _norm(f"{e.get('titulo', '')} {e.get('descricao', '')}")
+    preco = _classe_preco(e.get("preco"))
+
+    if slug is None:
+        motivo = "cidade fora da área de cobertura"
+    elif preco == "pago":
+        motivo = "evento pago"
+    elif preco == "invalido":
+        motivo = "preço não reconhecido"
+    elif e.get("politico") is not False or e.get("tema_ok") is not True:
+        motivo = "tema fora da linha editorial ou político"
+    elif _BLOQUEIO.search(texto):
+        motivo = "palavra de bloqueio (política ou governo)"
+    elif not (str(e.get("local_nome") or "").strip() or str(e.get("local_rua") or "").strip()):
+        motivo = "sem local informado"
+    else:
+        regra, motivo = _regra(e, hoje)
+
+    if motivo:
+        return False, {**e, "motivo_recusa": motivo}
+
+    if preco != "gratuito":
+        alertas.append("preço não informado")
+    fins = [d.get("hora_fim", "") for d in regra["datas"]] if "datas" in regra else [regra.get("hora_fim", "")]
+    if any(f == "" for f in fins):
+        alertas.append("término não informado")
+
+    categoria = e.get("categoria") if e.get("categoria") in CATEGORIAS else "cultura"
+    return True, {**e, "cidade": slug, "categoria": categoria,
+                  "regra": regra, "alertas": alertas}
 
 
 def chave(email_id: str, evento: dict) -> str:
     """Chave estável de deduplicação: email + título normalizado + primeira data."""
-    primeira = evento.get("data") or evento.get("de") or ""
+    primeira = str(evento.get("data") or evento.get("de") or "")
     if not primeira:
-        datas = [d.get("data", "") for d in evento.get("datas") or [] if isinstance(d, dict)]
+        ds = evento.get("datas")
+        datas = [str(d.get("data", "")) for d in (ds if isinstance(ds, list) else []) if isinstance(d, dict)]
         primeira = min([d for d in datas if d], default="")
     base = f"{email_id}|{_norm(evento.get('titulo'))}|{primeira}"
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
