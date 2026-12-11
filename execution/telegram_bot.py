@@ -315,41 +315,50 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
 
 
 def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
-                            msg_id: str, user: str) -> None:
+                            msg_id: str, user: str, chat_id: str = "") -> None:
     """Callbacks agpub:<id> e agdesc:<id> do card da agenda."""
-    sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _load_pending_agenda, _save_pending_agenda
-    import wp_publish
-
-    state = _load_pending_agenda()
-    entry = state.get(msg_id)
-    if not entry or entry.get("evento_id") != evento_id:
+    if str(chat_id) != str(_chat_id()):
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
-                                          "text": "Este card já foi processado."})
+                                          "text": "Não autorizado"})
         return
+    try:
+        sys.path.insert(0, str(SCRIPT_DIR))
+        from telegram_notify import _load_pending_agenda, _save_pending_agenda
+        import wp_publish
 
-    publicar = action == "agpub"
-    _api("answerCallbackQuery", json={
-        "callback_query_id": cb_id,
-        "text": "⏳ Publicando..." if publicar else "⏳ Descartando..."})
-    res = (wp_publish.agenda_publicar(evento_id) if publicar
-           else wp_publish.agenda_descartar(evento_id))
+        state = _load_pending_agenda()
+        entry = state.get(msg_id)
+        if not entry or entry.get("evento_id") != evento_id:
+            _api("answerCallbackQuery", json={"callback_query_id": cb_id,
+                                              "text": "Este card já foi processado."})
+            return
 
-    if not res.get("ok"):
-        msg = res.get("message") or "erro desconhecido"
-        _send_text(f"⚠️ Não foi possível {'publicar' if publicar else 'descartar'} "
-                   f"o evento: {html.escape(str(msg))}")
-        return
+        publicar = action == "agpub"
+        _api("answerCallbackQuery", json={
+            "callback_query_id": cb_id,
+            "text": "⏳ Publicando..." if publicar else "⏳ Descartando..."})
+        res = (wp_publish.agenda_publicar(evento_id) if publicar
+               else wp_publish.agenda_descartar(evento_id))
 
-    _api("editMessageReplyMarkup", json={
-        "chat_id": _chat_id(), "message_id": int(msg_id),
-        "reply_markup": json.dumps({"inline_keyboard": []})})
-    state.pop(msg_id, None)
-    _save_pending_agenda(state)
-    if publicar:
-        _send_text(f"✅ Publicado na agenda: {html.escape(str(res.get('url', '')))}")
-    else:
-        _send_text("🗑️ Descartado")
+        if not res.get("ok"):
+            msg = res.get("message") or "erro desconhecido"
+            _send_text(f"⚠️ Não foi possível {'publicar' if publicar else 'descartar'} "
+                       f"o evento: {html.escape(str(msg))}")
+            return
+
+        _api("editMessageReplyMarkup", json={
+            "chat_id": _chat_id(), "message_id": int(msg_id),
+            "reply_markup": json.dumps({"inline_keyboard": []})})
+        state.pop(msg_id, None)
+        _save_pending_agenda(state)
+        if publicar:
+            _send_text(f"✅ Publicado na agenda: {html.escape(str(res.get('url', '')))}")
+        else:
+            _send_text("🗑️ Descartado")
+    except Exception as e:
+        print(f"[bot] Erro no callback da agenda: {e}", file=sys.stderr)
+        _api("answerCallbackQuery", json={"callback_query_id": cb_id,
+                                          "text": "Erro, tente de novo"})
 
 
 def _handle_photo_message(message: dict) -> None:
@@ -473,9 +482,13 @@ def run_bot() -> None:
                 elif data_str.startswith(("agpub:", "agdesc:")):
                     action, eid = data_str.split(":", 1)
                     try:
-                        _handle_agenda_callback(action, int(eid), cb_id, msg_id, user)
+                        evento_id = int(eid)
                     except ValueError:
                         _api("answerCallbackQuery", json={"callback_query_id": cb_id})
+                        continue
+                    chat_id = cb.get("message", {}).get("chat", {}).get("id", "")
+                    _handle_agenda_callback(action, evento_id, cb_id, msg_id, user,
+                                            chat_id=chat_id)
 
                 else:
                     # Callback de aprovação: publish:id:row ou discard:id:row
