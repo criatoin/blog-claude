@@ -258,19 +258,26 @@ def set_seo(post_id: int, title: str, description: str, keyphrase: str = "") -> 
 
 def _agenda_post(path: str, payload: dict | None = None) -> dict:
     """POST numa rota agenda/v1. Nunca levanta: erro vira {'ok': False, 'status', 'message'}."""
-    wp_url, auth = get_config()
     try:
-        resp = requests.post(f"{wp_url}/wp-json/agenda/v1/{path}", json=payload or {}, auth=auth)
+        wp_url, auth = get_config()
+    except SystemExit:
+        return {"ok": False, "status": 0, "message": "configuração do WordPress ausente"}
+    try:
+        resp = requests.post(
+            f"{wp_url}/wp-json/agenda/v1/{path}", json=payload or {}, auth=auth, timeout=30
+        )
     except requests.RequestException as e:
-        return {"ok": False, "status": 0, "message": str(e)}
+        return {"ok": False, "status": 0, "message": str(e)[:500]}
     try:
         body = resp.json()
     except Exception:
         body = None
     if not resp.ok:
         message = body.get("message") if isinstance(body, dict) and body.get("message") else resp.text
-        return {"ok": False, "status": resp.status_code, "message": message}
-    result = dict(body) if isinstance(body, dict) else {"data": body}
+        return {"ok": False, "status": resp.status_code, "message": str(message)[:500]}
+    if not isinstance(body, dict):
+        return {"ok": False, "status": resp.status_code, "message": "resposta inesperada do site"}
+    result = dict(body)
     result["ok"] = True
     return result
 
@@ -282,12 +289,20 @@ def agenda_importar(payload: dict) -> dict:
 
 def agenda_publicar(evento_id: int) -> dict:
     """Publica um evento da agenda importado de release."""
-    return _agenda_post(f"importar/{int(evento_id)}/publicar")
+    try:
+        evento_id = int(evento_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": 0, "message": "id de evento invalido"}
+    return _agenda_post(f"importar/{evento_id}/publicar")
 
 
 def agenda_descartar(evento_id: int) -> dict:
     """Descarta (lixeira) um evento da agenda importado de release."""
-    return _agenda_post(f"importar/{int(evento_id)}/descartar")
+    try:
+        evento_id = int(evento_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "status": 0, "message": "id de evento invalido"}
+    return _agenda_post(f"importar/{evento_id}/descartar")
 
 
 def main() -> None:
@@ -344,7 +359,11 @@ def main() -> None:
 
     if args.command == "agenda-importar":
         try:
-            result = agenda_importar(json.loads(args.data))
+            data = json.loads(args.data)
+            if isinstance(data, dict):
+                result = agenda_importar(data)
+            else:
+                result = {"ok": False, "status": 0, "message": "--data deve ser um objeto JSON"}
         except json.JSONDecodeError as e:
             result = {"ok": False, "status": 0, "message": f"--data nao e JSON valido: {e}"}
     elif args.command == "agenda-publicar":

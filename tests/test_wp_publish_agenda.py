@@ -88,3 +88,56 @@ def test_excecao_de_rede_vira_status_zero(monkeypatch):
     monkeypatch.setattr(wp_publish.requests, "post", boom)
     r = wp_publish.agenda_publicar(1)
     assert r["ok"] is False and r["status"] == 0 and "fora do ar" in r["message"]
+
+
+def test_sem_config_nao_levanta(monkeypatch):
+    import wp_publish
+    monkeypatch.setenv("WP_URL", "")
+    monkeypatch.delenv("WP_USER", raising=False)
+    monkeypatch.delenv("WP_APP_PASSWORD", raising=False)
+    monkeypatch.setattr(wp_publish, "load_dotenv", lambda *a, **k: None, raising=False)
+    for r in (wp_publish.agenda_importar({}), wp_publish.agenda_publicar(1), wp_publish.agenda_descartar(1)):
+        assert r == {"ok": False, "status": 0, "message": "configuração do WordPress ausente"}
+
+
+def test_timeout_enviado(monkeypatch):
+    import wp_publish
+    seen = {}
+
+    def fake_post(url, **kw):
+        seen.update(kw)
+        return FakeResp(200, {"id": 1})
+
+    monkeypatch.setattr(wp_publish.requests, "post", fake_post)
+    wp_publish.agenda_publicar(1)
+    assert seen["timeout"] == 30
+
+
+def test_requests_timeout_vira_status_zero(monkeypatch):
+    import wp_publish
+
+    def boom(*a, **k):
+        raise requests.Timeout("lento")
+
+    monkeypatch.setattr(wp_publish.requests, "post", boom)
+    r = wp_publish.agenda_importar({})
+    assert r["ok"] is False and r["status"] == 0
+
+
+def test_2xx_corpo_inesperado(monkeypatch):
+    wp, _ = _capture(monkeypatch, FakeResp(200, ["x"]))
+    assert wp.agenda_publicar(1) == {"ok": False, "status": 200, "message": "resposta inesperada do site"}
+    wp, _ = _capture(monkeypatch, FakeResp(200, None, text="<html>"))
+    assert wp.agenda_publicar(1)["message"] == "resposta inesperada do site"
+
+
+def test_message_truncada(monkeypatch):
+    wp, _ = _capture(monkeypatch, FakeResp(500, None, text="x" * 2000))
+    assert len(wp.agenda_descartar(1)["message"]) == 500
+
+
+def test_id_invalido_nao_levanta(monkeypatch):
+    import wp_publish
+    for fn in (wp_publish.agenda_publicar, wp_publish.agenda_descartar):
+        r = fn("abc")
+        assert r["ok"] is False and r["status"] == 0
