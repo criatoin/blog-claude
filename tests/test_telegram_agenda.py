@@ -72,7 +72,7 @@ def test_callback_fora_do_estado_ignora(monkeypatch, tmp_path):
     calls = _calls(monkeypatch)
     monkeypatch.setattr(wp_publish, "agenda_publicar",
                         lambda i: (_ for _ in ()).throw(AssertionError("não deveria chamar")))
-    tb._handle_agenda_callback("agpub", 7, "cb", "999", "Dan")
+    tb._handle_agenda_callback("agpub", 7, "cb", "999", "Dan", chat_id="c")
     assert [c[0] for c in calls] == ["answerCallbackQuery"]
 
 
@@ -82,7 +82,7 @@ def test_callback_publicar_chama_rota_e_limpa_estado(monkeypatch, tmp_path):
     calls = _calls(monkeypatch)
     monkeypatch.setattr(wp_publish, "agenda_publicar",
                         lambda i: {"ok": True, "id": i, "status": "publish", "url": "https://x/e/7"})
-    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan")
+    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan", chat_id="c")
     metodos = [c[0] for c in calls]
     assert "answerCallbackQuery" in metodos and "editMessageReplyMarkup" in metodos
     assert any("https://x/e/7" in json.dumps(c[1]) for c in calls if c[0] == "sendMessage")
@@ -95,7 +95,7 @@ def test_callback_descartar(monkeypatch, tmp_path):
     calls = _calls(monkeypatch)
     monkeypatch.setattr(wp_publish, "agenda_descartar",
                         lambda i: {"ok": True, "id": i, "status": "trash"})
-    tb._handle_agenda_callback("agdesc", 7, "cb", "55", "Dan")
+    tb._handle_agenda_callback("agdesc", 7, "cb", "55", "Dan", chat_id="c")
     assert any("Descartado" in json.dumps(c[1], ensure_ascii=False) for c in calls)
     assert json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8")) == {}
 
@@ -106,9 +106,104 @@ def test_callback_erro_mantem_botoes(monkeypatch, tmp_path):
     calls = _calls(monkeypatch)
     monkeypatch.setattr(wp_publish, "agenda_publicar",
                         lambda i: {"ok": False, "status": 409, "message": "Este evento já foi descartado."})
-    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan")
+    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan", chat_id="c")
     metodos = [c[0] for c in calls]
     assert "editMessageReplyMarkup" not in metodos
     assert "answerCallbackQuery" in metodos
     assert any("já foi descartado" in json.dumps(c[1], ensure_ascii=False) for c in calls)
+    assert "55" in json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
+
+
+def _longo():
+    d = dict(DADOS)
+    d["alertas"] = ["Alerta muito longo número %d com texto extra para estourar o limite" % i
+                    for i in range(30)]
+    return d
+
+
+def _foto(tmp_path):
+    f = tmp_path / "f.jpg"
+    f.write_bytes(b"x")
+    return str(f)
+
+
+def test_card_longo_foto_sem_truncar_e_teclado_na_mensagem(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    chamadas = []
+
+    def fake(m, poll_timeout=0, **k):
+        chamadas.append((m, k))
+        return {"ok": True, "result": {"message_id": 10 if m == "sendPhoto" else 11}}
+
+    monkeypatch.setattr(tn, "_api", fake)
+    d = _longo()
+    texto = tn.texto_card_agenda(d)
+    assert len(texto) > 1024
+    r = tn.cmd_send_agenda(d, foto=_foto(tmp_path))
+    assert [c[0] for c in chamadas] == ["sendPhoto", "sendMessage"]
+    assert "reply_markup" not in chamadas[0][1]["data"]
+    assert "…" not in chamadas[0][1]["data"]["caption"]
+    assert chamadas[1][1]["json"]["text"] == texto
+    assert chamadas[1][1]["json"]["reply_markup"] == tn.teclado_agenda(7)
+    assert r["message_id"] == 11
+    st = json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
+    assert list(st) == ["11"]
+
+
+def test_foto_falha_cai_para_texto(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    chamadas = []
+
+    def fake(m, poll_timeout=0, **k):
+        chamadas.append(m)
+        if m == "sendPhoto":
+            return {"ok": False}
+        return {"ok": True, "result": {"message_id": 5}}
+
+    monkeypatch.setattr(tn, "_api", fake)
+    r = tn.cmd_send_agenda(DADOS, foto=_foto(tmp_path))
+    assert chamadas == ["sendPhoto", "sendMessage"] and r["message_id"] == 5
+
+
+def test_foto_inexistente_loga_e_envia_texto(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    chamadas = []
+    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **k: (
+        chamadas.append(m) or {"ok": True, "result": {"message_id": 5}}))
+    tn.cmd_send_agenda(DADOS, foto=str(tmp_path / "nao.jpg"))
+    assert chamadas == ["sendMessage"]
+    assert "nao encontrada" in capsys.readouterr().err
+
+
+def test_barra_invertida_e_url_com_parenteses():
+    d = dict(DADOS)
+    d["titulo"] = "A\\B"
+    d["preview_url"] = "https://x.com/a-b_(1)/p.html"
+    t = tn.texto_card_agenda(d)
+    assert "*A\\\\B*" in t
+    assert "(https://x.com/a-b_(1\\)/p.html)" in t
+
+
+def test_callback_chat_nao_autorizado(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    _estado(tmp_path)
+    calls = _calls(monkeypatch)
+    monkeypatch.setattr(wp_publish, "agenda_publicar",
+                        lambda i: (_ for _ in ()).throw(AssertionError("não deveria chamar")))
+    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan", chat_id="outro")
+    assert len(calls) == 1 and calls[0][1]["json"]["text"] == "Não autorizado"
+    assert "55" in json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
+
+
+def test_callback_excecao_responde_e_mantem_estado(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    _estado(tmp_path)
+    calls = _calls(monkeypatch)
+
+    def boom(i):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(wp_publish, "agenda_publicar", boom)
+    tb._handle_agenda_callback("agpub", 7, "cb", "55", "Dan", chat_id="c")
+    assert calls[-1][1]["json"]["text"] == "Erro, tente de novo"
     assert "55" in json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))

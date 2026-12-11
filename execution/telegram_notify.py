@@ -450,19 +450,40 @@ def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
     """Envia o card do evento da agenda e registra o estado por message_id."""
     texto = texto_card_agenda(dados)
     keyboard = teclado_agenda(int(dados["evento_id"]))
-    if foto and Path(foto).exists():
-        caption = texto if len(texto) <= 1024 else texto[:1021] + "…"
+    msg_payload = {
+        "chat_id": _chat_id(), "text": texto,
+        "parse_mode": "MarkdownV2", "reply_markup": keyboard,
+    }
+
+    result = None
+    if foto and not Path(foto).exists():
+        print(f"[telegram_notify] Foto da agenda nao encontrada: {foto}; enviando so texto.",
+              file=sys.stderr)
+    elif foto:
+        longo = len(texto) > 1024
+        data = {"chat_id": _chat_id()}
+        if longo:
+            # Legenda so com o titulo em negrito; card completo vai em sendMessage.
+            data["caption"] = f"*{_escape(dados.get('titulo', ''))}*"[:1024]
+            data["parse_mode"] = "MarkdownV2"
+        else:
+            data["caption"] = texto
+            data["parse_mode"] = "MarkdownV2"
+            data["reply_markup"] = json.dumps(keyboard)
         with Path(foto).open("rb") as f:
-            result = _api("sendPhoto", data={
-                "chat_id": _chat_id(), "caption": caption,
-                "parse_mode": "MarkdownV2",
-                "reply_markup": json.dumps(keyboard),
-            }, files={"photo": f})
-    else:
-        result = _api("sendMessage", json={
-            "chat_id": _chat_id(), "text": texto,
-            "parse_mode": "MarkdownV2", "reply_markup": keyboard,
-        })
+            foto_res = _api("sendPhoto", data=data, files={"photo": f})
+        if foto_res.get("ok"):
+            if longo:
+                result = _api("sendMessage", json=msg_payload)
+            else:
+                result = foto_res
+        else:
+            print(f"[telegram_notify] sendPhoto falhou ({foto_res}); enviando so texto.",
+                  file=sys.stderr)
+
+    if result is None:
+        result = _api("sendMessage", json=msg_payload)
+
     if result.get("ok"):
         msg_id = str(result["result"]["message_id"])
         state = _load_pending_agenda()
@@ -695,7 +716,7 @@ def _save_offset(offset: int) -> None:
 
 def _escape(text: str) -> str:
     """Escapa caracteres especiais do MarkdownV2 do Telegram."""
-    special = r"_*[]()~`>#+-=|{}.!"
+    special = "\\_*[]()~`>#+-=|{}.!"
     return "".join(f"\\{c}" if c in special else c for c in text)
 
 
