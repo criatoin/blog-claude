@@ -33,5 +33,6 @@ final class Plugin {
 		Admin\ListaPendentes::iniciar();
 		Admin\Configuracoes::iniciar();
 		Integracoes\Cache::iniciar();
+		Rest\Importar::iniciar();
 	}
 }
