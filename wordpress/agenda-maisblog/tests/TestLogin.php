@@ -132,14 +132,15 @@ class TestLogin extends AgendaTestCase {
 		return Paginas::render( 'entrar' );
 	}
 
-	private function pedir_pela_tela( string $email, array $extra = [] ): ?string {
+	private function pedir_pela_tela( string $email, array $extra = [], string $volta = '' ): ?string {
 		return $this->enviar(
 			$extra + [
 				'agenda_passo'          => 'pedir',
 				'email'                 => $email,
 				Acesso::CAMPO_NONCE     => Acesso::nonce_pedir(),
 				'agenda_site'           => '',
-			]
+			],
+			$volta
 		);
 	}
 
@@ -161,12 +162,9 @@ class TestLogin extends AgendaTestCase {
 		return $ult && preg_match( '/acesso:\s*(\d{6})\b/u', $ult['message'], $m ) ? $m[1] : '';
 	}
 
-	/** Pede e confirma o código pela tela (ganchos reais). Devolve o destino do redirect de sucesso. */
+	/** Entra só com o e-mail pela tela (ganchos reais; sem código desde 11/12/2026). Devolve o destino do redirect. */
 	private function entrar_pela_tela( string $email, string $volta = '' ): ?string {
-		$this->assertNull( $this->pedir_pela_tela( $email ) );
-		$codigo = $this->ultimo_codigo();
-		$this->assertMatchesRegularExpression( '/^\d{6}$/', $codigo );
-		return $this->verificar_pela_tela( $email, $codigo, $volta );
+		return $this->pedir_pela_tela( $email, [], $volta );
 	}
 
 	private function perfil_valido( array $extra = [] ): array {
@@ -238,29 +236,21 @@ class TestLogin extends AgendaTestCase {
 
 	public function test_conta_pre_criada_perde_a_marca_ao_entrar(): void {
 		$email = 'novo' . wp_generate_password( 6, false, false ) . '@example.org';
-		$this->assertNull( $this->pedir_pela_tela( $email ) );
+		$this->assertNotNull( $this->entrar_pela_tela( $email ) );
 		$id = (int) get_user_by( 'email', strtolower( $email ) )->ID;
-		$this->assertSame( '1', (string) get_user_meta( $id, 'agenda_pre_criado', true ) );
-		$this->verificar_pela_tela( $email, $this->ultimo_codigo() );
+		$this->assertSame( $id, get_current_user_id() );
+		$this->assertSame( [], $this->emails(), 'nenhum e-mail de código' );
 		$this->assertSame( '', (string) get_user_meta( $id, 'agenda_pre_criado', true ) );
 		$this->assertNotSame( '', (string) get_user_meta( $id, 'agenda_confirmado_em', true ) );
 	}
 
-	public function test_assinante_vira_organizador_so_apos_codigo_verificado(): void {
+	public function test_assinante_vira_organizador_ao_entrar_com_email(): void {
 		$id    = $this->assinante();
 		$email = $this->email_de( $id );
-		$this->assertNull( $this->pedir_pela_tela( $email ) );
-		$this->assertSame( [ 'subscriber' ], $this->papeis( $id ), 'pedir o código não muda nada' );
-
-		$certo  = $this->ultimo_codigo();
-		$errado = '000000' === $certo ? '111111' : '000000';
-		$this->assertNull( $this->verificar_pela_tela( $email, $errado ), 'código errado não redireciona' );
-		$this->assertSame( [ 'subscriber' ], $this->papeis( $id ), 'código errado não muda nada' );
-		$this->assertSame( 0, get_current_user_id() );
-
-		$this->assertNotNull( $this->verificar_pela_tela( $email, $certo ) );
+		$this->assertNotNull( $this->entrar_pela_tela( $email ) );
 		$this->assertContains( Organizador::PAPEL, $this->papeis( $id ) );
 		$this->assertSame( $id, get_current_user_id() );
+		$this->assertSame( [], $this->emails() );
 	}
 
 	public function test_equipe_nao_vira_organizador(): void {
@@ -272,9 +262,10 @@ class TestLogin extends AgendaTestCase {
 		$this->assertSame( [], $this->entradas );
 		$this->assertSame( [], $this->sessoes );
 
-		// Pelo fluxo real, a equipe nem chega lá e nada muda.
+		// Pelo fluxo real, a equipe é recusada, não entra e nada muda.
 		$this->assertNull( $this->pedir_pela_tela( $this->email_de( $editor ) ) );
-		$this->assertSame( '', $this->ultimo_codigo() );
+		$this->assertSame( 0, get_current_user_id() );
+		$this->assertStringContainsString( 'login do painel', $this->html() );
 		$this->assertSame( [ 'editor' ], $this->papeis( $editor ) );
 	}
 
@@ -322,20 +313,8 @@ class TestLogin extends AgendaTestCase {
 		$this->assertNull( $this->pedir_pela_tela( 'bot@example.org', [ 'agenda_site' => 'http://spam.example' ] ) );
 		$this->assertSame( [], $this->emails() );
 		$this->assertFalse( get_user_by( 'email', 'bot@example.org' ) );
-		$this->assertStringContainsString( 'enviamos um código', $this->html(), 'resposta igual à de sucesso' );
-	}
-
-	public function test_render_passo_2_aceita_codigo_numerico(): void {
-		$id = Fabrica::organizador();
-		$this->assertNull( $this->pedir_pela_tela( $this->email_de( $id ) ) );
-		$html = $this->html();
-		$this->assertMatchesRegularExpression( '/<input[^>]*name="codigo"/', $html );
-		$this->assertStringContainsString( 'autocomplete="one-time-code"', $html );
-		$this->assertStringContainsString( 'inputmode="numeric"', $html );
-		$this->assertStringContainsString( 'maxlength="6"', $html );
-		$this->assertStringContainsString( 'name="' . Acesso::CAMPO_NONCE . '" value="' . Acesso::nonce_verificar() . '"', $html );
-		$this->assertNotSame( '', Acesso::nonce_verificar() );
-		$this->assertStringContainsString( 'name="agenda_passo" value="verificar"', $html );
+		$this->assertSame( 0, get_current_user_id() );
+		$this->assertStringContainsString( 'name="agenda_passo" value="pedir"', $this->html() );
 	}
 
 	/** Normaliza o que varia por pedido (nonce, e-mail digitado) para comparar telas. */
@@ -344,27 +323,26 @@ class TestLogin extends AgendaTestCase {
 		return (string) preg_replace( '/name="' . Acesso::CAMPO_NONCE . '" value="[^"]*"/', 'name="nonce" value="N"', $html );
 	}
 
-	public function test_mensagem_generica_igual_para_todos(): void {
-		$org    = Fabrica::organizador();
+	public function test_equipe_e_bloqueado_nao_entram_com_email(): void {
 		$editor = (int) self::factory()->user->create( [ 'role' => 'editor' ] );
 		$bloq   = Fabrica::organizador();
 		update_user_meta( $bloq, 'agenda_bloqueado', 1 );
-		$emails = [
-			$this->email_de( $org ),
-			$this->email_de( $editor ),
-			$this->email_de( $bloq ),
-			'desconhecido' . wp_generate_password( 5, false, false ) . '@example.org',
-		];
-		$telas = [];
-		foreach ( $emails as $email ) {
-			unset( $_COOKIE[ Acesso::COOKIE ] );
-			$this->assertNull( $this->pedir_pela_tela( strtolower( $email ) ) );
-			$telas[] = $this->normalizar( $this->html(), strtolower( $email ) );
+		foreach ( [ $editor, $bloq ] as $id ) {
+			wp_set_current_user( 0 );
+			$this->assertNull( $this->pedir_pela_tela( $this->email_de( $id ) ) );
+			$this->assertSame( 0, get_current_user_id() );
+			$this->assertStringContainsString( 'não pode entrar por aqui', $this->html() );
 		}
-		$this->assertStringContainsString( 'Se o e-mail existir, enviamos um código', $telas[0] );
-		$this->assertSame( $telas[0], $telas[1], 'equipe' );
-		$this->assertSame( $telas[0], $telas[2], 'bloqueado' );
-		$this->assertSame( $telas[0], $telas[3], 'desconhecido' );
+		$this->assertSame( [], $this->emails() );
+	}
+
+	public function test_email_desconhecido_cria_conta_e_entra(): void {
+		$email = 'desconhecido' . strtolower( wp_generate_password( 5, false, false ) ) . '@example.org';
+		$this->assertNotNull( $this->entrar_pela_tela( $email ) );
+		$id = (int) get_user_by( 'email', $email )->ID;
+		$this->assertGreaterThan( 0, $id );
+		$this->assertSame( $id, get_current_user_id() );
+		$this->assertTrue( Organizador::e_so_organizador( $id ) );
 	}
 
 	public function test_erro_de_formato_volta_ao_passo_1(): void {
@@ -383,30 +361,10 @@ class TestLogin extends AgendaTestCase {
 		$this->assertStringContainsString( 'A página expirou', $this->html() );
 	}
 
-	public function test_codigo_errado_mostra_erro_e_continua_no_passo_2(): void {
-		$id    = Fabrica::organizador();
-		$email = $this->email_de( $id );
-		$this->pedir_pela_tela( $email );
-		$certo  = $this->ultimo_codigo();
-		$errado = '000000' === $certo ? '111111' : '000000';
-		$this->assertNull( $this->verificar_pela_tela( $email, $errado ) );
-		$html = $this->html();
-		$this->assertStringContainsString( 'Código inválido ou vencido', $html );
-		$this->assertStringContainsString( 'name="agenda_passo" value="verificar"', $html );
-		$this->assertSame( 0, get_current_user_id() );
-	}
-
 	public function test_email_nunca_na_url(): void {
 		$id    = Fabrica::organizador( [], false );
 		$email = $this->email_de( $id );
-		$this->pedir_pela_tela( $email );
-		$html = $this->html();
-		preg_match_all( '/(?:action|href)="([^"]*)"/', $html, $m );
-		foreach ( $m[1] as $url ) {
-			$this->assertStringNotContainsString( 'example.org', rawurldecode( html_entity_decode( $url ) ), $url );
-			$this->assertStringNotContainsString( '%40', $url, $url );
-		}
-		$destino = $this->verificar_pela_tela( $email, $this->ultimo_codigo() );
+		$destino = $this->entrar_pela_tela( $email );
 		$this->assertNotNull( $destino );
 		$this->assertStringNotContainsString( 'example.org', rawurldecode( $destino ) );
 		$this->assertStringNotContainsString( '%40', $destino );
@@ -432,6 +390,21 @@ class TestLogin extends AgendaTestCase {
 			$this->assertStringContainsString( 'value="' . $chave . '"', $html );
 		}
 		$this->assertMatchesRegularExpression( '/<input[^>]*name="aceite_privacidade"[^>]*required/', $html );
+	}
+
+	public function test_perfil_incompleto_nao_mostra_dados_ja_gravados(): void {
+		$id = Fabrica::organizador( [], false );
+		update_user_meta( $id, 'first_name', 'Nome Gravado Antes' );
+		update_user_meta( $id, 'agenda_whatsapp', '(19) 98765-4321' );
+		update_user_meta( $id, 'agenda_cidade', 'americana' );
+		$this->assertFalse( Organizador::perfil_completo( $id ) );
+		wp_set_current_user( $id );
+		$this->abrir();
+		$html = $this->html();
+		$this->assertStringContainsString( 'name="agenda_passo" value="perfil"', $html );
+		$this->assertStringNotContainsString( 'Nome Gravado Antes', $html );
+		$this->assertStringNotContainsString( '98765-4321', $html );
+		$this->assertStringNotContainsString( 'selected', $html, 'cidade não vem marcada' );
 	}
 
 	public function test_aviso_de_privacidade_vem_do_filtro(): void {
@@ -579,10 +552,8 @@ class TestLogin extends AgendaTestCase {
 	public function test_cookie_do_fluxo_perdido_volta_ao_passo_1(): void {
 		$id    = Fabrica::organizador();
 		$email = $this->email_de( $id );
-		$this->pedir_pela_tela( $email );
-		$codigo = $this->ultimo_codigo();
-		unset( $_COOKIE[ Acesso::COOKIE ] ); // o navegador perdeu o cookie do fluxo
-		$this->assertNull( $this->enviar( [ 'agenda_passo' => 'verificar', 'email' => $email, 'codigo' => $codigo, Acesso::CAMPO_NONCE => 'x' ] ) );
+		unset( $_COOKIE[ Acesso::COOKIE ] ); // POST antigo do passo do código (fora de uso), sem o cookie do fluxo
+		$this->assertNull( $this->enviar( [ 'agenda_passo' => 'verificar', 'email' => $email, 'codigo' => '123456', Acesso::CAMPO_NONCE => 'x' ] ) );
 		$html = $this->html();
 		$this->assertStringContainsString( 'name="agenda_passo" value="pedir"', $html );
 		$this->assertStringContainsString( 'A página expirou', $html );
@@ -628,13 +599,10 @@ class TestLogin extends AgendaTestCase {
 			$this->assertStringContainsString( '/agenda/entrar/', (string) $this->destino );
 		}
 
-		// 1. Pede o código.
+		// 1-2. Entra só com o e-mail (volta preservada), sem e-mail de código.
 		$this->abrir( '/agenda/enviar/' );
-		$this->assertNull( $this->pedir_pela_tela( $email ) );
-		$this->assertCount( 1, $this->emails() );
-		$this->assertSame( [ $email ], $this->emails()[0]['to'] );
-		// 2. Digita o código (volta preservada).
-		$destino = $this->verificar_pela_tela( $email, $this->ultimo_codigo(), '/agenda/enviar/' );
+		$destino = $this->entrar_pela_tela( $email, '/agenda/enviar/' );
+		$this->assertSame( [], $this->emails() );
 		$id      = get_current_user_id();
 		$this->assertGreaterThan( 0, $id );
 		$this->assertTrue( Organizador::e_so_organizador( $id ) );

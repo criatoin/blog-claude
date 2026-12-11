@@ -40,7 +40,69 @@ final class Acesso {
 	/** @var array<int,true> Usuários cujo código foi verificado nesta requisição (entrar() só aceita estes, uma vez). */
 	private static array $provados = [];
 
-	// --- Pedido do código --------------------------------------------------
+	// --- Entrada direta (sem código) ---------------------------------------
+
+	private const ENTRADAS_IP = 20; // entradas diretas por IP por hora
+
+	/**
+	 * Entra só com o e-mail, sem código (decisão do Danillo em 11/12/2026: o código travava quem queria divulgar).
+	 * Cria a conta se não existir. Conta da equipe e conta bloqueada NUNCA entram por aqui. Todo evento enviado
+	 * continua nascendo `pending` e passa pela curadoria; o organizador só mexe no que ainda não foi aprovado.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function entrar_direto( string $email, string $ip ) {
+		$email = self::normalizar_email( $email );
+		if ( '' === $email ) {
+			return new \WP_Error( 'agenda_acesso_email', __( 'Informe um e-mail válido.', 'agenda-maisblog' ) );
+		}
+		if ( ! Limite::consumir( 'acesso_di:' . self::resumo( 'ip', self::ip_valido( $ip ) ), self::ENTRADAS_IP, HOUR_IN_SECONDS ) ) {
+			return self::erro_limite();
+		}
+		$uid = Trava::executar(
+			'acesso_conta:' . substr( self::resumo( 'email', $email ), 0, 32 ),
+			static function () use ( $email ): int {
+				if ( Organizador::e_conta_da_equipe( $email ) ) {
+					return -1;
+				}
+				$usuario = get_user_by( 'email', $email );
+				if ( ! $usuario ) {
+					$criado = Organizador::criar_novo( $email );
+					if ( is_wp_error( $criado ) && 'agenda_conta_existe' !== $criado->get_error_code() ) {
+						return 0;
+					}
+					$usuario = get_user_by( 'email', $email );
+				}
+				if ( ! $usuario ) {
+					return 0;
+				}
+				return self::pode_entrar( (int) $usuario->ID ) ? (int) $usuario->ID : -1;
+			}
+		);
+		if ( -1 === $uid ) {
+			return new \WP_Error( 'agenda_acesso_recusado', __( 'Este e-mail não pode entrar por aqui. Se for uma conta da equipe, use o login do painel; se não, fale com a equipe.', 'agenda-maisblog' ) );
+		}
+		if ( ! is_int( $uid ) || $uid <= 0 ) {
+			return self::erro_limite();
+		}
+		self::$provados[ $uid ] = true;
+		return self::entrar( $uid );
+	}
+
+	/**
+	 * POST do formulário "entrar com e-mail". Recebe o $_POST cru (com barras do WP).
+	 *
+	 * @return true|\WP_Error
+	 */
+	public static function receber_entrada( array $post ) {
+		$post = wp_unslash( $post );
+		if ( ! self::nonce_ok( $post, 'agenda_acesso_pedir' ) ) {
+			return self::erro_nonce();
+		}
+		return self::entrar_direto( self::texto( $post, 'email' ), Limite::ip() );
+	}
+
+	// --- Pedido do código (fora de uso desde 11/12/2026; mantido para voltar, se preciso) ---
 
 	/**
 	 * Pede um código. A resposta de sucesso é sempre a mesma, exista ou não o e-mail e seja de quem for.
