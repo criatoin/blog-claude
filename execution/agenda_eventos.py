@@ -485,7 +485,8 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
 
     eventos = extrair_eventos(texto, fatos)
     if eventos is None:
-        return _finalizar(email_id, assunto, {**out, "erros": ["extração de eventos falhou"]})
+        out = {**out, "erros": ["extração de eventos falhou"]}
+        return out if dry_run else _finalizar(email_id, assunto, out)
     aceitos, recusados = filtrar(eventos, hoje)
     out["aceitos"] = len(aceitos)
     out["recusados"] = [{"titulo": r.get("titulo", ""), "motivo_recusa": r.get("motivo_recusa", "")}
