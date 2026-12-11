@@ -73,3 +73,10 @@
 - Não mudar configurações de outros plugins sem autorização.
 - Não aprovar nem recusar eventos em produção sem o Danillo.
 - Tokens nunca vão para commit.
+
+## Registro 044: agenda automática a partir dos releases (11/12/2026)
+- **Plugin 0.3.16 em produção.** Término opcional: sem fim, a ocorrência vai até 00:00 do dia seguinte e o site mostra só o início. Rotas `POST /wp-json/agenda/v1/importar`, `importar/{id}/publicar` e `importar/{id}/descartar` (cap `agenda_curar`). Backup: `/home/u670065603/backups-agenda/plugin-0.3.15-pre044-20261211-175820/`. As versões 0.3.13 a 0.3.15 vieram de outra sessão (login por e-mail, resumo do evento).
+- **Bot no Coolify:** a branch `main` está no commit `daaa2ff`, com redeploy feito em 11/12. Um passo novo no `run_releases.py`, logo depois de `extrair_fatos`, lê os eventos do release com IA, filtra por código, cria um rascunho na agenda e manda o card no Telegram com [Publicar na agenda] e [Descartar].
+- **Regras e operação:** ver `directives/release-to-agenda.md`.
+- **Branches:** `feature/agenda-maisblog` no GitHub está em `e938728`, com o plugin e o pipeline juntos. A `main` recebeu só o pipeline, por cherry-pick.
+- **Pendente:** validar a primeira rodada real do cron, que roda em dias úteis das 8h às 18h. Nos releases de 11/12, conferir se aparecem cards duplicados dos 4 eventos cadastrados à mão (6661 a 6664). Se aparecerem, é só descartar.
