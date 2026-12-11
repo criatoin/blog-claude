@@ -74,9 +74,81 @@
 - Não aprovar nem recusar eventos em produção sem o Danillo.
 - Tokens nunca vão para commit.
 
-## Registro 044: agenda automática a partir dos releases (11/12/2026)
-- **Plugin 0.3.16 em produção.** Término opcional: sem fim, a ocorrência vai até 00:00 do dia seguinte e o site mostra só o início. Rotas `POST /wp-json/agenda/v1/importar`, `importar/{id}/publicar` e `importar/{id}/descartar` (cap `agenda_curar`). Backup: `/home/u670065603/backups-agenda/plugin-0.3.15-pre044-20261211-175820/`. As versões 0.3.13 a 0.3.15 vieram de outra sessão (login por e-mail, resumo do evento).
-- **Bot no Coolify:** a branch `main` está no commit `daaa2ff`, com redeploy feito em 11/12. Um passo novo no `run_releases.py`, logo depois de `extrair_fatos`, lê os eventos do release com IA, filtra por código, cria um rascunho na agenda e manda o card no Telegram com [Publicar na agenda] e [Descartar].
-- **Regras e operação:** ver `directives/release-to-agenda.md`.
-- **Branches:** `feature/agenda-maisblog` no GitHub está em `e938728`, com o plugin e o pipeline juntos. A `main` recebeu só o pipeline, por cherry-pick.
-- **Pendente:** validar a primeira rodada real do cron, que roda em dias úteis das 8h às 18h. Nos releases de 11/12, conferir se aparecem cards duplicados dos 4 eventos cadastrados à mão (6661 a 6664). Se aparecerem, é só descartar.
+## Registro 044: agenda automática a partir dos releases (11/12/2026, fim do dia)
+
+**Em uma frase:** cada release que chega por e-mail vira, sozinho, um rascunho na agenda e um card no Telegram com [Publicar na agenda] / [Descartar]. Nada vai ao ar sem o clique do Danillo.
+
+### O que foi feito hoje (11/12)
+1. **0.3.12 (manhã):**
+   - formulário de repetição mais claro ("Qual semana", dicas por tipo, pares lado a lado);
+   - saiu o bloco "Como calcular" de `/agenda/como-divulgar/`;
+   - foi corrigido o espaçamento De/Até.
+2. **Lançamento:** item "Agenda" no menu do cabeçalho (menu 46, item 6658). Foram publicados à mão 4 eventos gratuitos tirados de releases, com aprovação do Danillo:
+   - 6661 Show solidário de Natal;
+   - 6662 Exposição Carolina Maria de Jesus;
+   - 6663 Mostra "Caminhos da Cultura";
+   - 6664 Trem Iluminado.
+   Também foram criados 2 locais: 6659 Praça Comendador Müller e 6660 Museu da Imigração.
+3. **0.3.13 a 0.3.15:** feitas por outra sessão (login só com e-mail, resumo do evento).
+4. **0.3.16, a agenda automática:** desenho em `docs/superpowers/specs/2026-12-11-agenda-automatica-releases-design.md` e plano em `docs/superpowers/plans/2026-12-11-agenda-automatica-releases.md`. A execução foi feita em 8 etapas pelo Sonnet, com revisão em cada uma e uma revisão final do Opus.
+
+### Como funciona
+- **Plugin (site):**
+  - **Término opcional:** sem término, a ocorrência vai até 00:00 do dia seguinte e o site mostra só o início.
+  - **Rotas novas:** `POST /wp-json/agenda/v1/importar`, `importar/{id}/publicar` e `importar/{id}/descartar`, protegidas pela cap `agenda_curar`.
+  - **Repetição do mesmo release:** a mesma `chave` não duplica o evento.
+  - **Falha de validação:** não deixa lixo no site.
+  - **Local:** é casado pelo nome normalizado na cidade; se não existe, é criado.
+- **Pipeline (bot):**
+  - O passo novo fica em `run_releases.py`, logo depois de `extrair_fatos`.
+  - A IA extrai os eventos (1 chamada por release) e o código decide: só gratuito, só as 3 cidades, sem política (programas da Prefeitura podem entrar), com data, início e local.
+  - Preço não informado entra com alerta.
+  - Release sem foto não entra; chega um aviso para cadastrar pelo painel.
+  - O controle por e-mail fica em `.tmp/agenda_processados.json`, com no máximo 3 tentativas em `.tmp/agenda_tentativas.json`.
+  - Os cards ficam em `.tmp/pending_agenda.json`.
+  - Detalhes: `directives/release-to-agenda.md`.
+
+### Onde está cada coisa
+- **Produção (site):** plugin 0.3.16. Backup de antes: `/home/u670065603/backups-agenda/plugin-0.3.15-pre044-20261211-175820/`.
+- **Produção (bot):** o Coolify `blog-telegram-bot` builda a branch **`main`**, que está no commit `daaa2ff`. O redeploy foi feito às 17h de 11/12 e o bot subiu sem erro.
+- **GitHub:**
+  - a `main` recebeu só os commits do pipeline (cherry-pick);
+  - a `feature/agenda-maisblog` tem o plugin e o pipeline juntos, mais o trabalho da outra sessão.
+- **Pasta local:** a branch está atrás do GitHub e tem mudanças sem commit da outra sessão (`EventoVista.php`, `TestSeoAgenda.php`, `.gitignore`). Fazer `git pull` só depois que ela terminar.
+- **Testes:** plugin com 1031 OK; Python da `main` com 189 OK.
+
+### Decisões tomadas no caminho
+- **Versão 0.3.16:** a outra sessão já tinha publicado a 0.3.15. Em produção foi trocado só o número no arquivo principal.
+- **Evento descartado não volta:** não gera card de novo e, se alguém tentar publicá-lo, a resposta é "já foi descartado".
+- **Bloqueio político:** "partido" solto saiu da lista, porque barrava "Partido Alto" (samba). Ficaram "partido político" e "filiação partidária".
+- **Preço recusado:** R$, pago, inteira, meia-entrada.
+- **Preço aceito:** gratuito, grátis, livre, entrada franca, "Valor: gratuito" e "gratuito, retirada de ingressos".
+- **Término esquisito:** "22h às 19h" vira "término não informado"; "22h às 2h" vale; término igual ao início é descartado.
+- **Card perdido:** um rascunho sem card ganha o card na rodada seguinte.
+- **Autorização:** os botões da agenda só respondem ao chat do Danillo.
+- **Erros do site:**
+  - senha ou permissão errada (401/403), instabilidade e 5xx: tenta de novo, até 3 vezes;
+  - outras recusas: viram aviso no Telegram e o e-mail é dado como tratado.
+- **Teste real:** fica para a próxima rodada do cron em produção, e não um teste local. Os cards de um teste local ficariam fora do alcance do bot.
+
+### Erros encontrados e corrigidos antes de ir ao ar
+- **Caminho dos cards pendentes:** era relativo à pasta de execução. O cron e o bot rodam em pastas diferentes, então todo clique daria "já processado". Hoje o caminho é ancorado no projeto.
+- **Evento só com rua, sem nome do local:** o site recusava. Hoje o nome vira "rua, número".
+- **Limpeza do site para não administradores:** a Guarda bloqueava. Hoje a limpeza usa o filtro `agenda_maisblog_permitir_exclusao`.
+- **SystemExit do Telegram:** sem `TELEGRAM_CHAT_ID`, podia derrubar o cron. Hoje é capturado.
+
+### Pendências
+1. **Segunda-feira, 8h (primeira rodada real; o cron roda em dias úteis das 8h às 18h):**
+   - conferir se chegam os cards e se os botões funcionam;
+   - se vier card repetido dos 4 eventos cadastrados à mão, descartar.
+2. **Opcional:** rodar o pipeline uma vez dentro do container para validar antes. Exige o ok do Danillo.
+3. **Pontos menores conhecidos:**
+   - foto reenviada a cada nova tentativa (no máximo 2 órfãs na mídia);
+   - aviso de recusa que pode repetir até 3 vezes;
+   - corrida rara no arquivo de cards entre o cron e um clique.
+4. **Itens que já estavam pendentes:**
+   - sitemap do AIOSEO (precisa de autorização);
+   - curadores;
+   - juntar `feature/agenda-maisblog` na `main`;
+   - Carnaval SBO quando sair o horário.
+5. **Outra sessão:** fazer o commit do `EventoVista.php` que está em produção.
