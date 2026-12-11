@@ -82,7 +82,7 @@ def _cidade_slug(c) -> str | None:
     return CIDADES.get(_norm(c))
 
 
-_PAGO_RE = re.compile(r"(?<![a-z0-9])(?:pago|paga|pagos|pagas|valor|valores|inteira|meia entrada)(?![a-z0-9])")
+_PAGO_RE = re.compile(r"(?<![a-z0-9])(?:pago|paga|pagos|pagas|inteira|meia entrada)(?![a-z0-9])")
 _GRATIS_RE = re.compile(r"(?<![a-z0-9])(?:gratuito|gratuita|gratuitos|gratuitas|gratis|livre|entrada franca|franca)(?![a-z0-9])")
 _NAO_INFO = {"", "nao informado", "none", "null"}
 
