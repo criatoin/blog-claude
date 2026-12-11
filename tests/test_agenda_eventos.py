@@ -217,3 +217,18 @@ def test_avulsas_sem_fim_so_alerta_quando_falta():
     d = [{"data": "2026-12-12", "hora_inicio": "10:00", "hora_fim": "12:00"}]
     ok, _ = um(tipo="avulsas", datas=d, hora_fim="")
     assert ok[0]["alertas"] == []
+
+
+def test_preco_gratuito_com_condicoes_aceito():
+    for p in ("gratuito (retirar 2 ingressos)", "entrada franca, 1kg de alimento", "Gratuito, sujeito a lotação"):
+        ok, _ = um(preco=p)
+        assert ok and ok[0]["alertas"] == [], p
+
+
+def test_preco_misto_ou_ambiguo_recusado():
+    ok, rec = um(preco="Gratuito para crianças, R$ 20 adultos")
+    assert ok == [] and rec[0]["motivo_recusa"] == "evento pago"
+    ok, rec = um(preco="Ingressos a 30")
+    assert ok == [] and rec[0]["motivo_recusa"] == "preço ambíguo"
+    ok, rec = um(preco="talvez")
+    assert rec[0]["motivo_recusa"] == "preço não reconhecido"
