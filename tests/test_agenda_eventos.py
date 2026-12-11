@@ -544,7 +544,7 @@ def test_4xx_do_site_recusa_marca_e_avisa(monkeypatch, tmp_path):
 
 
 def test_5xx_e_status_zero_nao_marcam(monkeypatch, tmp_path):
-    for st in (500, 0, 429, 401, 403):
+    for st in (500, 0, 429, 408, 401, 403):
         f = Fakes(monkeypatch, tmp_path, [ev()],
                   importar=lambda p, st=st: {"ok": False, "status": st, "message": "x"})
         r = rodar(f, email={**EMAIL, "id": f"e{st}"})
@@ -591,3 +591,13 @@ def test_caminhos_ancorados_na_raiz_do_projeto():
     raiz = Path(__file__).resolve().parent.parent
     assert ae.PROCESSADOS_FILE == raiz / ".tmp" / "agenda_processados.json"
     assert ae.TENTATIVAS_FILE == raiz / ".tmp" / "agenda_tentativas.json"
+
+
+def test_dry_run_com_falha_da_ia_nao_grava_nem_avisa(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, None)
+    for _ in range(4):
+        r = rodar(f, dry_run=True)
+        assert r["erros"] == ["extração de eventos falhou"]
+    assert not (tmp_path / "agenda_tentativas.json").exists()
+    assert not (tmp_path / "agenda_processados.json").exists()
+    assert f.textos == []
