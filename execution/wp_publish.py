@@ -8,6 +8,7 @@ Uso:
     python execution/wp_publish.py upload-image --image-path .tmp/img.webp --title "Alt text"
     python execution/wp_publish.py find --slug meu-post | --search "termo"
     python execution/wp_publish.py set-featured --post-id 123 --image-path .tmp/img.webp
+    python execution/wp_publish.py agenda-importar --data '{"titulo": "..."}' | agenda-publicar --id N | agenda-descartar --id N
 
 Saída: JSON para stdout
 """
@@ -255,6 +256,40 @@ def set_seo(post_id: int, title: str, description: str, keyphrase: str = "") -> 
     return {"post_id": post_id, "seo_gravado": ok, "title": title, "description": description, "keyphrase": keyphrase}
 
 
+def _agenda_post(path: str, payload: dict | None = None) -> dict:
+    """POST numa rota agenda/v1. Nunca levanta: erro vira {'ok': False, 'status', 'message'}."""
+    wp_url, auth = get_config()
+    try:
+        resp = requests.post(f"{wp_url}/wp-json/agenda/v1/{path}", json=payload or {}, auth=auth)
+    except requests.RequestException as e:
+        return {"ok": False, "status": 0, "message": str(e)}
+    try:
+        body = resp.json()
+    except Exception:
+        body = None
+    if not resp.ok:
+        message = body.get("message") if isinstance(body, dict) and body.get("message") else resp.text
+        return {"ok": False, "status": resp.status_code, "message": message}
+    result = dict(body) if isinstance(body, dict) else {"data": body}
+    result["ok"] = True
+    return result
+
+
+def agenda_importar(payload: dict) -> dict:
+    """Cria (ou localiza) um evento da agenda vindo de release, em rascunho."""
+    return _agenda_post("importar", payload)
+
+
+def agenda_publicar(evento_id: int) -> dict:
+    """Publica um evento da agenda importado de release."""
+    return _agenda_post(f"importar/{int(evento_id)}/publicar")
+
+
+def agenda_descartar(evento_id: int) -> dict:
+    """Descarta (lixeira) um evento da agenda importado de release."""
+    return _agenda_post(f"importar/{int(evento_id)}/descartar")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gerencia posts no WordPress via REST API")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -297,9 +332,26 @@ def main() -> None:
     p_seo.add_argument("--description", required=True)
     p_seo.add_argument("--keyphrase", default="")
 
+    # agenda
+    p_ai = subparsers.add_parser("agenda-importar", help="Importa evento da agenda (JSON)")
+    p_ai.add_argument("--data", required=True, help="Payload JSON do evento")
+    p_ap = subparsers.add_parser("agenda-publicar", help="Publica evento da agenda")
+    p_ap.add_argument("--id", type=int, required=True)
+    p_ad = subparsers.add_parser("agenda-descartar", help="Descarta evento da agenda")
+    p_ad.add_argument("--id", type=int, required=True)
+
     args = parser.parse_args()
 
-    if args.command == "set-seo":
+    if args.command == "agenda-importar":
+        try:
+            result = agenda_importar(json.loads(args.data))
+        except json.JSONDecodeError as e:
+            result = {"ok": False, "status": 0, "message": f"--data nao e JSON valido: {e}"}
+    elif args.command == "agenda-publicar":
+        result = agenda_publicar(args.id)
+    elif args.command == "agenda-descartar":
+        result = agenda_descartar(args.id)
+    elif args.command == "set-seo":
         result = set_seo(args.post_id, args.title, args.description, args.keyphrase)
     elif args.command == "create":
         tag_names = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
