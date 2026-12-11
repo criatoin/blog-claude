@@ -153,6 +153,27 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     print(f"[run_releases]   1/7 Extraindo fatos...", file=sys.stderr)
     fatos = extrair_fatos(body_text)
 
+    # 1b. Agenda: eventos gratuitos do release viram rascunhos + card (nunca derruba o pipeline)
+    try:
+        import agenda_eventos
+        from datetime import date as _date
+        ag = agenda_eventos.processar_release(
+            email, body_text, fatos, _date.today(),
+            capa=lambda: _pipeline_imagem(email, f"agenda-{email_id}")["cover_path"],
+            dry_run=dry_run,
+        )
+        if ag.get("pulado"):
+            print("[run_releases]   Agenda: já processada, pulando.", file=sys.stderr)
+        else:
+            print(f"[run_releases]   Agenda: {ag['aceitos']} aceito(s), {ag['cards']} card(s), "
+                  f"{len(ag['recusados'])} recusado(s)", file=sys.stderr)
+            for r in ag["recusados"]:
+                print(f"[run_releases]     recusado: {r['titulo']} ({r['motivo_recusa']})", file=sys.stderr)
+            for er in ag["erros"]:
+                print(f"[run_releases]     erro agenda: {er}", file=sys.stderr)
+    except Exception as e:
+        print(f"[run_releases]   Agenda falhou (seguindo): {e}", file=sys.stderr)
+
     # 2. Avalia relevância
     print(f"[run_releases]   2/7 Avaliando relevância...", file=sys.stderr)
     avaliacao = avaliar_relevancia(body_text, fatos)

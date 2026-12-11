@@ -241,3 +241,206 @@ def test_preco_com_rotulo_valor():
     assert ok == [] and rec[0]["motivo_recusa"] == "evento pago"
     ok, rec = um(preco="Valor a definir")
     assert ok == [] and rec[0]["motivo_recusa"] == "preço não reconhecido"
+
+
+# ---------------------------------------------------------------- Task 6: processar_release
+import ast
+import json as _json
+
+
+class Fakes:
+    """Troca site, Telegram e IA por falsos que registram as chamadas."""
+
+    def __init__(self, monkeypatch, tmp_path, eventos, importar=None, upload=None):
+        self.importados, self.cards, self.textos, self.uploads, self.extracoes = [], [], [], [], []
+        self.importar = importar or (lambda p: {
+            "ok": True, "id": 7, "novo": True, "status": "draft", "local_id": 3,
+            "local_novo": False, "edit_url": "http://x/edit", "preview_url": "http://x/prev"})
+
+        def _imp(p):
+            self.importados.append(p)
+            return self.importar(p)
+
+        def _up(path, title=""):
+            self.uploads.append(path)
+            if upload:
+                return upload(path)
+            return {"media_id": 99, "url": "u"}
+
+        def _ext(texto, fatos):
+            self.extracoes.append(texto)
+            return eventos
+
+        monkeypatch.setattr(ae, "extrair_eventos", _ext)
+        monkeypatch.setattr(ae.wp_publish, "agenda_importar", _imp)
+        monkeypatch.setattr(ae.wp_publish, "upload_image", _up)
+        monkeypatch.setattr(ae.telegram_notify, "cmd_send_agenda",
+                            lambda d, foto="": self.cards.append((d, foto)) or {"ok": True})
+        monkeypatch.setattr(ae.telegram_notify, "cmd_send_text",
+                            lambda m: self.textos.append(m) or {"ok": True})
+        monkeypatch.setattr(ae, "PROCESSADOS_FILE", tmp_path / "agenda_processados.json")
+
+
+EMAIL = {"id": "e1", "sender": "Prefeitura <a@b.com>", "subject": "Programação de dezembro"}
+
+
+def rodar(f, capa=lambda: "capa.jpg", dry_run=False, email=EMAIL):
+    return ae.processar_release(email, "texto", {}, HOJE, capa=capa, dry_run=dry_run)
+
+
+def test_processar_cria_e_manda_card(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()])
+    r = rodar(f)
+    assert (r["aceitos"], r["cards"], r["erros"]) == (1, 1, [])
+    p = f.importados[0]
+    assert p["cidade"] == "americana" and p["capa_id"] == 99 and p["chave"]
+    assert p["fonte"] == "Prefeitura <a@b.com> | Programação de dezembro"
+    assert p["local"] == {"nome": "Teatro", "rua": "Rua A", "numero": "10", "bairro": "Centro"}
+    dados, foto = f.cards[0]
+    assert foto == "capa.jpg" and dados["evento_id"] == 7
+    assert dados["quando"] == "qui 17/12, 22h às 19h"
+    assert dados["onde"] == "Teatro, Rua A 10"
+    assert dados["cidade_nome"] == "Americana" and dados["categoria_nome"] == "Show"
+    assert dados["assunto_release"] == "Programação de dezembro"
+
+
+def test_card_so_quando_novo(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "draft"})
+    r = rodar(f)
+    assert r["aceitos"] == 1 and r["cards"] == 0 and f.cards == []
+
+
+def test_local_novo_vira_alerta(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()], importar=lambda p: {
+        "ok": True, "id": 7, "novo": True, "local_novo": True, "edit_url": "", "preview_url": ""})
+    rodar(f)
+    assert "local novo cadastrado" in f.cards[0][0]["alertas"]
+
+
+def test_capa_chamada_uma_vez_para_varios_eventos(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev(titulo="A"), ev(titulo="B")])
+    chamadas = []
+    r = rodar(f, capa=lambda: chamadas.append(1) or "capa.jpg")
+    assert len(chamadas) == 1 and r["cards"] == 2 and len(f.uploads) == 1
+
+
+def test_capa_nao_chamada_sem_aceitos(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev(preco="pago")])
+    chamadas = []
+    r = rodar(f, capa=lambda: chamadas.append(1) or "c.jpg")
+    assert chamadas == [] and r["aceitos"] == 0
+    assert r["recusados"][0]["motivo_recusa"] == "evento pago"
+
+
+def test_sem_foto_avisa_e_nao_importa(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev(titulo="Show <b>")])
+    r = rodar(f, capa=lambda: "")
+    assert f.importados == [] and r["cards"] == 0 and r["erros"] == []
+    assert len(f.textos) == 1
+    assert "sem foto" in f.textos[0] and "Show &lt;b&gt;" in f.textos[0]
+    assert "Programação de dezembro" in f.textos[0] and "—" not in f.textos[0]
+    # aviso enviado: o email conta como processado
+    assert "e1" in _json.loads((tmp_path / "agenda_processados.json").read_text())
+
+
+def test_erro_no_site_nao_levanta(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": False, "status": 500, "message": "boom"})
+    r = rodar(f)
+    assert r["cards"] == 0 and len(r["erros"]) == 1 and "boom" in r["erros"][0]
+
+
+def test_upload_que_sai_do_processo_vira_erro(monkeypatch, tmp_path):
+    def up(path):
+        raise SystemExit(1)
+    f = Fakes(monkeypatch, tmp_path, [ev()], upload=up)
+    r = rodar(f)
+    assert len(r["erros"]) == 1 and f.importados == []
+
+
+def test_dry_run_nao_chama_site(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()])
+    r = rodar(f, dry_run=True)
+    assert r["aceitos"] == 1 and r["cards"] == 0
+    assert f.importados == [] and f.cards == [] and f.textos == [] and f.uploads == []
+    assert not (tmp_path / "agenda_processados.json").exists()
+
+
+def test_email_ja_processado_nao_chama_ia(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()])
+    (tmp_path / "agenda_processados.json").write_text('["e1"]')
+    r = rodar(f)
+    assert r == {"aceitos": 0, "cards": 0, "recusados": [], "erros": [], "pulado": True}
+    assert f.extracoes == []
+    rodar(f, dry_run=True)  # dry_run ignora o arquivo
+    assert len(f.extracoes) == 1
+
+
+def test_erro_nao_marca_email(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": False, "status": 500, "message": "x"})
+    rodar(f)
+    assert not (tmp_path / "agenda_processados.json").exists()
+    f2 = Fakes(monkeypatch, tmp_path, [ev()])
+    rodar(f2)
+    assert "e1" in _json.loads((tmp_path / "agenda_processados.json").read_text())
+
+
+def test_processados_limitado_a_500(monkeypatch, tmp_path):
+    Fakes(monkeypatch, tmp_path, [])
+    ae._marcar_processado("antigo")
+    for i in range(505):
+        ae._marcar_processado(f"id{i}")
+    ids = _json.loads((tmp_path / "agenda_processados.json").read_text())
+    assert len(ids) == 500 and ids[-1] == "id504" and "antigo" not in ids
+
+
+def _regra_quando(**r):
+    return ae._quando(r)
+
+
+def test_quando_formatos():
+    q = ae._quando
+    assert q({"tipo": "unico", "data": "2026-12-17", "hora_inicio": "22:00", "hora_fim": ""}) == "qui 17/12, 22h"
+    assert q({"tipo": "unico", "data": "2026-12-17", "hora_inicio": "18:00", "hora_fim": "22:30"}) == "qui 17/12, 18h às 22h30"
+    assert q({"tipo": "semanal", "dias": [1, 2, 3, 4, 5], "de": "2026-12-11", "ate": "2026-12-18",
+              "hora_inicio": "09:00", "hora_fim": "17:00"}) == "seg a sex, 9h às 17h, até 18/12"
+    assert q({"tipo": "semanal", "dias": [2, 4, 6], "de": "2026-12-11", "ate": "2026-12-18",
+              "hora_inicio": "09:00", "hora_fim": ""}) == "ter, qui e sáb, 9h, até 18/12"
+    assert q({"tipo": "mensal", "ordem": 1, "dia_semana": 5, "de": "2026-12-11", "ate": "2027-06-30",
+              "hora_inicio": "19:00", "hora_fim": ""}) == "toda 1ª sexta, 19h, até 30/06"
+    datas = [{"data": f"2026-12-{d}", "hora_inicio": "20:00", "hora_fim": ""} for d in (14, 15, 16, 17, 18)]
+    assert q({"tipo": "avulsas", "datas": datas}) == "seg 14/12, 20h; ter 15/12, 20h; qua 16/12, 20h e mais 2 datas"
+
+
+# --- run_releases: a agenda nunca derruba o pipeline
+def test_run_releases_segue_se_agenda_explode(monkeypatch):
+    src = Path(__file__).parent.parent / "execution" / "run_releases.py"
+    tree = ast.parse(src.read_text(encoding="utf-8"))
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "processar_email")
+    chamadas = []
+    ed = types.ModuleType("editorial")
+    ed.extrair_fatos = lambda t: {"k": 1}
+    ed.avaliar_relevancia = lambda t, f: chamadas.append("relevancia") or {"relevante": False, "motivo_aprovacao_ou_descarte": "x"}
+    for n in ("extract_editorial_hierarchy", "gerar_arte_com_validacao", "gerar_legenda",
+              "validate_instagram_output_against_hierarchy"):
+        setattr(ed, n, None)
+    stubs = {"editorial": ed}
+    for name, attrs in {"editorial_checagem": ("checar_e_corrigir", "resumo_telegram"),
+                        "text_guard": ("limpar_texto",), "agenda_release": ("eh_agenda", "montar_post_agenda"),
+                        "seo_fields": ("montar_seo",), "fact_check": ()}.items():
+        m = types.ModuleType(name)
+        for a in attrs:
+            setattr(m, a, None)
+        stubs[name] = m
+    for k, v in stubs.items():
+        monkeypatch.setitem(sys.modules, k, v)
+
+    def explode(*a, **k):
+        raise RuntimeError("agenda quebrou")
+    monkeypatch.setattr(ae, "processar_release", explode)
+    ns = {"sys": sys, "json": _json, "_load_processed": lambda: set(), "_pipeline_imagem": lambda *a, **k: {"cover_path": ""}}
+    exec(compile(ast.Module([fn], []), str(src), "exec"), ns)
+    r = ns["processar_email"]({"id": "z", "subject": "s", "body_text": "t"}, dry_run=True)
+    assert chamadas == ["relevancia"] and r["relevante"] is False
