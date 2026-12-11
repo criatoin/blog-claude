@@ -8,6 +8,7 @@ O formato de `regra` espelha wordpress/agenda-maisblog/includes/Recorrencia.php
 """
 import hashlib
 import json
+import os
 import re
 import unicodedata
 from datetime import date, datetime
@@ -114,8 +115,8 @@ def _hora(s) -> str:
     return s if _HORA.match(s) else ""
 
 
-def extrair_eventos(texto_release: str, fatos: dict) -> list[dict]:
-    """Uma chamada de IA. Devolve a lista crua de eventos; [] se a IA falhar."""
+def extrair_eventos(texto_release: str, fatos: dict) -> list[dict] | None:
+    """Uma chamada de IA. Lista crua de eventos; [] se não há eventos; None se a IA falhou."""
     hoje = date.today().isoformat()
     system = (
         "Você extrai eventos de um release de imprensa para uma agenda cultural. "
@@ -139,17 +140,24 @@ def extrair_eventos(texto_release: str, fatos: dict) -> list[dict]:
         r = llm_call_json(system, user, max_tokens=4096)
     except Exception as e:  # IA indisponível não pode derrubar o pipeline
         print(f"[agenda_eventos] extração falhou: {e}")
-        return []
+        return None
     if isinstance(r, dict):
-        r = r.get("eventos", [])
-    return [e for e in r if isinstance(e, dict)] if isinstance(r, list) else []
+        r = r.get("eventos")
+    if not isinstance(r, list):
+        return None
+    return [e for e in r if isinstance(e, dict)]
+
+
+def _fim_plausivel(hi: str, hf: str) -> str:
+    """Fim anterior ao início só é aceito se vira a noite (até 06:00); senão é erro provável da IA."""
+    return "" if hf and hf < hi and hf > "06:00" else hf
 
 
 def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
     """Monta a regra no formato do plugin. Devolve (regra, motivo_recusa)."""
     tipo = e.get("tipo")
     hi = _hora(e.get("hora_inicio"))
-    hf = _hora(e.get("hora_fim"))
+    hf = _fim_plausivel(hi, _hora(e.get("hora_fim")))
 
     if tipo == "avulsas":
         linhas = []
@@ -160,8 +168,9 @@ def _regra(e: dict, hoje: date) -> tuple[dict | None, str]:
             dd, dhi = _data(d.get("data")), _hora(d.get("hora_inicio")) or hi
             if dd is None or not dhi or dd < hoje:
                 continue
+            dhf = _hora(d.get("hora_fim")) or ("" if d.get("hora_fim") else _hora(e.get("hora_fim")))
             linhas.append({"data": dd.isoformat(), "hora_inicio": dhi,
-                           "hora_fim": _hora(d.get("hora_fim")) or ("" if d.get("hora_fim") else hf)})
+                           "hora_fim": _fim_plausivel(dhi, dhf)})
         if not linhas:
             return None, "nenhuma data futura com horário"
         if len(linhas) > MAX_AVULSAS:
@@ -348,6 +357,17 @@ def _onde(e: dict) -> str:
     return ", ".join(x for x in (nome, end) if x)
 
 
+def _card_pendente(r: dict) -> bool:
+    """Importação repetida de rascunho que nunca ganhou card (card falhou na rodada anterior)."""
+    if r.get("status") != "draft" or r.get("id") is None:
+        return False
+    try:
+        pend = telegram_notify._load_pending_agenda()
+        return not any(isinstance(v, dict) and v.get("evento_id") == int(r["id"]) for v in pend.values())
+    except (Exception, SystemExit):
+        return False
+
+
 def _ler_processados() -> list[str]:
     try:
         ids = json.loads(PROCESSADOS_FILE.read_text(encoding="utf-8"))
@@ -359,7 +379,9 @@ def _ler_processados() -> list[str]:
 def _marcar_processado(email_id: str) -> None:
     ids = [i for i in _ler_processados() if i != email_id] + [email_id]
     PROCESSADOS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PROCESSADOS_FILE.write_text(json.dumps(ids[-500:], ensure_ascii=False), encoding="utf-8")
+    tmp = PROCESSADOS_FILE.with_name(PROCESSADOS_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(ids[-500:], ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, PROCESSADOS_FILE)
 
 
 def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
@@ -376,7 +398,10 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
     if not dry_run and email_id in _ler_processados():
         return {**out, "pulado": True}
 
-    aceitos, recusados = filtrar(extrair_eventos(texto, fatos), hoje)
+    eventos = extrair_eventos(texto, fatos)
+    if eventos is None:
+        return {**out, "erros": ["extração de eventos falhou"]}
+    aceitos, recusados = filtrar(eventos, hoje)
     out["aceitos"] = len(aceitos)
     out["recusados"] = [{"titulo": r.get("titulo", ""), "motivo_recusa": r.get("motivo_recusa", "")}
                         for r in recusados]
@@ -405,7 +430,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
                     telegram_notify.cmd_send_text(
                         f"📷 Evento para a agenda sem foto: {_html(titulo)} "
                         f"(release: {_html(assunto)}). Para entrar, cadastre pelo painel.")
-                except Exception as e:
+                except (Exception, SystemExit) as e:
                     out["erros"].append(f"aviso sem foto falhou ({titulo}): {e}")
                 continue
             if capa_id is None:
@@ -422,7 +447,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
             if not r.get("ok"):
                 out["erros"].append(f"importar '{titulo}' falhou: {r.get('message', r.get('status'))}")
                 continue
-            if not r.get("novo"):
+            if not r.get("novo") and not _card_pendente(r):
                 continue
             alertas = list(ev_.get("alertas", []))
             if r.get("local_novo"):
@@ -439,7 +464,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
                     out["cards"] += 1
                 else:
                     out["erros"].append(f"card '{titulo}' falhou")
-            except Exception as e:
+            except (Exception, SystemExit) as e:
                 out["erros"].append(f"card '{titulo}' falhou: {e}")
 
     if not out["erros"]:

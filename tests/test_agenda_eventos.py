@@ -25,7 +25,7 @@ def ev(**kw):
         "cidade": "Americana", "local_nome": "Teatro", "local_rua": "Rua A",
         "local_numero": "10", "local_bairro": "Centro", "preco": "gratuito",
         "categoria": "show", "tema_ok": True, "politico": False, "motivo": "",
-        "tipo": "unico", "data": "2026-12-17", "hora_inicio": "22:00", "hora_fim": "19:00",
+        "tipo": "unico", "data": "2026-12-17", "hora_inicio": "20:00", "hora_fim": "22:00",
     }
     base.update(kw)
     return base
@@ -39,7 +39,7 @@ def um(**kw):
 def test_gratuito_futuro_aceito():
     ok, rec = um()
     assert rec == [] and len(ok) == 1
-    assert ok[0]["regra"] == {"tipo": "unico", "data": "2026-12-17", "hora_inicio": "22:00", "hora_fim": "19:00"}
+    assert ok[0]["regra"] == {"tipo": "unico", "data": "2026-12-17", "hora_inicio": "20:00", "hora_fim": "22:00"}
     assert ok[0]["alertas"] == [] and ok[0]["cidade"] == "americana"
 
 
@@ -110,7 +110,7 @@ def test_serie_com_inicio_passado_comeca_hoje():
 def test_mensal_regra_formato_plugin():
     ok, _ = um(tipo="mensal", ordem=1, dia_semana=6, de="2026-12-12", ate="2027-03-01")
     r = ok[0]["regra"]
-    assert r["tipo"] == "mensal" and r["ordem"] == 1 and r["dia_semana"] == 6 and r["hora_fim"] == "19:00"
+    assert r["tipo"] == "mensal" and r["ordem"] == 1 and r["dia_semana"] == 6 and r["hora_fim"] == "22:00"
 
 
 def test_serie_acima_de_12_meses_recusada():
@@ -159,11 +159,15 @@ def test_extrair_eventos_usa_resposta_da_ia(monkeypatch):
     assert len(r) == 1 and r[0]["titulo"] == "Show de jazz" and len(chamadas) == 1
 
 
-def test_extrair_eventos_ia_falha_devolve_vazio(monkeypatch):
+def test_extrair_eventos_ia_falha_devolve_none(monkeypatch):
     def falso(*a, **k):
         raise RuntimeError("falhou")
 
     monkeypatch.setattr(ae, "llm_call_json", falso)
+    assert ae.extrair_eventos("x", {}) is None
+    monkeypatch.setattr(ae, "llm_call_json", lambda *a, **k: "lixo")
+    assert ae.extrair_eventos("x", {}) is None
+    monkeypatch.setattr(ae, "llm_call_json", lambda *a, **k: {"eventos": []})
     assert ae.extrair_eventos("x", {}) == []
 
 
@@ -298,7 +302,7 @@ def test_processar_cria_e_manda_card(monkeypatch, tmp_path):
     assert p["local"] == {"nome": "Teatro", "rua": "Rua A", "numero": "10", "bairro": "Centro"}
     dados, foto = f.cards[0]
     assert foto == "capa.jpg" and dados["evento_id"] == 7
-    assert dados["quando"] == "qui 17/12, 22h às 19h"
+    assert dados["quando"] == "qui 17/12, 20h às 22h"
     assert dados["onde"] == "Teatro, Rua A 10"
     assert dados["cidade_nome"] == "Americana" and dados["categoria_nome"] == "Show"
     assert dados["assunto_release"] == "Programação de dezembro"
@@ -307,6 +311,8 @@ def test_processar_cria_e_manda_card(monkeypatch, tmp_path):
 def test_card_so_quando_novo(monkeypatch, tmp_path):
     f = Fakes(monkeypatch, tmp_path, [ev()],
               importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "draft"})
+    monkeypatch.setattr(ae.telegram_notify, "_load_pending_agenda",
+                        lambda: {"55": {"evento_id": 7, "titulo": "x"}})
     r = rodar(f)
     assert r["aceitos"] == 1 and r["cards"] == 0 and f.cards == []
 
@@ -444,3 +450,49 @@ def test_run_releases_segue_se_agenda_explode(monkeypatch):
     exec(compile(ast.Module([fn], []), str(src), "exec"), ns)
     r = ns["processar_email"]({"id": "z", "subject": "s", "body_text": "t"}, dry_run=True)
     assert chamadas == ["relevancia"] and r["relevante"] is False
+
+
+def test_rascunho_sem_card_reenvia_card(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()],
+              importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "draft"})
+    monkeypatch.setattr(ae.telegram_notify, "_load_pending_agenda", lambda: {})
+    r = rodar(f)
+    assert r["cards"] == 1 and f.cards[0][0]["evento_id"] == 7
+    # publicado (nao rascunho) nunca ganha card
+    f2 = Fakes(monkeypatch, tmp_path, [ev()],
+               importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "publish"})
+    assert rodar(f2)["cards"] == 0
+
+
+def test_falha_da_ia_nao_marca_email(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, None)
+    r = rodar(f)
+    assert r["erros"] == ["extração de eventos falhou"] and r["aceitos"] == 0
+    assert not (tmp_path / "agenda_processados.json").exists()
+    f2 = Fakes(monkeypatch, tmp_path, [])  # sem eventos de verdade: marca
+    assert rodar(f2)["erros"] == []
+    assert (tmp_path / "agenda_processados.json").exists()
+
+
+def test_systemexit_no_card_vira_erro(monkeypatch, tmp_path):
+    f = Fakes(monkeypatch, tmp_path, [ev()])
+
+    def sai(d, foto=""):
+        raise SystemExit(1)
+    monkeypatch.setattr(ae.telegram_notify, "cmd_send_agenda", sai)
+    r = rodar(f)
+    assert len(r["erros"]) == 1 and r["cards"] == 0
+    assert not (tmp_path / "agenda_processados.json").exists()
+
+
+def test_fim_antes_do_inicio():
+    ok, _ = um(hora_inicio="22:00", hora_fim="02:00")
+    assert ok[0]["regra"]["hora_fim"] == "02:00" and "término não informado" not in ok[0]["alertas"]
+    ok, _ = um(hora_inicio="22:00", hora_fim="19:00")
+    assert ok[0]["regra"]["hora_fim"] == ""
+    assert ok[0]["alertas"].count("término não informado") == 1
+    ok, _ = um(tipo="avulsas", hora_inicio="20:00", hora_fim="",
+               datas=[{"data": "2026-12-17", "hora_inicio": "22:00", "hora_fim": "19:00"},
+                      {"data": "2026-12-18", "hora_inicio": "22:00", "hora_fim": "01:00"}])
+    d = ok[0]["regra"]["datas"]
+    assert d[0]["hora_fim"] == "" and d[1]["hora_fim"] == "01:00"
