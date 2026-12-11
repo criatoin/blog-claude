@@ -34,8 +34,8 @@ final class TestDivulgar extends AgendaTestCase {
 		foreach ( [ 'R$ 40', 'R$ 80', 'R$ 120' ] as $v ) {
 			$this->assertStringContainsString( '<span class="agenda-divulgar__valor">' . $v . '</span>', $html, $v );
 		}
-		// 3 exemplos dos cartões (40→40, 40→80, 40→120) = 6 valores; "Como calcular" = 1 no texto + 3 nas colunas.
-		$this->assertSame( 10, substr_count( $html, '<span class="agenda-divulgar__valor">' ) );
+		// 3 exemplos dos cartões (40→40, 40→80, 40→120) = 6 valores (o bloco "Como calcular" saiu na 0.3.12).
+		$this->assertSame( 6, substr_count( $html, '<span class="agenda-divulgar__valor">' ) );
 		$this->assertStringContainsString( '<p class="agenda-divulgar__exemplo">Ex.: ingresso de <span class="agenda-divulgar__valor">R$ 40</span> → <span class="agenda-divulgar__valor">R$ 120</span></p>', $html );
 	}
 
@@ -56,11 +56,15 @@ final class TestDivulgar extends AgendaTestCase {
 		foreach ( [ 'Grátis', '1 ingresso', '2 ingressos', '3 ingressos', 'inteira', 'R$ 40', 'R$ 80', 'R$ 120', 'Ex.: ingresso de R$ 40 → R$ 80', 'Ex.: ingresso de R$ 40 → R$ 120', 'Como funciona', 'dados por e-mail', 'Mais visibilidade', 'Precisa mudar, cancelar algo ou tem dúvida?' ] as $t ) {
 			$this->assertStringContainsString( $t, $texto, $t );
 		}
-		foreach ( [ 'Envie', 'Revisão', 'Pagamento', 'No ar', 'Exemplo com ingresso de R$ 40', 'Evento pago', 'Destaque na cidade', 'Destaque na região', 'O valor é sempre o da entrada inteira do seu evento.' ] as $t ) {
+		foreach ( [ 'Envie', 'Revisão', 'Pagamento', 'No ar', 'Evento pago', 'Destaque na cidade', 'Destaque na região' ] as $t ) {
 			$this->assertStringContainsString( $t, $texto, $t );
 		}
+		// "Como calcular" confundia o valor com os cartões: removido (0.3.12).
+		foreach ( [ 'Como calcular', 'Exemplo com ingresso de R$ 40', 'O valor é sempre o da entrada inteira do seu evento.' ] as $t ) {
+			$this->assertStringNotContainsString( $t, $texto, $t );
+		}
 		$this->assertSame( 4, substr_count( $html, 'class="agenda-divulgar__passo"' ) );
-		$this->assertSame( 3, substr_count( $html, 'class="agenda-divulgar__coluna"' ) );
+		$this->assertSame( 0, substr_count( $html, 'class="agenda-divulgar__coluna"' ) );
 		$this->assertStringContainsString( esc_url( Links::enviar() ), $html );
 		$this->assertStringContainsString( 'agenda-contato', $html );
 		$this->assertStringNotContainsString( 'wa.me', $html );

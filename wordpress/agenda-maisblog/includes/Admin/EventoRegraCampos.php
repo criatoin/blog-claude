@@ -18,7 +18,16 @@ final class EventoRegraCampos {
 
 	private const DIAS = [ 1 => 'Segunda', 2 => 'Terça', 3 => 'Quarta', 4 => 'Quinta', 5 => 'Sexta', 6 => 'Sábado', 7 => 'Domingo' ];
 
-	private const ORDENS = [ 1 => 'primeira', 2 => 'segunda', 3 => 'terceira', 4 => 'quarta', -1 => 'última' ];
+	// Ordinal em número ("1ª") para não confundir "segunda"/"quarta" do mês com segunda-feira/quarta-feira.
+	private const ORDENS = [ 1 => '1ª do mês', 2 => '2ª do mês', 3 => '3ª do mês', 4 => '4ª do mês', -1 => 'Última do mês' ];
+
+	/** Resumo de cada tipo de repetição (aparece embaixo do seletor; o script mostra só o do tipo escolhido). */
+	private const DICAS = [
+		'unico'   => 'O evento acontece num dia só.',
+		'semanal' => 'Mesmo horário em dias fixos da semana. Ex.: toda terça e quinta, de março a junho.',
+		'mensal'  => 'Uma vez por mês, sempre no mesmo dia da semana. Ex.: toda 1ª sexta ou toda última sexta do mês.',
+		'avulsas' => 'Datas sem um padrão fixo (até 20), cada uma com o seu horário.',
+	];
 
 	public const LINHAS_AVULSAS = 10;
 
@@ -81,6 +90,11 @@ final class EventoRegraCampos {
 					<?php endforeach; ?>
 				</select>
 			</p>
+			<p class="agenda-regra__dica">
+				<?php foreach ( self::DICAS as $valor => $dica ) : ?>
+					<span data-tipos="<?php echo esc_attr( $valor ); ?>"><?php echo esc_html( $dica ); ?></span>
+				<?php endforeach; ?>
+			</p>
 
 			<p data-tipos="unico">
 				<label for="agenda-regra-data"><?php esc_html_e( 'Data', 'agenda-maisblog' ); ?></label>
@@ -88,9 +102,9 @@ final class EventoRegraCampos {
 			</p>
 
 			<p data-tipos="semanal mensal">
-				<label for="agenda-regra-de"><?php esc_html_e( 'De', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-de"><?php esc_html_e( 'A partir de', 'agenda-maisblog' ); ?></label>
 				<input type="date" id="agenda-regra-de" name="agenda[regra][de]" value="<?php echo esc_attr( $v( 'de' ) ); ?>">
-				<label for="agenda-regra-ate"><?php esc_html_e( 'Até (no máximo 12 meses)', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-ate"><?php esc_html_e( 'Até (no máximo 12 meses depois)', 'agenda-maisblog' ); ?></label>
 				<input type="date" id="agenda-regra-ate" name="agenda[regra][ate]" value="<?php echo esc_attr( $v( 'ate' ) ); ?>">
 			</p>
 
@@ -105,7 +119,7 @@ final class EventoRegraCampos {
 			</fieldset>
 
 			<p data-tipos="mensal">
-				<label for="agenda-regra-ordem"><?php esc_html_e( 'Qual', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-ordem"><?php esc_html_e( 'Qual semana', 'agenda-maisblog' ); ?></label>
 				<select id="agenda-regra-ordem" name="agenda[regra][ordem]">
 					<?php foreach ( self::ORDENS as $n => $nome ) : ?>
 						<option value="<?php echo esc_attr( (string) $n ); ?>" <?php selected( (int) $v( 'ordem' ), $n ); ?>><?php echo esc_html( $nome ); ?></option>
@@ -120,11 +134,12 @@ final class EventoRegraCampos {
 			</p>
 
 			<p data-tipos="unico semanal mensal">
-				<label for="agenda-regra-hi"><?php esc_html_e( 'Início', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-hi"><?php esc_html_e( 'Começa às', 'agenda-maisblog' ); ?></label>
 				<input type="time" id="agenda-regra-hi" name="agenda[regra][hora_inicio]" value="<?php echo esc_attr( $v( 'hora_inicio' ) ); ?>">
-				<label for="agenda-regra-hf"><?php esc_html_e( 'Fim', 'agenda-maisblog' ); ?></label>
+				<label for="agenda-regra-hf"><?php esc_html_e( 'Termina às', 'agenda-maisblog' ); ?></label>
 				<input type="time" id="agenda-regra-hf" name="agenda[regra][hora_fim]" value="<?php echo esc_attr( $v( 'hora_fim' ) ); ?>">
 			</p>
+			<p class="agenda-regra__dica" data-tipos="unico semanal mensal"><?php esc_html_e( 'Se termina depois da meia-noite, é só colocar o horário (ex.: 02:00): entendemos que é no dia seguinte.', 'agenda-maisblog' ); ?></p>
 
 			<fieldset data-tipos="avulsas">
 				<legend><?php esc_html_e( 'Datas avulsas (até 20; deixe em branco as linhas que não usar)', 'agenda-maisblog' ); ?></legend>

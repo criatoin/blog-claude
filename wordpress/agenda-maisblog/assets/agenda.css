@@ -379,6 +379,17 @@ body.agenda-sem-rolagem { overflow: hidden; }
 .agenda .agenda-form__grupo .agenda-form__grupo > legend::before, .agenda .agenda-regra fieldset > legend::before { content: none; }
 .agenda .agenda-regra > div, .agenda .agenda-regra > p { margin: 0 0 var(--agenda-esp-3); }
 .agenda .agenda-regra [hidden] { display: none; }
+/* Resumo do que preencher (embaixo do seletor de repetição e dos horários) */
+.agenda .agenda-regra > .agenda-regra__dica { margin: -8px 0 var(--agenda-esp-3); font-size: .875rem; line-height: 1.45; color: var(--agenda-mudo); }
+/* Pares de campos no mesmo parágrafo (A partir de/Até, Qual semana/Dia da semana, Começa/Termina):
+   empilhados no celular com respiro entre eles; lado a lado a partir de 520px. */
+.agenda .agenda-regra > p > input + label, .agenda .agenda-regra > p > select + label { margin-top: var(--agenda-esp-3); }
+@media (min-width: 520px) {
+	.agenda .agenda-regra > p[data-tipos="semanal mensal"]:not([hidden]), .agenda .agenda-regra > p[data-tipos="mensal"]:not([hidden]), .agenda .agenda-regra > p[data-tipos="unico semanal mensal"]:not([hidden]) {
+		display: grid; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: minmax(0, 1fr); gap: 0 var(--agenda-esp-3); align-items: end;
+	}
+	.agenda .agenda-regra > p > input + label, .agenda .agenda-regra > p > select + label { margin-top: 0; }
+}
 .agenda-form__linha { display: grid; gap: 0 var(--agenda-esp-3); }
 .agenda-form--enviar > .agenda-form__form > .agenda-form__campo--caixa { margin: 0 0 var(--agenda-esp-3); padding: 0 var(--agenda-esp-2); }
 @media (min-width: 640px) {
@@ -430,14 +441,6 @@ body.agenda-sem-rolagem { overflow: hidden; }
 .agenda-divulgar__inclui li { position: relative; margin: 0 0 6px; padding-left: 1.5rem; }
 .agenda-divulgar__inclui li::before { content: "\2713"; position: absolute; left: 0; font-weight: 700; color: var(--agenda-roxo); }
 .agenda-divulgar__cartao--destaque .agenda-divulgar__inclui li::before { color: var(--agenda-lima); }
-.agenda-divulgar__calculo { margin: 0 0 var(--agenda-esp-4); padding: 20px var(--agenda-esp-4) var(--agenda-esp-3); background: var(--agenda-fundo); border: 1px solid var(--agenda-linha); border-radius: 16px; }
-.agenda-divulgar__calculo .agenda-divulgar__subtitulo { margin-bottom: var(--agenda-esp-1); }
-.agenda-divulgar__calculo-exemplo { margin: 0 0 var(--agenda-esp-3); font-size: 1rem; color: var(--agenda-mudo); }
-.agenda-divulgar__colunas { display: grid; gap: var(--agenda-esp-2); grid-template-columns: 1fr; margin: 0; padding: 0; list-style: none; }
-.agenda-divulgar__coluna { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--agenda-esp-3); border-radius: var(--agenda-raio); background: var(--agenda-fundo-suave); text-align: center; }
-.agenda-divulgar__coluna-nome { font-size: .9375rem; font-weight: 600; color: var(--agenda-grafite); }
-.agenda-divulgar__coluna-valor { font-size: 2rem; line-height: 1.15; font-weight: 700; color: var(--agenda-roxo); }
-.agenda-divulgar__calculo-nota { margin: var(--agenda-esp-3) 0 0; font-size: .8125rem; color: var(--agenda-mudo); }
 .agenda-divulgar__subtitulo { margin: 0 0 var(--agenda-esp-3); font-size: 1.25rem; font-weight: 700; color: var(--agenda-grafite); }
 .agenda-divulgar__passos { display: grid; gap: var(--agenda-esp-3); grid-template-columns: 1fr; margin: 0 0 var(--agenda-esp-4); padding: 0; list-style: none; counter-reset: passo; font-size: 1rem; }
 .agenda-divulgar__passo { position: relative; display: flex; align-items: flex-start; gap: 14px; margin: 0; padding: 20px; background: var(--agenda-fundo-suave); border-radius: 16px; counter-increment: passo; }
@@ -454,7 +457,6 @@ body.agenda-sem-rolagem { overflow: hidden; }
 	.agenda-divulgar__passos { grid-template-columns: repeat(2, 1fr); }
 }
 @media (min-width: 768px) {
-	.agenda-divulgar__colunas { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 1024px) {
 	.agenda-divulgar__cartoes { grid-template-columns: repeat(4, 1fr); }
