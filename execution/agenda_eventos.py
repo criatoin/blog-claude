@@ -11,8 +11,14 @@ import json
 import re
 import unicodedata
 from datetime import date, datetime
+from html import escape as _html
+from pathlib import Path
 
+import telegram_notify
+import wp_publish
 from llm_call import llm_call_json
+
+PROCESSADOS_FILE = Path(__file__).parent.parent / ".tmp" / "agenda_processados.json"
 
 CIDADES = {
     "americana": "americana",
@@ -263,3 +269,179 @@ def chave(email_id: str, evento: dict) -> str:
         primeira = min([d for d in datas if d], default="")
     base = f"{email_id}|{_norm(evento.get('titulo'))}|{primeira}"
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- orquestração
+
+CIDADE_NOME = {
+    "americana": "Americana",
+    "santa-barbara-doeste": "Santa Bárbara d'Oeste",
+    "nova-odessa": "Nova Odessa",
+}
+_DIA_CURTO = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+_DIA_LONGO = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+def _categoria_nome(slug: str) -> str:
+    return "Curso e oficina" if slug == "curso-oficina" else str(slug).capitalize()
+
+
+def _h(s: str) -> str:
+    """'22:00' -> '22h'; '09:30' -> '9h30'."""
+    hh, mm = str(s).split(":")
+    return f"{int(hh)}h" if mm == "00" else f"{int(hh)}h{mm}"
+
+
+def _horas(inicio: str, fim: str) -> str:
+    return f"{_h(inicio)} às {_h(fim)}" if fim else _h(inicio)
+
+
+def _dm(iso: str) -> str:
+    d = _data(iso)
+    return d.strftime("%d/%m") if d else str(iso)
+
+
+def _dia_data(iso: str) -> str:
+    d = _data(iso)
+    return f"{_DIA_CURTO[d.weekday()]} {d.strftime('%d/%m')}" if d else str(iso)
+
+
+def _lista_dias(dias: list[int]) -> str:
+    nomes = [_DIA_CURTO[d - 1] for d in dias]
+    if len(dias) >= 3 and dias == list(range(dias[0], dias[-1] + 1)):
+        return f"{nomes[0]} a {nomes[-1]}"
+    if len(nomes) == 1:
+        return nomes[0]
+    return ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def _quando(regra: dict) -> str:
+    """Texto legível em pt-BR montado por código (nunca pela IA)."""
+    tipo = regra.get("tipo")
+    if tipo == "unico":
+        return f"{_dia_data(regra['data'])}, {_horas(regra['hora_inicio'], regra.get('hora_fim', ''))}"
+    if tipo == "semanal":
+        return (f"{_lista_dias(regra['dias'])}, "
+                f"{_horas(regra['hora_inicio'], regra.get('hora_fim', ''))}, até {_dm(regra['ate'])}")
+    if tipo == "mensal":
+        ds, ordem = regra["dia_semana"], regra["ordem"]
+        masc = ds >= 6
+        pos = "último" if ordem == -1 and masc else "última" if ordem == -1 else f"{ordem}{'º' if masc else 'ª'}"
+        return (f"{'todo' if masc else 'toda'} {pos} {_DIA_LONGO[ds - 1]}, "
+                f"{_horas(regra['hora_inicio'], regra.get('hora_fim', ''))}, até {_dm(regra['ate'])}")
+    if tipo == "avulsas":
+        datas = regra["datas"]
+        txt = "; ".join(f"{_dia_data(d['data'])}, {_horas(d['hora_inicio'], d.get('hora_fim', ''))}"
+                        for d in datas[:3])
+        resto = len(datas) - 3
+        if resto > 0:
+            txt += f" e mais {resto} {'data' if resto == 1 else 'datas'}"
+        return txt
+    return ""
+
+
+def _onde(e: dict) -> str:
+    nome = str(e.get("local_nome") or "").strip()
+    rua = str(e.get("local_rua") or "").strip()
+    num = str(e.get("local_numero") or "").strip()
+    end = f"{rua} {num}".strip()
+    return ", ".join(x for x in (nome, end) if x)
+
+
+def _ler_processados() -> list[str]:
+    try:
+        ids = json.loads(PROCESSADOS_FILE.read_text(encoding="utf-8"))
+        return [str(i) for i in ids] if isinstance(ids, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _marcar_processado(email_id: str) -> None:
+    ids = [i for i in _ler_processados() if i != email_id] + [email_id]
+    PROCESSADOS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PROCESSADOS_FILE.write_text(json.dumps(ids[-500:], ensure_ascii=False), encoding="utf-8")
+
+
+def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
+                      capa, dry_run: bool = False) -> dict:
+    """Release -> eventos gratuitos -> rascunhos na agenda + card de aprovação no Telegram.
+
+    `capa` é chamada no máximo uma vez (só se houver aceito) e devolve o caminho da foto ou ''.
+    Nunca levanta por falha de site/Telegram: problemas vão para `erros`.
+    """
+    email_id = str(email.get("id", "?"))
+    assunto = email.get("subject", "")
+    out = {"aceitos": 0, "cards": 0, "recusados": [], "erros": []}
+
+    if not dry_run and email_id in _ler_processados():
+        return {**out, "pulado": True}
+
+    aceitos, recusados = filtrar(extrair_eventos(texto, fatos), hoje)
+    out["aceitos"] = len(aceitos)
+    out["recusados"] = [{"titulo": r.get("titulo", ""), "motivo_recusa": r.get("motivo_recusa", "")}
+                        for r in recusados]
+    if dry_run:
+        return out
+
+    if aceitos:
+        try:
+            foto = capa() or ""
+        except Exception as e:
+            print(f"[agenda_eventos] capa falhou: {e}")
+            foto = ""
+        capa_id = None
+        if foto:
+            try:
+                capa_id = wp_publish.upload_image(foto, title=aceitos[0].get("titulo", "")).get("media_id")
+            except (Exception, SystemExit) as e:  # upload_image pode dar sys.exit
+                out["erros"].append(f"upload da capa falhou: {e}")
+            if capa_id is None and not out["erros"]:
+                out["erros"].append("upload da capa sem media_id")
+
+        for ev_ in aceitos:
+            titulo = ev_.get("titulo", "")
+            if not foto:
+                try:
+                    telegram_notify.cmd_send_text(
+                        f"📷 Evento para a agenda sem foto: {_html(titulo)} "
+                        f"(release: {_html(assunto)}). Para entrar, cadastre pelo painel.")
+                except Exception as e:
+                    out["erros"].append(f"aviso sem foto falhou ({titulo}): {e}")
+                continue
+            if capa_id is None:
+                continue
+            payload = {
+                "titulo": titulo, "descricao": ev_.get("descricao", ""),
+                "cidade": ev_["cidade"], "categoria": ev_["categoria"],
+                "local": {"nome": ev_.get("local_nome", ""), "rua": ev_.get("local_rua", ""),
+                          "numero": ev_.get("local_numero", ""), "bairro": ev_.get("local_bairro", "")},
+                "regra": ev_["regra"], "capa_id": capa_id, "chave": chave(email_id, ev_),
+                "fonte": f"{email.get('sender', '')} | {assunto}",
+            }
+            r = wp_publish.agenda_importar(payload)
+            if not r.get("ok"):
+                out["erros"].append(f"importar '{titulo}' falhou: {r.get('message', r.get('status'))}")
+                continue
+            if not r.get("novo"):
+                continue
+            alertas = list(ev_.get("alertas", []))
+            if r.get("local_novo"):
+                alertas.append("local novo cadastrado")
+            try:
+                c = telegram_notify.cmd_send_agenda({
+                    "evento_id": r["id"], "titulo": titulo, "quando": _quando(ev_["regra"]),
+                    "onde": _onde(ev_), "cidade_nome": CIDADE_NOME.get(ev_["cidade"], ev_["cidade"]),
+                    "categoria_nome": _categoria_nome(ev_["categoria"]),
+                    "edit_url": r.get("edit_url", ""), "preview_url": r.get("preview_url", ""),
+                    "assunto_release": assunto, "alertas": alertas,
+                }, foto=foto)
+                if c.get("ok"):
+                    out["cards"] += 1
+                else:
+                    out["erros"].append(f"card '{titulo}' falhou")
+            except Exception as e:
+                out["erros"].append(f"card '{titulo}' falhou: {e}")
+
+    if not out["erros"]:
+        _marcar_processado(email_id)
+    return out
