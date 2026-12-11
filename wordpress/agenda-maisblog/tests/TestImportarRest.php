@@ -150,4 +150,57 @@ class TestImportarRest extends AgendaTestCase {
 		$this->assertSame( 'trash', get_post_status( $e['id'] ) );
 		$this->assertSame( 'publish', get_post_status( $e['local_id'] ) );
 	}
+
+	public function test_curador_sem_manage_options_invalido_nao_deixa_lixo(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'agenda_curador' ] ) );
+		$this->assertFalse( current_user_can( 'manage_options' ) );
+		$r = $this->chamar( '/importar', $this->corpo( [ 'regra' => $this->regra( [ 'dias' => [] ] ) ] ) );
+		$this->assertSame( 422, $r->get_status() );
+		$this->assertSame( 0, $this->total( 'agenda_evento' ) );
+		$this->assertSame( 0, $this->total( 'agenda_local' ) );
+		$this->assertSame( 201, $this->chamar( '/importar', $this->corpo() )->get_status() );
+	}
+
+	public function test_chave_de_evento_descartado_nao_reimporta(): void {
+		$d = $this->chamar( '/importar', $this->corpo() )->get_data();
+		$this->chamar( "/importar/{$d['id']}/descartar" );
+		$antes = $this->total( 'agenda_evento' );
+		$r     = $this->chamar( '/importar', $this->corpo() );
+		$this->assertSame( 200, $r->get_status() );
+		$this->assertFalse( $r->get_data()['novo'] );
+		$this->assertSame( 'trash', $r->get_data()['status'] );
+		$this->assertSame( $d['id'], $r->get_data()['id'] );
+		$this->assertSame( $antes, $this->total( 'agenda_evento' ) );
+	}
+
+	public function test_publicar_descartado_devolve_409(): void {
+		$d = $this->chamar( '/importar', $this->corpo() )->get_data();
+		$this->chamar( "/importar/{$d['id']}/descartar" );
+		$r = $this->chamar( "/importar/{$d['id']}/publicar" );
+		$this->assertSame( 409, $r->get_status() );
+		$this->assertSame( 'agenda_descartado', $r->get_data()['code'] );
+		$this->assertSame( 'trash', get_post_status( $d['id'] ) );
+	}
+
+	public function test_descartar_duas_vezes_e_idempotente(): void {
+		$d = $this->chamar( '/importar', $this->corpo() )->get_data();
+		$this->chamar( "/importar/{$d['id']}/descartar" );
+		$r = $this->chamar( "/importar/{$d['id']}/descartar" );
+		$this->assertSame( 200, $r->get_status() );
+		$this->assertSame( 'trash', $r->get_data()['status'] );
+	}
+
+	public function test_casa_local_exato_mesmo_com_mais_de_20_parecidos(): void {
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$l = wp_insert_post( [ 'post_type' => 'agenda_local', 'post_status' => 'draft', 'post_title' => "Bar do Jazz Extra $i" ] );
+			wp_set_object_terms( $l, [ 'americana' ], 'agenda_cidade' );
+			wp_update_post( [ 'ID' => $l, 'post_status' => 'publish' ] );
+		}
+		$alvo = wp_insert_post( [ 'post_type' => 'agenda_local', 'post_status' => 'draft', 'post_title' => 'Bar do Jazz' ] );
+		wp_set_object_terms( $alvo, [ 'americana' ], 'agenda_cidade' );
+		wp_update_post( [ 'ID' => $alvo, 'post_status' => 'publish' ] );
+		$d = $this->chamar( '/importar', $this->corpo() )->get_data();
+		$this->assertSame( $alvo, $d['local_id'] );
+		$this->assertFalse( $d['local_novo'] );
+	}
 }

@@ -2,7 +2,6 @@
 namespace MaisBlog\Agenda\Rest;
 
 use MaisBlog\Agenda\Admin\EventoMetabox;
-use MaisBlog\Agenda\Locais;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -44,7 +43,7 @@ final class Importar {
 		$ids = get_posts(
 			[
 				'post_type'     => 'agenda_evento',
-				'post_status'   => 'any',
+				'post_status'   => array_values( array_diff( get_post_stati(), [ 'auto-draft' ] ) ),
 				'meta_key'      => '_agenda_release_chave', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 				'meta_value'    => $chave, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 				'fields'        => 'ids',
@@ -61,6 +60,7 @@ final class Importar {
 			[
 				'id'          => $id,
 				'novo'        => $novo,
+				'status'      => (string) get_post_status( $id ),
 				'local_id'    => $local_id,
 				'local_novo'  => $local_novo,
 				'edit_url'    => (string) get_edit_post_link( $id, 'raw' ),
@@ -76,10 +76,19 @@ final class Importar {
 		if ( '' === $alvo ) {
 			return 0;
 		}
-		$nome_cidade = (string) ( get_term_by( 'slug', $cidade, 'agenda_cidade' )->name ?? '' );
-		foreach ( Locais::buscar( $alvo, 20 ) as $achado ) {
-			if ( self::normalizar_nome( $achado['nome'] ) === $alvo && $achado['cidade'] === $nome_cidade ) {
-				return (int) $achado['id'];
+		$ids = get_posts(
+			[
+				'post_type'     => 'agenda_local',
+				'post_status'   => 'publish',
+				'fields'        => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows' => true,
+				'tax_query'     => [ [ 'taxonomy' => 'agenda_cidade', 'field' => 'slug', 'terms' => [ $cidade ] ] ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			]
+		);
+		foreach ( $ids as $id ) {
+			if ( self::normalizar_nome( (string) get_the_title( (int) $id ) ) === $alvo && ! (int) get_post_meta( (int) $id, '_agenda_mesclado_em', true ) ) {
+				return (int) $id;
 			}
 		}
 		return 0;
@@ -96,18 +105,24 @@ final class Importar {
 		wp_set_object_terms( $id, [ $cidade ], 'agenda_cidade' );
 		wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		if ( 'publish' !== get_post_status( $id ) ) {
-			wp_delete_post( $id, true );
+			self::limpar( 0, (int) $id );
 			return 0;
 		}
 		return (int) $id;
 	}
 
+	/** Apaga de vez o que esta importação criou (a guarda de exclusão libera só durante a limpeza). */
 	private static function limpar( int $evento_id, int $local_novo_id ): void {
-		if ( $evento_id ) {
-			wp_delete_post( $evento_id, true );
-		}
-		if ( $local_novo_id ) {
-			wp_delete_post( $local_novo_id, true );
+		add_filter( 'agenda_maisblog_permitir_exclusao', '__return_true' );
+		try {
+			if ( $evento_id ) {
+				wp_delete_post( $evento_id, true );
+			}
+			if ( $local_novo_id ) {
+				wp_delete_post( $local_novo_id, true );
+			}
+		} finally {
+			remove_filter( 'agenda_maisblog_permitir_exclusao', '__return_true' );
 		}
 	}
 
@@ -165,7 +180,7 @@ final class Importar {
 		update_post_meta( $evento_id, '_agenda_fonte_texto', sanitize_text_field( (string) ( $p['fonte'] ?? '' ) ) );
 		$capa = absint( $p['capa_id'] ?? 0 );
 		if ( $capa && str_starts_with( (string) get_post_mime_type( $capa ), 'image/' ) ) {
-			update_post_meta( $evento_id, '_thumbnail_id', $capa ); // a valida��o do salvar() confere a imagem
+			update_post_meta( $evento_id, '_thumbnail_id', $capa ); // a validação do salvar() confere a imagem
 		}
 
 		$regra = is_array( $p['regra'] ?? null ) ? $p['regra'] : [];
@@ -202,6 +217,9 @@ final class Importar {
 		if ( is_wp_error( $id ) ) {
 			return $id;
 		}
+		if ( 'trash' === get_post_status( $id ) ) {
+			return self::erro( 'agenda_descartado', __( 'Este evento já foi descartado.', 'agenda-maisblog' ), 409 );
+		}
 		if ( 'publish' !== get_post_status( $id ) ) {
 			wp_update_post( [ 'ID' => $id, 'post_status' => 'publish' ] );
 		}
@@ -216,10 +234,11 @@ final class Importar {
 		if ( is_wp_error( $id ) ) {
 			return $id;
 		}
-		$local_id = (int) get_post_meta( $id, '_agenda_local_id', true );
-		if ( 'trash' !== get_post_status( $id ) ) {
-			wp_trash_post( $id );
+		if ( 'trash' === get_post_status( $id ) ) {
+			return new \WP_REST_Response( [ 'id' => $id, 'status' => 'trash' ], 200 );
 		}
+		$local_id = (int) get_post_meta( $id, '_agenda_local_id', true );
+		wp_trash_post( $id );
 		if ( $local_id && 'agenda_local' === get_post_type( $local_id ) && (int) get_post_meta( $local_id, '_agenda_criado_por_release', true ) === $id && ! self::local_em_uso( $local_id ) ) {
 			wp_trash_post( $local_id );
 		}
