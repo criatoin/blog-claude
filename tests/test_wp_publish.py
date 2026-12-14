@@ -65,3 +65,52 @@ def test_set_featured(monkeypatch, tmp_path):
     result = wp_publish.set_featured(42, str(img))
     assert captured["json"] == {"featured_media": 7}
     assert result == {"post_id": 42, "media_id": 7, "url": "https://exemplo.com/a.jpg"}
+
+
+# ─── recent (triagem de assunto repetido) e contagem de revisões ──────────
+
+class FakeRespH(FakeResp):
+    def __init__(self, payload, headers=None, ok=True, status=200):
+        super().__init__(payload)
+        self.headers = headers or {}
+        self.ok = ok
+        self.status_code = status
+
+
+def test_recent_posts_pagina_e_usa_titulo_raw(monkeypatch):
+    _setup_env(monkeypatch)
+    import wp_publish
+
+    paginas = {
+        1: [{"id": 1, "title": {"raw": "Um &amp; dois", "rendered": "Um &amp;amp; dois"}, "status": "draft",
+             "date": "2026-12-01T10:00:00", "link": "l1"}],
+        2: [{"id": 2, "title": {"rendered": "Dois"}, "status": "publish", "date": "2026-12-02T10:00:00", "link": "l2"}],
+    }
+    pedidos = []
+
+    def fake_get(url, params=None, auth=None):
+        pedidos.append(params)
+        return FakeRespH(paginas[params["page"]], {"X-WP-TotalPages": "2"})
+
+    monkeypatch.setattr(wp_publish.requests, "get", fake_get)
+    posts = wp_publish.recent_posts(60)
+    assert [p["id"] for p in posts] == [1, 2]
+    assert posts[0]["title"] == "Um &amp; dois" and posts[1]["title"] == "Dois"
+    assert pedidos[0]["status"] == "draft,publish,future" and pedidos[0]["context"] == "edit"
+    assert pedidos[0]["per_page"] == 100 and "after" in pedidos[0]
+
+
+def test_contar_revisoes(monkeypatch):
+    _setup_env(monkeypatch)
+    import wp_publish
+    monkeypatch.setattr(wp_publish.requests, "get",
+                        lambda url, params=None, auth=None, timeout=None: FakeRespH([], {"X-WP-Total": "3"}))
+    assert wp_publish.contar_revisoes(9) == 3
+    monkeypatch.setattr(wp_publish.requests, "get",
+                        lambda url, params=None, auth=None, timeout=None: FakeRespH([], ok=False, status=403))
+    assert wp_publish.contar_revisoes(9) is None
+
+    def boom(*a, **k):
+        raise RuntimeError("rede")
+    monkeypatch.setattr(wp_publish.requests, "get", boom)
+    assert wp_publish.contar_revisoes(9) is None

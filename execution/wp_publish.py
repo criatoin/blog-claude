@@ -7,6 +7,7 @@ Uso:
     python execution/wp_publish.py trash --post-id 123
     python execution/wp_publish.py upload-image --image-path .tmp/img.webp --title "Alt text"
     python execution/wp_publish.py find --slug meu-post | --search "termo"
+    python execution/wp_publish.py recent --days 60
     python execution/wp_publish.py set-featured --post-id 123 --image-path .tmp/img.webp
     python execution/wp_publish.py agenda-importar --data '{"titulo": "..."}' | agenda-publicar --id N | agenda-descartar --id N
 
@@ -217,6 +218,52 @@ def find_post(slug: str = "", search: str = "") -> dict:
     return {"exists": False, "post_id": None, "status": ""}
 
 
+def recent_posts(days: int = 60) -> list[dict]:
+    """
+    Posts recentes (draft, publish, future) dos últimos `days` dias, para a triagem de assunto repetido.
+    Só leitura (GET). Devolve [{id, title, status, date, link}] — title em texto puro.
+    """
+    from datetime import datetime, timedelta
+    wp_url, auth = get_config()
+    desde = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00")
+    posts: list[dict] = []
+    pagina = 1
+    while True:
+        resp = requests.get(
+            f"{wp_url}/wp-json/wp/v2/posts",
+            params={"status": "draft,publish,future", "after": desde, "per_page": 100, "page": pagina,
+                    "context": "edit", "orderby": "date", "order": "desc",
+                    "_fields": "id,title,status,date,link"},
+            auth=auth,
+        )
+        if resp.status_code == 400 and pagina > 1:   # página além do fim
+            break
+        lote = _check_response(resp)
+        for p in lote:
+            t = p.get("title") or {}
+            titulo = t.get("raw") or t.get("rendered") or "" if isinstance(t, dict) else str(t)
+            posts.append({"id": p["id"], "title": titulo, "status": p.get("status", ""),
+                          "date": p.get("date", ""), "link": p.get("link", "")})
+        total_paginas = int(resp.headers.get("X-WP-TotalPages", 1) or 1)
+        if pagina >= total_paginas or not lote:
+            break
+        pagina += 1
+    return posts
+
+
+def contar_revisoes(post_id: int) -> int | None:
+    """Número de revisões do post (header X-WP-Total). None se a consulta falhar. Só leitura."""
+    try:
+        wp_url, auth = get_config()
+        resp = requests.get(f"{wp_url}/wp-json/wp/v2/posts/{post_id}/revisions",
+                            params={"per_page": 1, "_fields": "id"}, auth=auth, timeout=20)
+        if not resp.ok:
+            return None
+        return int(resp.headers["X-WP-Total"])
+    except (Exception, SystemExit):
+        return None
+
+
 def set_featured(post_id: int, image_path: str) -> dict:
     """Sobe imagem e define como destacada de um post existente."""
     wp_url, auth = get_config()
@@ -365,6 +412,9 @@ def main() -> None:
     p_find.add_argument("--search", default="")
 
     # set-featured
+    p_rc = subparsers.add_parser("recent", help="Lista posts recentes (draft/publish/future) — só leitura")
+    p_rc.add_argument("--days", type=int, default=60)
+
     p_sf = subparsers.add_parser("set-featured", help="Define imagem destacada de post existente")
     p_sf.add_argument("--post-id", type=int, required=True)
     p_sf.add_argument("--image-path", required=True)
@@ -412,6 +462,8 @@ def main() -> None:
         result = upload_image(args.image_path, args.title)
     elif args.command == "find":
         result = find_post(slug=args.slug, search=args.search)
+    elif args.command == "recent":
+        result = recent_posts(args.days)
     elif args.command == "set-featured":
         result = set_featured(args.post_id, args.image_path)
 

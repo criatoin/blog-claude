@@ -9,6 +9,7 @@ triagem.py — Funções puras de triagem do pipeline de releases (sem rede, sem
 Tudo é conservador: na dúvida, NÃO descarta (evento_passado False, assunto_repetido None).
 """
 
+import html
 import re
 import unicodedata
 from datetime import date
@@ -44,7 +45,7 @@ def _sem_acento(texto: str) -> str:
 
 def _basico(texto: str) -> str:
     """Minúsculas, sem acento, sem pontuação (apóstrofo vira espaço), espaços colapsados."""
-    t = _sem_acento(texto).lower()
+    t = _sem_acento(html.unescape(texto or "")).lower()
     t = re.sub(r"[^a-z0-9]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 

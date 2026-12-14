@@ -122,6 +122,24 @@ def _build_remaining_buttons(entry: dict) -> list[list[dict]]:
 
 # ─── Comandos ──────────
 
+_ROTULO_PRIORIDADE = {"alta": "alta", "media": "média", "baixa": "baixa"}
+
+
+def _linhas_triagem(card_meta: dict) -> str:
+    """Prioridade + faixa verde (modo sombra) já escapadas para MarkdownV2. Vazio se o card não traz os campos."""
+    linhas = []
+    prio = card_meta.get("prioridade")
+    if prio:
+        linhas.append(f"🎯 Prioridade: {_escape(_ROTULO_PRIORIDADE.get(prio, str(prio)))}")
+    if "faixa_verde" in card_meta:
+        if card_meta.get("faixa_verde"):
+            linhas.append(_escape("🟢 Faixa verde: eu publicaria"))
+        else:
+            motivos = "; ".join(str(m) for m in (card_meta.get("faixa_motivos") or [])[:3])
+            linhas.append(_escape("⚪ Fora da faixa verde" + (f": {motivos}" if motivos else "")))
+    return "\n".join(linhas)
+
+
 def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
                      cover: str, sheets_row_id: str,
                      ig_image_path: str = "", ig_caption: str = "",
@@ -152,6 +170,7 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
             urg_line = ""
         acao_line = f"💡 {_escape(acao)}" if acao else ""
         checagem_line = _escape(card_meta.get("checagem", ""))
+        triagem_line = _linhas_triagem(card_meta)
         alerta_line = (
             f"⚠️ Revisar: {_escape('; '.join(str(a) for a in alertas[:2]))}"
             if alertas else ""
@@ -167,6 +186,7 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
             urg_line,
             acao_line,
             checagem_line,
+            triagem_line,
             alerta_line,
             "",
             f"[Editar rascunho]({edit_url})",
@@ -729,6 +749,24 @@ def cmd_listen(timeout_secs: int = 1800) -> dict:
     return {"processed": processed}
 
 
+def _revisoes_do_post(post_id: int):
+    """Número de revisões do post no WP (só GET). None se a consulta falhar."""
+    try:
+        import wp_publish
+        return wp_publish.contar_revisoes(post_id)
+    except (Exception, SystemExit):
+        return None
+
+
+def _registrar_decisao(acao: str, post_id: int, user: str, **extra) -> None:
+    """Grava a decisão humana no log de decisões (nunca levanta erro)."""
+    try:
+        import registro
+        registro.registrar("decisao_humana", acao=acao, post_id=post_id, user=user, **extra)
+    except Exception as e:  # noqa: BLE001
+        print(f"[telegram_notify] Aviso: decisão não registrada: {e}", file=sys.stderr)
+
+
 def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
                     ig_image_path: str = "", ig_caption: str = "") -> dict:
     """Executa Publicar (site), Aprovar IG ou Descartar. (sheets_row_id: legado, ignorado)"""
@@ -736,27 +774,34 @@ def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
     script_dir = Path(__file__).parent
 
     if action == "publish":
+        # Conta as revisões ANTES de publicar: revisoes > 1 = o humano editou o rascunho (alimenta o resumo diário)
+        revisoes = _revisoes_do_post(post_id)
         wp_result = subprocess.run(
             ["python3", str(script_dir / "wp_publish.py"), "publish", "--post-id", str(post_id)],
             capture_output=True, text=True,
         )
         wp_data = json.loads(wp_result.stdout) if wp_result.returncode == 0 else {}
+        if wp_result.returncode == 0:
+            _registrar_decisao("publish", post_id, user, revisoes=revisoes)
         new_status = "Publicado"
         url = wp_data.get("url", "")
         cmd_send_text(f"✅ <b>Publicado!</b>\n{url}" if url else f"✅ Post #{post_id} publicado.")
 
     elif action == "publish_ig":
         new_status = "Aprovado"
+        _registrar_decisao("publish_ig", post_id, user)
         cmd_send_text(
             f"📸 Post #{post_id} aprovado para Instagram.\n"
             f"A arte e a legenda estão na mensagem acima — copie e poste."
         )
 
     else:  # discard
-        subprocess.run(
+        trash = subprocess.run(
             ["python3", str(script_dir / "wp_publish.py"), "trash", "--post-id", str(post_id)],
             capture_output=True, text=True,
         )
+        if trash.returncode == 0:
+            _registrar_decisao("discard", post_id, user)
         new_status = "Descartado"
         cmd_send_text(f"🗑 Post #{post_id} descartado por {user}.")
 
