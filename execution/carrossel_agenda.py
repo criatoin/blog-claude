@@ -10,7 +10,7 @@ Regras: docs/superpowers/specs/2026-12-14-carrossel-agenda-semanal-design.md (§
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Literal
 
 ITENS_POR_SLIDE = 3
@@ -124,7 +124,7 @@ def _ate_texto(ev: dict, ultimo_na_janela: date, ate: date) -> str:
 # ── organização ───────────────────────────────────────────────────────────────
 
 def _chave_ordem(ev: dict, inicio: str):
-    return (0 if ev.get("nivel", "nenhum") != "nenhum" else 1, inicio[11:19], (ev.get("titulo") or "").casefold())
+    return (0 if (ev.get("nivel") or "nenhum") != "nenhum" else 1, inicio[11:19], (ev.get("titulo") or "").casefold())
 
 
 def _item(ev: dict, hora: str) -> Item:
@@ -133,7 +133,7 @@ def _item(ev: dict, hora: str) -> Item:
         cidade=ev.get("cidade", ""), local=ev.get("local_nome", ""),
         gratuito=bool(ev.get("gratuito")), rotulo=_rotulo(ev),
         foto_url=ev.get("capa_url") or "",
-        destaque=ev.get("nivel", "nenhum") != "nenhum",
+        destaque=(ev.get("nivel") or "nenhum") != "nenhum",
     )
 
 
@@ -217,9 +217,12 @@ def organizar(dados: dict) -> Carrossel:
     paginas_cartaz = -(-len(entradas_cartaz_ok) // ITENS_POR_SLIDE)
     teto_dias = (MAX_SLIDES_LISTA - paginas_cartaz) * ITENS_POR_SLIDE
     entradas_dia_ok = entradas_dia[:teto_dias]
-    restantes = (len(entradas_dia) - len(entradas_dia_ok)) + (len(entradas_cartaz) - len(entradas_cartaz_ok))
-
     listas = _paginar(entradas_dia_ok) + _paginar(entradas_cartaz_ok)
+
+    # Eventos distintos que não aparecem em nenhum slide mantido.
+    mantidos = {i.evento_id for s in listas for b in s.blocos for i in b.itens}
+    todos = {i.evento_id for _, i in entradas_dia + entradas_cartaz}
+    restantes = len(todos - mantidos)
 
     slides: list[Slide] = []
     if listas:
@@ -258,11 +261,17 @@ def legenda(c: Carrossel) -> str:
             else:
                 grupos.append((b, list(b.itens)))
 
-    linhas: list[tuple[str, bool]] = []  # (texto, é_item)
-    for b, itens in grupos:
-        linhas.append((b.cabecalho, False))
-        for i in itens:
-            linhas.append((_linha_item(b, i), True))
+    # (texto, evento_id ou None para cabeçalho); dias primeiro, "Em cartaz" por último.
+    def _linhas(tipo: str) -> list[tuple[str, int | None]]:
+        out: list[tuple[str, int | None]] = []
+        for b, itens in grupos:
+            if b.tipo != tipo:
+                continue
+            out.append((b.cabecalho, None))
+            out.extend((_linha_item(b, i), i.evento_id) for i in itens)
+        return out
+
+    l_dias, l_cartaz = _linhas("dia"), _linhas("cartaz")
 
     cabeca = f"Agenda da semana na região: {c.periodo} 🗓️\n\n"
     rodape = ("Endereço, horário e mais eventos: maisblog.com.br/agenda (link na bio)\n"
@@ -270,19 +279,26 @@ def legenda(c: Carrossel) -> str:
     tags = " ".join([HASHTAG_CIDADE[x] for x in c.cidades if x in HASHTAG_CIDADE]
                     + ["#agendacultural", "#oquefazer"])
 
-    def montar(n_linhas: int, extra: int) -> str:
-        corpo = "\n".join(t for t, _ in linhas[:n_linhas])
+    def montar(linhas, extra: int) -> str:
+        corpo = "\n".join(t for t, _ in linhas)
         if extra:
             corpo += f"\n…e mais {extra} no site"
         return f"{cabeca}{corpo}\n\n{rodape}{tags}"
 
-    n = len(linhas)
-    texto = montar(n, c.restantes)
-    while len(texto) > LIMITE_LEGENDA and n > 0:
-        n -= 1
-        # não deixar cabeçalho de dia órfão no fim
-        while n > 0 and not linhas[n - 1][1]:
-            n -= 1
-        descartados = sum(1 for _, it in linhas[n:] if it)
-        texto = montar(n, c.restantes + descartados)
+    def tirar_ultimo(ls):
+        """Remove o último item (e o cabeçalho que ficar órfão)."""
+        while ls and ls[-1][1] is None:
+            ls.pop()
+        if ls:
+            ls.pop()
+        while ls and ls[-1][1] is None:
+            ls.pop()
+
+    ids_todos = {i for _, i in l_dias + l_cartaz if i is not None}
+    texto = montar(l_dias + l_cartaz, c.restantes)
+    while len(texto) > LIMITE_LEGENDA and (l_dias or l_cartaz):
+        # corta primeiro o fim dos dias; "Em cartaz" só quando os dias acabarem
+        tirar_ultimo(l_dias if l_dias else l_cartaz)
+        vivos = {i for _, i in l_dias + l_cartaz if i is not None}
+        texto = montar(l_dias + l_cartaz, c.restantes + len(ids_todos - vivos))
     return texto

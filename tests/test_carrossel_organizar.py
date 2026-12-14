@@ -212,3 +212,49 @@ def test_legenda_encurta_quando_passa_de_2200():
     t = legenda(c)
     assert len(t) <= 2200
     assert "…e mais" in t
+
+
+def test_restantes_conta_eventos_distintos():
+    # 24 eventos às 10h do dia 17 + "Multi" (9h do dia 17 e do dia 23): 26 entradas, 24 cabem.
+    evs = [_ev(i, f"E{i:02d}", dias=("2026-12-17",), hora="10:00:00") for i in range(24)]
+    evs.append(_ev(99, "Multi", dias=("2026-12-17", "2026-12-23"), prim="2026-12-17", hora="09:00:00"))
+    c = organizar(_dados(evs))
+    mantidos = {i.evento_id for s in c.slides for b in s.blocos for i in b.itens}
+    assert 99 in mantidos  # a data do dia 23 foi cortada, mas o dia 17 ficou
+    assert c.restantes == 2  # só E22 e E23; Multi não conta
+    assert len(mantidos) == 23
+
+
+def test_nivel_nulo_ou_vazio_e_nenhum():
+    a = _ev(1, "A", hora="20:00:00", nivel=None)
+    b = _ev(2, "B", hora="10:00:00", nivel="")
+    c = organizar(_dados([a, b]))
+    itens = c.slides[1].blocos[0].itens
+    assert [i.evento_id for i in itens] == [2, 1]
+    assert not any(i.destaque for i in itens)
+
+
+def test_cartaz_gap_de_3_dias_e_4_dias():
+    tres = _ev(1, dias=("2026-12-17", "2026-12-20"), prim="2026-12-10")
+    quatro = _ev(2, dias=("2026-12-17", "2026-12-21"), prim="2026-12-10")
+    c = organizar(_dados([tres, quatro]))
+    assert _blocos_cartaz(c) == [1]
+    assert _ids_dia(c) == [2, 2]
+
+
+def test_primeira_data_nula_nao_e_cartaz_com_2_dias():
+    ev = _ev(1, dias=("2026-12-17", "2026-12-18"))
+    ev["primeira_data"] = None
+    c = organizar(_dados([ev]))
+    assert _blocos_cartaz(c) == []
+    assert _ids_dia(c) == [1, 1]
+
+
+def test_legenda_corta_dias_antes_do_cartaz():
+    evs = [_ev(i, "T" * 100 + str(i), dias=(f"2026-12-{17 + i % 7}",)) for i in range(21)]
+    evs.append(_ev(100, "Expo permanente", dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01"))
+    c = organizar(_dados(evs))
+    t = legenda(c)
+    assert len(t) <= 2200
+    assert "…e mais" in t
+    assert "EM CARTAZ\n• Expo permanente" in t
