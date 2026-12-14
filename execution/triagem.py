@@ -12,7 +12,7 @@ Tudo é conservador: na dúvida, NÃO descarta (evento_passado False, assunto_re
 import html
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from difflib import SequenceMatcher
 
 
@@ -25,6 +25,8 @@ _ALIAS_CIDADES = {
     "santa barbara d oeste": "santa barbara d oeste",
     "santa barbara doeste": "santa barbara d oeste",
     "santa barbara": "santa barbara d oeste",
+    "s barbara": "santa barbara d oeste",
+    "sta barbara": "santa barbara d oeste",
     "sbo": "santa barbara d oeste",
     "nova odessa": "nova odessa",
     "sumare": "sumare",
@@ -37,6 +39,11 @@ STOPWORDS = frozenset(
 )
 
 LIMIAR_TITULO = 0.72
+_MESES = frozenset("janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro".split())
+
+
+def _meses_no_titulo(titulo: str) -> set[str]:
+    return set(_basico(titulo).split()) & _MESES
 
 
 def _sem_acento(texto: str) -> str:
@@ -85,11 +92,13 @@ def _tem_continuidade(texto: str) -> bool:
     return any(f" {m} " in b for m in _CONTINUIDADE)
 
 
-def evento_passado(release_text: str, fatos: dict, hoje: date) -> bool:
+def evento_passado(release_text: str, fatos: dict, hoje: date, referencia: date | None = None) -> bool:
     """
     True só quando TODAS as datas (dia+mês) do evento são anteriores a `hoje` e nada indica
     continuidade (até, a partir de, inscrições, em cartaz, temporada). Sem data, em dúvida → False.
     Fonte das datas: fatos["data"] + fatos["periodo"]; se vazio, o texto do release.
+    `referencia` (opcional): data em que o texto foi escrito (ex.: criação de um rascunho antigo). Com ela o ano
+    de cada data é a primeira ocorrência a partir de (referencia - 30 dias); sem ela vale a regra da virada de ano.
     """
     import fact_check as _fc   # import tardio: módulo pesado e substituído por falsos em alguns testes
 
@@ -104,7 +113,7 @@ def evento_passado(release_text: str, fatos: dict, hoje: date) -> bool:
     texto = _fc.texto_limpo(texto)
     # ano explícito maior que o atual: o evento é futuro
     anos = [int(a) for a in re.findall(r"\b(20\d{2})\b", texto)]
-    if any(a > hoje.year for a in anos):
+    if any(a > (referencia or hoje).year for a in anos):
         return False
 
     datas = [(d, m) for d, m in _fc.extrair_entidades(texto)["datas"] if m]
@@ -112,11 +121,16 @@ def evento_passado(release_text: str, fatos: dict, hoje: date) -> bool:
         return False
 
     for dia, mes in datas:
-        ano = hoje.year
-        if hoje.month - mes >= 10:   # virada dez→jan: mês muito "atrás" é do ano seguinte
-            ano += 1
         try:
-            quando = date(ano, mes, dia)
+            if referencia is not None:
+                quando = date(referencia.year, mes, dia)
+                if quando < referencia - timedelta(days=30):
+                    quando = date(referencia.year + 1, mes, dia)
+            else:
+                ano = hoje.year
+                if hoje.month - mes >= 10:   # virada dez→jan: mês muito "atrás" é do ano seguinte
+                    ano += 1
+                quando = date(ano, mes, dia)
         except ValueError:
             return False   # data impossível (31/02): não arrisca
         if quando >= hoje:
@@ -141,12 +155,21 @@ def assunto_repetido(titulo: str, fatos: dict, recentes: list[dict]) -> dict | N
     alvo = normalizar_titulo(titulo)
     projeto = normalizar_titulo(fatos.get("projeto", ""))
     cidade = normalizar_cidade(fatos.get("cidade", ""))
+    cidades_alvo = cidades_no_texto(titulo) or ({cidade} if cidade else set())
     melhor, melhor_nota = None, 0.0
 
     for post in recentes or []:
         titulo_rec = post.get("title") or ""
         rec = normalizar_titulo(titulo_rec)
         if not rec:
+            continue
+        # mesmo texto em cidades diferentes (ex.: Caravana de Natal em SBO x Americana) são assuntos distintos
+        cidades_rec = cidades_no_texto(titulo_rec)
+        if cidades_alvo and cidades_rec and not (cidades_alvo & cidades_rec):
+            continue
+        # edições de meses diferentes (ex.: "agenda de outubro" x "agenda de novembro") não são repetição
+        meses_alvo, meses_rec = _meses_no_titulo(titulo), _meses_no_titulo(titulo_rec)
+        if meses_alvo and meses_rec and meses_alvo != meses_rec:
             continue
         nota = SequenceMatcher(None, alvo, rec).ratio() if alvo else 0.0
         bate = nota >= LIMIAR_TITULO

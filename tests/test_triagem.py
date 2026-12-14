@@ -175,3 +175,31 @@ def test_faixa_verde_acumula_motivos():
 def test_remetente_normalizado():
     assert t.normalizar_remetente("Fulano <A@B.com>") == "a@b.com"
     assert t.normalizar_remetente("a@b.com") == "a@b.com"
+
+
+def test_referencia_resolve_o_ano_pela_data_do_texto():
+    # rascunho de agosto sobre "5 de março": é março do ano seguinte, ainda futuro em dezembro
+    assert t.evento_passado("", {"data": "5 de março"}, HOJE) is True                          # regra da virada: 9 meses atrás
+    assert t.evento_passado("", {"data": "5 de março"}, HOJE, referencia=date(2026, 8, 20)) is False
+    # rascunho de agosto sobre "25 de agosto": passou
+    assert t.evento_passado("", {"data": "25 de agosto"}, HOJE, referencia=date(2026, 8, 20)) is True
+    # evento poucos dias antes da criação do rascunho continua no mesmo ano (passado)
+    assert t.evento_passado("", {"data": "18 de agosto"}, HOJE, referencia=date(2026, 8, 20)) is True
+
+
+def test_mesmo_texto_em_cidades_diferentes_nao_e_repetido():
+    rec = [_rec(1, "Caravana de Natal da Coca-Cola chega a Santa Bárbara d'Oeste")]
+    assert t.assunto_repetido("Caravana de Natal da Coca-Cola chega a Americana", {}, rec) is None
+    assert t.assunto_repetido("Caravana de Natal da Coca-Cola chega a S. Bárbara", {}, rec)["id"] == 1
+    # cidade só no fato (título sem cidade) também vale
+    assert t.assunto_repetido("Caravana de Natal da Coca-Cola chega", {"cidade": "Americana"}, rec) is None
+    # sem cidade em um dos lados: compara só o texto
+    assert t.assunto_repetido("Caravana de Natal da Coca-Cola chega", {}, rec)["id"] == 1
+
+
+def test_meses_diferentes_nao_e_repetido():
+    rec = [_rec(1, "Feira do Produtor em Santa Bárbara d'Oeste: agenda de outubro")]
+    assert t.assunto_repetido("Feira do Produtor em Santa Bárbara d'Oeste: agenda de novembro", {}, rec) is None
+    assert t.assunto_repetido("Feira do Produtor em Santa Bárbara d'Oeste: agenda de outubro", {}, rec)["id"] == 1
+    # só um dos lados cita mês: compara o texto
+    assert t.assunto_repetido("Feira do Produtor em Santa Bárbara d'Oeste: agenda", {}, rec)["id"] == 1
