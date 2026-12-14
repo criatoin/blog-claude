@@ -107,3 +107,37 @@ def limpar_texto(texto: str) -> tuple[str, list[str]]:
         if novo.strip():
             paragrafos.append(novo)
     return "\n\n".join(paragrafos), removidas
+
+
+# --- Datas relativas (AEO/SEO, 2026-12-14) ---------------------------------------------------
+# O texto fica no site por meses: "nesta sexta (11)" ou "amanhã" deixam de fazer sentido (e buscadores
+# e assistentes de IA não sabem de quando é). Só DETECTA; quem decide reescrever é o editor.
+_DIAS = r"(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?"
+_MESES = (r"(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|"
+          r"dezembro)")
+_RE_MES = re.compile(rf"\bde\s+{_MESES}\b|\b\d{{1,2}}/\d{{1,2}}\b", re.I)
+_RE_DIA_RELATIVO = re.compile(
+    rf"\b(?:(?:nesta|neste|nessa|nesse|esta|este|na\s+pr[óo]xima|no\s+pr[óo]ximo|pr[óo]xima|pr[óo]ximo)\s+{_DIAS}"
+    rf"(?:\s*\(\s*\d{{1,2}}\s*\))?)",
+    re.I,
+)
+_RE_ADVERBIO = re.compile(r"\b(?:amanh[ãa]|hoje)\b", re.I)
+
+
+def datas_relativas(texto: str) -> list[str]:
+    """
+    Expressões de data relativa no texto (HTML ou puro): "nesta sexta (11)", "no próximo sábado",
+    "amanhã", "hoje". Dia da semana relativo só conta quando a frase não traz o mês ("de dezembro",
+    "11/12"). "amanhã" e "hoje" sempre contam. Sem repetição, na ordem em que aparecem.
+    """
+    achadas: list[str] = []
+    limpo = re.sub(r"\s+", " ", _RE_TAGS.sub(" ", texto or "")).strip()
+    for frase in _dividir(limpo):
+        tem_mes = bool(_RE_MES.search(frase))
+        for m in _RE_ADVERBIO.finditer(frase):
+            achadas.append(m.group(0).lower())
+        if not tem_mes:
+            for m in _RE_DIA_RELATIVO.finditer(frase):
+                achadas.append(re.sub(r"\s+", " ", m.group(0)).strip())
+    vistos: set[str] = set()
+    return [a for a in achadas if not (a.lower() in vistos or vistos.add(a.lower()))]

@@ -27,6 +27,7 @@ def _rr(monkeypatch, post, tmp_path):
     ec.resumo_telegram = lambda p, c, a: {}
     tg = types.ModuleType("text_guard")
     tg.limpar_texto = lambda t: (t, [])
+    tg.datas_relativas = lambda t: []
     ag = types.ModuleType("agenda_release")
     ag.eh_agenda = lambda t: False
     ag.montar_post_agenda = lambda *a, **k: {}

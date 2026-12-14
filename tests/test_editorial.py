@@ -123,3 +123,22 @@ def test_gerar_conteudo_nao_exige_tamanho_minimo_fixo(monkeypatch):
     system = captured["system"]
     assert "Mínimo: 400 palavras" not in system  # forçava enchimento em releases curtos
     assert "release curto = matéria curta" in system
+
+
+def test_prompt_de_redacao_pede_lide_com_resposta_data_completa_e_tags_controladas(monkeypatch):
+    import editorial
+    import llm_call as lc
+    visto = {}
+
+    def fake(system, user, model=None, **kw):
+        visto["system"] = system
+        return {"titulo_site": "T", "html": "<p>x</p>"}
+
+    monkeypatch.setattr(lc, "llm_call_json", fake)
+    editorial.gerar_conteudo("release", {}, {})
+    s = visto["system"]
+    assert "LIDE COM A RESPOSTA" in s and "até 2 frases" in s and "Uma oportunidade única" in s
+    assert "DATAS SEMPRE COMPLETAS" in s and "sexta-feira, 11 de dezembro" in s and "amanhã" in s
+    assert "Santa Bárbara d'Oeste | Nova Odessa | Sumaré | show" in s   # lista de tags no prompt
+    # a regra de não especular/não falar do que falta continua no prompt
+    assert "NUNCA escreva sobre o que não se sabe" in s

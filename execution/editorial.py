@@ -15,6 +15,9 @@ load_dotenv()
 
 import llm_call as _llm
 import instagram_image as _ig
+from tags_controladas import TAGS_PERMITIDAS as _TAGS_PERMITIDAS
+
+_TAGS_PROMPT = " | ".join(_TAGS_PERMITIDAS)
 
 EDITORIAL_MODEL = os.getenv("EDITORIAL_MODEL", "deepseek/deepseek-chat")
 # Quanto do release o modelo lê. Antes era 3000-6000 e cortava releases longos (agenda de 10 mil caracteres perdia metade).
@@ -368,7 +371,14 @@ descrições que não estão no release (estrutura do local, como chegar, o que 
 ══════════
 ESTRUTURA DO POST
 ══════════
-- Abra com gancho forte (1 frase que prende)
+- LIDE COM A RESPOSTA: o 1º parágrafo responde, em até 2 frases, o quê, quando (data completa), onde,
+  quanto custa (ou se é grátis) e para quem — só com o que o release diz; item que o release não traz
+  simplesmente fica de fora. Abra direto pelo fato, sem frase de efeito. PROIBIDO abrir com frases
+  genéricas como "Uma oportunidade única...", "Uma noite que vai muito além...", "Prepare-se para...",
+  "A cidade ganha...", "Venha viver...".
+- DATAS SEMPRE COMPLETAS (no campo html): escreva "sexta-feira, 11 de dezembro" (dia da semana + dia + mês). NUNCA só
+  relativas ("nesta sexta (11)", "amanhã", "hoje", "próximo sábado", "na semana que vem"): a matéria
+  continua no ar depois do evento e precisa fazer sentido sem saber o dia em que foi escrita.
 - Desenvolva com contexto, detalhes e citações do release
 - Feche com bloco Serviço (<h2>Serviço</h2> + <ul>) para eventos
 
@@ -387,7 +397,7 @@ Retorne APENAS um objeto JSON válido (sem markdown):
   "slug": "slug-sem-acentos-com-hifens",
   "categoria": "nome da categoria",
   "wp_category_id": 12,
-  "tags": ["tag1", "tag2"],
+  "tags": ["até 5, SÓ desta lista: {_TAGS_PROMPT}"],
   "resumo_telegram": "resumo de 2-3 frases para o editor no Telegram",
   "html": "<p>conteúdo completo...</p>",
   "texto_arte": {{

@@ -94,3 +94,22 @@ def test_limpar_texto_remove_frases_da_legenda():
 def test_limpar_texto_nao_mexe_em_texto_normal():
     texto = "Tem feira no sábado.\n\nA entrada é gratuita."
     assert tg.limpar_texto(texto) == (texto, [])
+
+
+# --- datas relativas (2026-12-14)
+def test_datas_relativas_detecta_expressoes_sem_mes():
+    assert tg.datas_relativas("Nesta sexta (11), o show começa às 20h.") == ["Nesta sexta (11)"]
+    assert tg.datas_relativas("<p>O evento é amanhã.</p><p>Tem feira hoje.</p>") == ["amanhã", "hoje"]
+    assert tg.datas_relativas("No próximo sábado tem circo na praça.") == ["No próximo sábado"]
+    assert tg.datas_relativas("Na próxima quarta-feira (16) tem oficina.") == ["Na próxima quarta-feira (16)"]
+
+
+def test_datas_relativas_ignora_data_completa():
+    assert tg.datas_relativas("Sexta-feira, 11 de dezembro, às 20h, na Praça.") == []
+    assert tg.datas_relativas("Nesta sexta, 11 de dezembro, tem show.") == []
+    assert tg.datas_relativas("No próximo sábado (12/12) tem feira.") == []
+    assert tg.datas_relativas("") == [] and tg.datas_relativas(None) == []
+
+
+def test_datas_relativas_sem_repeticao():
+    assert tg.datas_relativas("Hoje tem show. Hoje também tem feira.") == ["hoje"]
