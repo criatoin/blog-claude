@@ -45,7 +45,7 @@ def test_semana_real():
     assert l2.blocos[0].tipo == "cartaz"
     assert len(l2.blocos[0].itens) == 2
     assert l2.blocos[0].subtitulo == "até sex"
-    assert l2.blocos[0].itens[0].hora == "Até sex · 9h às 17h"
+    assert l2.blocos[0].itens[0].hora == "9h às 17h"  # "até sex" já está no subtítulo
     assert l1.titulo_secao == "ESTE FIM DE SEMANA"
     assert l2.titulo_secao == "A SEMANA TODA"
     assert c.restantes == 0
@@ -91,7 +91,22 @@ def test_cartaz_ate_data_final():
     c = organizar(_dados([ev]))
     b = [b for s in c.slides for b in s.blocos if b.tipo == "cartaz"][0]
     assert b.subtitulo == "até 15/jan"
-    assert b.itens[0].hora.startswith("Até 15/jan · ")
+    assert b.itens[0].hora == "20h"  # mesmo "até" do subtítulo: só o horário
+
+
+def test_cartaz_com_fins_diferentes_mantem_ate_no_item():
+    a = _ev(1, "A", dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01", ult="2027-01-15")
+    b = _ev(2, "B", dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01", ult="2027-02-10")
+    c = organizar(_dados([a, b]))
+    bl = [b for s in c.slides for b in s.blocos if b.tipo == "cartaz"][0]
+    assert bl.subtitulo == "a semana toda"
+    assert sorted(i.hora for i in bl.itens) == ["Até 10/fev · 20h", "Até 15/jan · 20h"]
+
+
+def test_legenda_cartaz_usa_subtitulo_quando_item_so_tem_horario():
+    ev = _ev(1, "Expo", dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01", ult="2027-01-15")
+    c = organizar(_dados([ev]))
+    assert "• Expo — até 15/jan, Americana (grátis)" in legenda(c)
 
 
 def test_duas_ocorrencias_mesmo_dia_aparece_uma_vez():
