@@ -97,4 +97,20 @@ class TestSemanaRest extends AgendaTestCase {
 		$this->assertSame( 200, $r->get_status() );
 		$this->assertSame( [], $r->get_data()['eventos'] );
 	}
+
+	public function test_ocorrencia_de_ontem_sem_fim_nao_vaza(): void {
+		// Quarta 20:00 sem hora de fim: fim = quinta 00:00; janela começando na quinta não deve trazê-la.
+		Fabrica::evento( [ 'titulo' => 'So quarta', 'regra' => $this->regra( [ 'dias' => [ 3 ], 'de' => '2026-12-16', 'ate' => '2026-12-16' ] ) ] );
+		$d = $this->chamar( $this->janela( '2026-12-17', '2026-12-23' ) )->get_data();
+		$this->assertSame( [], $d['eventos'] );
+		$this->assertFalse( $d['cortado'] );
+	}
+
+	public function test_ultima_data_ignora_canceladas(): void {
+		$id = Fabrica::evento( [ 'titulo' => 'Serie', 'regra' => $this->regra( [ 'dias' => [ 4 ] ] ) ] );
+		$o  = Ocorrencias::do_evento( $id );
+		Ocorrencias::cancelar( (int) end( $o )->id );
+		$e = $this->chamar( $this->janela() )->get_data()['eventos'][0];
+		$this->assertSame( '2026-12-24', $e['ultima_data'] );
+	}
 }

@@ -54,13 +54,15 @@ final class Semana {
 		return $v ? substr( (string) $v, 0, 10 ) : null;
 	}
 
-	/** Dia da última ocorrência (Y-m-d). Fim à meia-noite exata (evento sem hora de término) conta como o dia anterior. */
+	/** Dia da última ocorrência não cancelada (Y-m-d). Fim à meia-noite exata (evento sem hora de término) conta como o dia anterior. */
 	private static function ultima_data( int $evento_id ): ?string {
-		$fim = Ocorrencias::ultima_data( $evento_id );
-		if ( null === $fim ) {
+		global $wpdb;
+		$fim = $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(fim) FROM ' . Instalador::tabela_ocorrencias() . ' WHERE evento_id = %d AND cancelada = 0', $evento_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( ! $fim ) {
 			return null;
 		}
-		$dt = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $fim, wp_timezone() );
+		$fim = (string) $fim;
+		$dt  = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $fim, wp_timezone() );
 		if ( ! $dt ) {
 			return substr( $fim, 0, 10 );
 		}
@@ -85,8 +87,13 @@ final class Semana {
 			Log::registrar( get_current_user_id(), 'semana_cortada', 'evento', 0, [ 'de' => $de->format( 'Y-m-d' ), 'ate' => $ate->format( 'Y-m-d' ), 'total' => $res['total'] ] );
 		}
 
-		$eventos = [];
+		// O carrossel lista só ocorrências que COMEÇAM na janela (o filtro da consulta usa o fim, então traz as de ontem que acabam à meia-noite).
+		$ini_janela = $de->format( 'Y-m-d' ) . ' 00:00:00';
+		$eventos    = [];
 		foreach ( $res['itens'] as $it ) {
+			if ( (string) $it['inicio'] < $ini_janela ) {
+				continue;
+			}
 			$id = (int) $it['evento_id'];
 			if ( ! isset( $eventos[ $id ] ) ) {
 				$termos = get_the_terms( $id, 'agenda_cidade' );
@@ -115,6 +122,7 @@ final class Semana {
 			[
 				'de'      => $de->format( 'Y-m-d' ),
 				'ate'     => $ate->format( 'Y-m-d' ),
+				'cortado' => (bool) $res['cortado'],
 				'eventos' => array_values( $eventos ),
 			],
 			200
