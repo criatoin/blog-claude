@@ -278,6 +278,64 @@ def cmd_send_text(message: str) -> dict:
     return {"ok": result.get("ok"), "message_id": result.get("result", {}).get("message_id")}
 
 
+def _partes_texto(texto: str, limite: int) -> list[str]:
+    """Divide em pedaços de até `limite` caracteres, preferindo quebrar em fim de linha."""
+    partes, atual = [], ""
+    for linha in texto.split("\n"):
+        while len(linha) > limite:
+            if atual:
+                partes.append(atual)
+                atual = ""
+            partes.append(linha[:limite])
+            linha = linha[limite:]
+        if len(atual) + len(linha) + (1 if atual else 0) > limite:
+            partes.append(atual)
+            atual = linha
+        else:
+            atual = f"{atual}\n{linha}" if atual else linha
+    if atual:
+        partes.append(atual)
+    return partes
+
+
+def cmd_send_carrossel(arquivos: list, legenda: str, periodo: str) -> dict:
+    """Envia o carrossel semanal: álbum de documentos (PNG sem compressão) + legenda copiável + botão."""
+    import html
+
+    chat = _chat_id()
+    arquivos = [Path(a) for a in arquivos]
+    if len(arquivos) == 1:
+        with open(arquivos[0], "rb") as f:
+            album = _api("sendDocument", data={"chat_id": chat}, files={"document": (arquivos[0].name, f)})
+    else:
+        media = [{"type": "document", "media": f"attach://f{i}"} for i in range(len(arquivos))]
+        handles = [open(a, "rb") for a in arquivos]
+        try:
+            album = _api(
+                "sendMediaGroup",
+                data={"chat_id": chat, "media": json.dumps(media)},
+                files={f"f{i}": (a.name, h) for i, (a, h) in enumerate(zip(arquivos, handles))},
+            )
+        finally:
+            for h in handles:
+                h.close()
+    if not album.get("ok"):
+        return {"ok": False, "album": False}
+
+    teclado = {"inline_keyboard": [[{"text": "🔄 Gerar de novo", "callback_data": "agsem:regen"}]]}
+    cabecalho = f"Carrossel da agenda — {html.escape(periodo)}"
+    # <pre></pre> = 11 caracteres; o escape pode inflar o texto, então medimos já escapado
+    blocos = _partes_texto(html.escape(legenda), 4096 - 11 - len(cabecalho) - 2)
+    ok = True
+    for i, bloco in enumerate(blocos):
+        texto = f"{cabecalho}\n<pre>{bloco}</pre>" if i == 0 else f"<pre>{bloco}</pre>"
+        payload = {"chat_id": chat, "text": texto, "parse_mode": "HTML"}
+        if i == len(blocos) - 1:
+            payload["reply_markup"] = teclado
+        ok = bool(_api("sendMessage", json=payload).get("ok")) and ok
+    return {"ok": ok, "album": True, "mensagens": len(blocos)}
+
+
 def cmd_send_alert(chave: str, mensagem: str) -> dict:
     """
     Alerta de falha da automação. Deduplica por `chave` (6 h) em .tmp/alertas_enviados.json,

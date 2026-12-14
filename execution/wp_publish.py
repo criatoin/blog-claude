@@ -284,6 +284,33 @@ def _agenda_post(path: str, payload: dict | None = None) -> dict:
     return result
 
 
+def agenda_semana(de, ate) -> dict:
+    """GET agenda/v1/semana (eventos da janela). Nunca levanta: erro vira {'ok': False, 'status', 'message'}."""
+    try:
+        wp_url, auth = get_config()
+    except SystemExit:
+        return {"ok": False, "status": 0, "message": "configuração do WordPress ausente"}
+    try:
+        resp = requests.get(
+            f"{wp_url}/wp-json/agenda/v1/semana",
+            params={"de": de.isoformat(), "ate": ate.isoformat()}, auth=auth, timeout=30,
+        )
+    except requests.RequestException as e:
+        return {"ok": False, "status": 0, "message": str(e)[:500]}
+    try:
+        body = resp.json()
+    except Exception:
+        body = None
+    if not resp.ok:
+        message = body.get("message") if isinstance(body, dict) and body.get("message") else resp.text
+        return {"ok": False, "status": resp.status_code, "message": str(message)[:500]}
+    if not isinstance(body, dict):
+        return {"ok": False, "status": resp.status_code, "message": "resposta inesperada do site"}
+    result = dict(body)
+    result["ok"] = True
+    return result
+
+
 def agenda_importar(payload: dict) -> dict:
     """Cria (ou localiza) um evento da agenda vindo de release, em rascunho."""
     return _agenda_post("importar", payload)
