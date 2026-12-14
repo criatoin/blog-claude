@@ -1,0 +1,119 @@
+{
+  "de": "2026-12-17",
+  "ate": "2026-12-23",
+  "eventos": [
+    {
+      "evento_id": 101,
+      "titulo": "Exposição \"Carolina Maria de Jesus: para além do Quarto de Despejo\"",
+      "permalink": "https://maisblog.com.br/agenda/evento-101/",
+      "cidade": "Americana",
+      "cidade_slug": "americana",
+      "local_nome": "Biblioteca Municipal de Americana",
+      "gratuito": true,
+      "preco": "",
+      "categoria_nome": "Cultura",
+      "nivel": "nenhum",
+      "capa_url": "https://maisblog.com.br/wp-content/uploads/2026/11/exposicao-carolina-maria-de-jesus-americana_cover.webp",
+      "primeira_data": "2026-12-14",
+      "ultima_data": "2026-12-18",
+      "ocorrencias": [
+        {
+          "inicio": "2026-12-17 09:00:00",
+          "fim": "2026-12-17 17:00:00"
+        },
+        {
+          "inicio": "2026-12-18 09:00:00",
+          "fim": "2026-12-18 17:00:00"
+        }
+      ]
+    },
+    {
+      "evento_id": 102,
+      "titulo": "Exposição da 5ª Mostra de Artes \"Caminhos da Cultura\"",
+      "permalink": "https://maisblog.com.br/agenda/evento-102/",
+      "cidade": "Santa Bárbara d'Oeste",
+      "cidade_slug": "santa-barbara-d-oeste",
+      "local_nome": "Museu da Imigração",
+      "gratuito": true,
+      "preco": "",
+      "categoria_nome": "Cultura",
+      "nivel": "nenhum",
+      "capa_url": "https://maisblog.com.br/wp-content/uploads/2026/11/mostra-de-artes-em-santa-barbara-d-oeste-tem-atracoes-gratuitas_cover.webp",
+      "primeira_data": "2026-12-15",
+      "ultima_data": "2026-12-18",
+      "ocorrencias": [
+        {
+          "inicio": "2026-12-17 09:00:00",
+          "fim": "2026-12-17 17:00:00"
+        },
+        {
+          "inicio": "2026-12-18 09:00:00",
+          "fim": "2026-12-18 17:00:00"
+        }
+      ]
+    },
+    {
+      "evento_id": 103,
+      "titulo": "Especial Jazz de Natal 019 Discos",
+      "permalink": "https://maisblog.com.br/agenda/evento-103/",
+      "cidade": "Nova Odessa",
+      "cidade_slug": "nova-odessa",
+      "local_nome": "Rodoviária Nova Odessa",
+      "gratuito": true,
+      "preco": "",
+      "categoria_nome": "Cultura",
+      "nivel": "nenhum",
+      "capa_url": "https://maisblog.com.br/wp-content/uploads/2026/12/agenda-zGRrajuk11x3bDMWWkY6.png",
+      "primeira_data": "2026-12-17",
+      "ultima_data": "2026-12-17",
+      "ocorrencias": [
+        {
+          "inicio": "2026-12-17 18:30:00",
+          "fim": "2026-12-17 22:00:00"
+        }
+      ]
+    },
+    {
+      "evento_id": 104,
+      "titulo": "Trem Iluminado de Natal na Estação Cultura",
+      "permalink": "https://maisblog.com.br/agenda/evento-104/",
+      "cidade": "Americana",
+      "cidade_slug": "americana",
+      "local_nome": "Estação Cultura Americana",
+      "gratuito": true,
+      "preco": "",
+      "categoria_nome": "Cultura",
+      "nivel": "nenhum",
+      "capa_url": "https://maisblog.com.br/wp-content/uploads/2026/11/trem-iluminado-natal-americana-papainoel_cover.webp",
+      "primeira_data": "2026-12-17",
+      "ultima_data": "2026-12-17",
+      "ocorrencias": [
+        {
+          "inicio": "2026-12-17 22:00:00",
+          "fim": "2026-12-17 22:00:00"
+        }
+      ]
+    },
+    {
+      "evento_id": 105,
+      "titulo": "Devaneio Fest",
+      "permalink": "https://maisblog.com.br/agenda/evento-105/",
+      "cidade": "Santa Bárbara d'Oeste",
+      "cidade_slug": "santa-barbara-d-oeste",
+      "local_nome": "Devaneio Records",
+      "gratuito": false,
+      "preco": "",
+      "categoria_nome": "Show",
+      "nivel": "nenhum",
+      "capa_url": "https://maisblog.com.br/wp-content/uploads/2026/12/agenda-NaenBPZH6QPX0m1pO7oW.jpg",
+      "primeira_data": "2026-12-20",
+      "ultima_data": "2026-12-20",
+      "ocorrencias": [
+        {
+          "inicio": "2026-12-20 17:00:00",
+          "fim": "2026-12-20 23:00:00"
+        }
+      ]
+    }
+  ]
+}
