@@ -273,3 +273,31 @@ def test_legenda_corta_dias_antes_do_cartaz():
     assert len(t) <= 2200
     assert "…e mais" in t
     assert "EM CARTAZ\n• Expo permanente" in t
+
+
+def _hora_de(inicio, fim):
+    ev = _ev(1)
+    ev["ocorrencias"] = [{"inicio": inicio, "fim": fim}]
+    return organizar(_dados([ev])).slides[1].blocos[0].itens[0].hora
+
+
+def test_hora_fim_no_dia_seguinte():
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 19:00:00") == "22h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 02:00:00") == "22h às 2h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 06:00:00") == "22h às 6h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 06:30:00") == "22h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 00:00:00") == "22h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-19 01:00:00") == "22h"
+
+
+def test_hora_fim_mesmo_dia_inalterado():
+    assert _hora_de("2026-12-17 18:30:00", "2026-12-17 22:00:00") == "18h30 às 22h"
+    assert _hora_de("2026-12-17 18:30:00", "2026-12-17 18:30:00") == "18h30"
+    assert _hora_de("2026-12-17 18:30:00", "") == "18h30"
+
+
+def test_hora_cartaz_fim_dia_seguinte():
+    ev = _ev(1, dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01")
+    ev["ocorrencias"] = [{"inicio": f"2026-12-{d} 22:00:00", "fim": f"2026-12-{d + 1} 19:00:00"} for d in (17, 18, 19)]
+    c = organizar(_dados([ev]))
+    assert c.slides[1].blocos[0].itens[0].hora == "22h"

@@ -9,7 +9,7 @@ Regras: docs/superpowers/specs/2026-12-14-carrossel-agenda-semanal-design.md (§
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 ITENS_POR_SLIDE = 3
@@ -94,7 +94,12 @@ def _hora(inicio: str, fim: str | None) -> str:
             f = _dt(fim)
         except ValueError:
             return txt
-        if f > i:
+        # Fim só vale no mesmo dia, ou no dia seguinte até 06:00 (madrugada). O plugin usa
+        # 00:00:00 do dia seguinte para "sem horário de fim", então esse caso não mostra fim.
+        mesmo_dia = f.date() == i.date()
+        madrugada = (f.date() == i.date() + timedelta(days=1)
+                     and timedelta(0) < f - datetime.combine(f.date(), datetime.min.time()) <= timedelta(hours=6))
+        if f > i and (mesmo_dia or madrugada):
             return f"{txt} às {_hhmm(f)}"
     return txt
 
