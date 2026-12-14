@@ -148,6 +148,41 @@ publicado. IDs de emails processados continuam registrados localmente em
 
 ---
 
+## Triagem, registro e faixa verde (2026-12-14)
+
+**Problema que isto resolve:** de 01/08 a 14/12 ficaram 292 rascunhos parados no WP e só 17 publicados (15 sem nenhuma edição); 72 pares de títulos quase iguais (mesmo assunto reenviado pelas prefeituras). O texto não era o problema: faltava triagem e visibilidade. Código: `execution/triagem.py` (funções puras), `execution/registro.py`, `execution/run_resumo_diario.py`.
+
+### 1. Registro de decisões
+Log append-only em `.tmp/decisoes.jsonl` (JSON Lines, fuso America/Sao_Paulo; ancorado em `PROJECT_DIR`, não depende do cwd do cron). Nunca derruba o pipeline: falha ao gravar só imprime aviso. Não grava em `--dry-run`.
+- `email_descartado` — `etapa`: `relevancia` | `evento_passado` | `assunto_repetido` (com `parecido_com`: id, título, status) | `duplicado_wp`.
+- `rascunho_criado` — post_id, título, remetente (e-mail normalizado), cidade, status da checagem, `n_alertas`, `prioridade`, `faixa_verde`, `motivos_faixa`, `tem_capa`.
+- `erro_pipeline` — `etapa`: `conteudo` | `wp_criar` | `excecao`.
+- `ciclo_releases` — total/relevantes/descartados/rascunhos/erros, gravado a cada ciclo, inclusive com 0 e-mails (é o "batimento").
+- `decisao_humana` — gravado por `telegram_notify._execute_action` (ponto único do bot): `acao` = `publish` | `publish_ig` | `discard`, `user` e, no publish, `revisoes` (nº de revisões do post no WP lido ANTES de publicar; `revisoes > 1` = o humano editou; `null` se a consulta falhou). Linha de base verificada: rascunho intocado = 1 revisão.
+
+### 2. Triagem antes de criar rascunho
+Roda logo depois de `extrair_fatos` e da etapa de agenda, antes de `avaliar_relevancia` (poupa LLM). Qualquer falha da triagem só a desliga naquele e-mail.
+- **Evento já passou** (`triagem.evento_passado`): descarta só se TODAS as datas dia+mês de `fatos.data`+`fatos.periodo` (ou, sem isso, do release) são anteriores a hoje (Brasília) e não há "até", "a partir de", "inscrições", "em cartaz", "temporada". Sem data, data impossível ou ano explícito futuro → mantém. Virada dez→jan: mês 10+ meses atrás conta como ano seguinte.
+- **Assunto repetido** (`triagem.assunto_repetido`): compara com os posts dos últimos 60 dias (draft+publish+future, buscados 1x por ciclo via `wp_publish.py recent --days 60`; cada rascunho novo entra na lista). Título normalizado (sem acento, pontuação, stopwords e nomes de cidade da região); repetido se `SequenceMatcher >= 0,72` ou se `fatos.projeto` está contido no título recente na mesma cidade. NÃO é repetido quando as cidades citadas são diferentes ou quando os meses citados diferem ("agenda de outubro" x "agenda de novembro"). Testa primeiro com o assunto do e-mail (antes de gastar LLM) e de novo com o título gerado. Não se aplica a releases de agenda (títulos genéricos recorrentes). **Nada é apagado:** o e-mail é só marcado como processado e aparece no resumo diário com "parecido com #id título" — se era atualização de verdade, o editor cria o post à mão.
+- **Prioridade** (`triagem.prioridade`): média ponderada de relevância editorial 0,35 / potencial Google 0,25 / potencial Instagram 0,20 / urgência 0,20; ≥ 7 alta, ≥ 4,5 média, senão baixa. Só informa (card e registro).
+
+### 3. Faixa verde — modo sombra (NADA é publicado sozinho)
+`triagem.faixa_verde` responde "eu publicaria sem revisar?". Todos os critérios: checagem `aprovado` e zero alertas; tem capa; cidade ∈ {Americana, Santa Bárbara d'Oeste, Nova Odessa, Sumaré}; evento não passou; não é modo agenda; SEO gravado; remetente com pelo menos 1 publicação humana anterior no registro. O card do Telegram ganha as linhas `🎯 Prioridade: …` e `🟢 Faixa verde: eu publicaria` ou `⚪ Fora da faixa verde: <motivos>`.
+
+### 4. Resumo diário (18h30, seg–sex) e batimento
+`run_resumo_diario.py` (cron `30 18 * * 1-5`; aceita `--dry-run` e `--data YYYY-MM-DD`) manda UMA mensagem: e-mails analisados, rascunhos (por prioridade), descartados por motivo, erros, decisões humanas do dia (publicados / editados / descartados) e a faixa verde dos últimos 30 dias. **Batimento:** em dia útil com menos de 8 eventos `ciclo_releases` desde as 8h, o topo traz "⚠️ O ciclo de releases rodou só N vezes hoje (esperado ~10)" (o cron roda 8h–17h = 10 ciclos).
+
+### 5. Critério para ligar a autopublicação (decisão do Danillo, ainda NÃO ligada)
+Concordância = publicados sem edição ÷ (faixa verde decididos: sem edição + com edição + descartados) nos últimos 30 dias. Sugestão: **≥ 30 decisões na faixa verde com concordância ≥ 90%**. Antes disso, nenhuma publicação automática.
+
+### 6. Arte do Instagram depois da checagem
+Ordem em `processar_email`: legenda → checagem factual → só então a arte. Se a checagem apontou problema (bloqueante ou alerta) no campo `arte`, a arte usa o título já checado do site (`titulo_site`) e sem linha de apoio, e o card ganha o alerta "Texto da arte trocado pelo título checado". Problema só na legenda continua virando alerta no card.
+
+### 7. Backlog antigo
+`execution/limpar_rascunhos.py` classifica os rascunhos do autor do pipeline (`vazio` < 50 palavras, `evento_passado`, `repetido`, `manter`) e grava `.tmp/backlog_rascunhos.csv`. O padrão só LISTA. `--executar --classes <...> --confirmo` move para a lixeira (restaurável, sem `force`) apenas as classes pedidas; só rodar depois que o Danillo revisar o CSV.
+
+---
+
 ## Identidade editorial do +blog
 
 **O +blog é o portal de cultura e diversão de Americana, Santa Bárbara d'Oeste,
