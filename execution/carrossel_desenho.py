@@ -6,6 +6,7 @@ iguais ao mockup aprovado (direcao A v3).
 """
 from __future__ import annotations
 
+import sys
 from io import BytesIO
 from pathlib import Path
 from typing import Callable
@@ -27,6 +28,8 @@ ESCURO = (26, 0, 32)
 ROXO = (75, 15, 82)
 FUNDO_TILE = (106, 18, 100)
 MAX_BYTES = 1_048_576
+MAX_DOWNLOAD = 15 * 1024 * 1024   # bytes de uma foto baixada
+MAX_PIXELS = 40_000_000
 # Slides de lista levam o logo pequeno (64px a 48px da base): o conteúdo termina 24px acima dele.
 LOGO_LISTA_ALT, LOGO_LISTA_BASE = 64, 48
 LIMITE_CONTEUDO = H - LOGO_LISTA_BASE - LOGO_LISTA_ALT - 24
@@ -38,9 +41,22 @@ _scratch = ImageDraw.Draw(Image.new("RGB", (8, 8)))
 def baixar_foto(url: str) -> Image.Image | None:
     """Baixa uma foto; None em qualquer falha (o desenho usa um placeholder)."""
     try:
-        r = requests.get(url, timeout=20)
-        r.raise_for_status()
-        im = Image.open(BytesIO(r.content))
+        r = requests.get(url, timeout=20, stream=True)
+        try:
+            r.raise_for_status()
+            declarado = r.headers.get("Content-Length")
+            if declarado and declarado.isdigit() and int(declarado) > MAX_DOWNLOAD:
+                return None
+            dados = bytearray()
+            for pedaco in r.iter_content(65536):
+                dados += pedaco
+                if len(dados) > MAX_DOWNLOAD:
+                    return None
+        finally:
+            r.close()
+        im = Image.open(BytesIO(bytes(dados)))
+        if im.width * im.height > MAX_PIXELS:   # antes de decodificar
+            return None
         im.load()
         return im
     except Exception:
@@ -221,7 +237,10 @@ def _miniatura(im: Image.Image | None, lado: int, logo_tile: Image.Image) -> Ima
         t.paste(l, ((lado - l.width) // 2, (lado - l.height) // 2), l)
         foto = t
     else:
-        foto = _cobrir(im, lado, lado)
+        try:
+            foto = _cobrir(im, lado, lado)
+        except Exception:
+            return _miniatura(None, lado, logo_tile)
     k = 4  # máscara supersampled para borda suave
     m = Image.new("L", (lado * k, lado * k), 0)
     ImageDraw.Draw(m).rounded_rectangle((0, 0, lado * k - 1, lado * k - 1), radius=24 * k * lado // 230, fill=255)
@@ -251,7 +270,10 @@ def _desenhar_capa(c: Carrossel, fotos: list[Image.Image]) -> Image.Image:
             celulas = [(0, 0, meia_l, meia_a), (meia_l + g, 0, W - meia_l - g, meia_a),
                        (0, meia_a + g, meia_l, H - meia_a - g), (meia_l + g, meia_a + g, W - meia_l - g, H - meia_a - g)]
         for im, (x, y, w, h) in zip(fotos, celulas):
-            img.paste(_cobrir(im, w, h), (x, y))
+            try:
+                img.paste(_cobrir(im, w, h), (x, y))
+            except Exception:   # foto estranha: célula lisa, o carrossel segue
+                img.paste(Image.new("RGB", (w, h), FUNDO_TILE), (x, y))
     veu = _gradiente(W, H, [(0, (42, 10, 58, 38)), (0.45, (75, 15, 82, 191)), (0.70, (90, 16, 96, 255)), (1, (138, 20, 112, 255))])
     img.paste(veu, (0, 0), veu)
 
@@ -372,6 +394,7 @@ def _salvar(img: Image.Image, destino: Path) -> None:
         img.save(destino, "JPEG", quality=q, optimize=True)
         if destino.stat().st_size <= MAX_BYTES:
             return
+    print(f"AVISO: {destino.name} ficou acima de 1 MB mesmo com qualidade mínima", file=sys.stderr)
 
 
 def desenhar(c: Carrossel, pasta: Path,

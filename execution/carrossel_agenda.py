@@ -305,4 +305,3 @@ def legenda(c: Carrossel) -> str:
         vivos = {i for _, i in l_dias + l_cartaz if i is not None}
         texto = montar(l_dias + l_cartaz, c.restantes + len(ids_todos - vivos))
     return texto
-
