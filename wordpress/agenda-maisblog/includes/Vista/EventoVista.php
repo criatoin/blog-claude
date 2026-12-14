@@ -88,15 +88,24 @@ final class EventoVista {
 		}
 		$onde = '' !== $onde ? ', ' . $prep . ' ' . $onde : '';
 
-		$nome_html = '<strong>' . esc_html( $nome ) . '</strong>';
+		// Sem negrito: o nome já está no título logo acima. Aspas tipográficas iguais às do título (wptexturize).
+		$nome_html = esc_html( html_entity_decode( wptexturize( $nome ), ENT_QUOTES, 'UTF-8' ) );
+		// "no domingo / no sábado", "na quarta-feira": o artigo depende do dia da semana.
+		$artigo = preg_match( '/^(domingo|sábado)/u', $quando ) ? 'o' : 'a';
 		if ( count( $futuras ) > 1 ) {
-			$outras = array_map( static fn( $x ) => Formato::dia_curto( $x->inicio ), array_slice( $futuras, 1, 3 ) );
-			$frase  = sprintf( /* translators: %s: nome do evento */ esc_html__( '%s tem mais de uma data.', 'agenda-maisblog' ), $nome_html )
-				. ' ' . esc_html( sprintf( /* translators: %s: data e hora */ __( 'Próxima data: %s', 'agenda-maisblog' ), $quando . $onde ) ) . '. '
-				. esc_html( sprintf( /* translators: %s: datas */ __( 'Outras datas: %s', 'agenda-maisblog' ), implode( '; ', $outras ) ) ) . '.';
+			$frase = $nome_html . ' ' . esc_html(
+				sprintf( /* translators: 1: quantidade de datas, 2: data, hora e local */ __( 'tem %1$d datas na agenda. A próxima é n%2$s', 'agenda-maisblog' ), count( $futuras ), $artigo . ' ' . $quando . $onde )
+			) . '.';
+			$ano    = substr( $futuras[0]->inicio, 0, 4 );
+			$outras = array_map( static fn( $x ) => self::dia_e_data( $x->inicio, $ano ), array_slice( $futuras, 1, 3 ) );
+			$resto  = count( $futuras ) - 1 - count( $outras );
+			if ( $resto > 0 ) {
+				$outras[] = sprintf( /* translators: %d: quantidade de datas */ _n( 'mais %d data (veja a lista abaixo)', 'mais %d datas (veja a lista abaixo)', $resto, 'agenda-maisblog' ), $resto );
+			}
+			$ultima = array_pop( $outras );
+			$lista  = $outras ? implode( ', ', $outras ) . ' ' . __( 'e', 'agenda-maisblog' ) . ' ' . $ultima : $ultima;
+			$frase .= ' ' . esc_html( sprintf( /* translators: %s: lista de datas */ __( 'Depois: %s.', 'agenda-maisblog' ), $lista ) );
 		} else {
-			// "no domingo / no sábado", "na quarta-feira": o artigo depende do dia da semana.
-			$artigo = preg_match( '/^(domingo|sábado)/u', $quando ) ? 'o' : 'a';
 			$verbo  = $cancelado
 				? __( 'estava marcado para', 'agenda-maisblog' ) . ' ' . $artigo
 				: ( $passado ? __( 'aconteceu', 'agenda-maisblog' ) : __( 'acontece', 'agenda-maisblog' ) ) . ' n' . $artigo;
@@ -109,13 +118,25 @@ final class EventoVista {
 		if ( '1' === $meta( '_agenda_gratuito' ) ) {
 			$frase .= ' ' . esc_html__( 'Entrada gratuita.', 'agenda-maisblog' );
 		} elseif ( '' !== $meta( '_agenda_preco' ) ) {
-			$frase .= ' ' . esc_html( sprintf( /* translators: %s: preço informado pelo organizador */ __( 'Ingresso: %s.', 'agenda-maisblog' ), rtrim( $meta( '_agenda_preco' ), '. ' ) ) );
+			$frase .= ' ' . esc_html( sprintf( /* translators: %s: preço informado pelo organizador */ __( 'Ingresso: %s.', 'agenda-maisblog' ), rtrim( Formato::preco( $meta( '_agenda_preco' ) ), '. ' ) ) );
 		}
 		$ingresso = Formato::link_externo( $meta( '_agenda_link_ingresso' ), __( 'Comprar ingresso', 'agenda-maisblog' ) );
 		if ( '' !== $ingresso && '1' !== $meta( '_agenda_gratuito' ) ) {
 			$frase .= ' ' . $ingresso . '.';
 		}
 		return '<p class="agenda-evento__resumo">' . $frase . '</p>';
+	}
+
+	/** "segunda (14/12)"; com o ano só quando ele é diferente do da próxima data: "sábado (02/01/2027)". */
+	private static function dia_e_data( string $inicio, string $ano_base ): string {
+		$curto = Formato::dia_curto( $inicio ); // "seg, 14/12/2026"
+		$d     = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $inicio, 0, 10 ) );
+		if ( ! $d ) {
+			return $curto;
+		}
+		$dias = [ 'domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado' ];
+		$data = $d->format( 'Y' ) === $ano_base ? $d->format( 'd/m' ) : $d->format( 'd/m/Y' );
+		return $dias[ (int) $d->format( 'w' ) ] . ' (' . $data . ')';
 	}
 
 	/** Bloco de data grande da próxima data (ou da última, se já passou). */
@@ -200,7 +221,7 @@ final class EventoVista {
 		if ( '1' === $meta( '_agenda_gratuito' ) ) {
 			$html .= '<p class="agenda__preco"><span class="agenda__selo agenda__selo--gratuito">' . esc_html__( 'Gratuito', 'agenda-maisblog' ) . '</span></p>';
 		} elseif ( '' !== $meta( '_agenda_preco' ) ) {
-			$html .= '<p class="agenda__preco">' . esc_html( $meta( '_agenda_preco' ) ) . '</p>';
+			$html .= '<p class="agenda__preco">' . esc_html( Formato::preco( $meta( '_agenda_preco' ) ) ) . '</p>';
 		}
 		$html .= Formato::link_externo( $meta( '_agenda_link_ingresso' ), __( 'Comprar ingresso', 'agenda-maisblog' ), 'agenda__ingresso' );
 

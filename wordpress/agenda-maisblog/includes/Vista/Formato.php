@@ -138,6 +138,15 @@ final class Formato {
 		return $pares ? $base . ( str_contains( $base, '?' ) ? '&' : '?' ) . implode( '&', $pares ) : $base;
 	}
 
+	/**
+	 * Preço como o organizador digitou, mas com "R$" quando ele digitou só o número
+	 * ("5" → "R$ 5", "20,00" → "R$ 20,00"). Texto livre ("R$ 30", "A partir de 20") fica como está.
+	 */
+	public static function preco( string $preco ): string {
+		$preco = trim( $preco );
+		return preg_match( '/^\d[\d.,]*$/', $preco ) ? 'R$ ' . $preco : $preco;
+	}
+
 	/** Só http/https; qualquer outro esquema (javascript:, data:…) vira ''. */
 	public static function url_externa( $url ): string {
 		$url = is_string( $url ) ? trim( $url ) : '';

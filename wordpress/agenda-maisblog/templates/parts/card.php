@@ -34,7 +34,7 @@ $classes      = 'agenda__card' . ( '' !== $item['categoria'] ? ' agenda__card--c
 			<p class="agenda__local"><?php echo esc_html( implode( ' · ', $local_cidade ) ); ?></p>
 		<?php endif; ?>
 		<?php if ( ! $item['gratuito'] && '' !== $item['preco'] ) : ?>
-			<p class="agenda__preco"><?php echo esc_html( $item['preco'] ); ?></p>
+			<p class="agenda__preco"><?php echo esc_html( Formato::preco( $item['preco'] ) ); ?></p>
 		<?php endif; ?>
 	</div>
 </article>

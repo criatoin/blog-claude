@@ -166,7 +166,8 @@ final class TestSeoAgenda extends AgendaTestCase {
 		update_post_meta( $local, '_agenda_numero', '123' );
 		wp_set_object_terms( $local, 'nova-odessa', 'agenda_cidade' );
 		$html = EventoVista::resumo( $id, $this->agora );
-		$this->assertStringStartsWith( '<p class="agenda-evento__resumo"><strong>Pocket Show</strong>', $html );
+		$this->assertStringStartsWith( '<p class="agenda-evento__resumo">Pocket Show acontece', $html );
+		$this->assertStringNotContainsString( '<strong>', $html, 'o nome já está no título; sem negrito no resumo' );
 		$this->assertSame(
 			'Pocket Show acontece na quarta-feira, 16 de dezembro de 2026, às 18h, na Rodoviária de Nova Odessa (Rua X, 123, Nova Odessa – SP). Entrada gratuita.',
 			$this->texto( $html )
@@ -196,9 +197,24 @@ final class TestSeoAgenda extends AgendaTestCase {
 			]
 		);
 		$t = $this->texto( EventoVista::resumo( $id, $this->agora ) );
-		$this->assertStringContainsString( 'Próxima data: sábado, 5 de dezembro de 2026, às 9h', $t );
-		$this->assertStringContainsString( 'Outras datas: sáb, 12/12/2026; sáb, 19/12/2026; sáb, 26/12/2026.', $t );
-		$this->assertStringNotContainsString( '02/01/2027', $t, 'no máximo 3 outras datas' );
+		$this->assertStringContainsString( 'Feira tem 5 datas na agenda. A próxima é no sábado, 5 de dezembro de 2026, às 9h', $t );
+		$this->assertStringContainsString( 'Depois: sábado (12/12), sábado (19/12), sábado (26/12) e mais 1 data (veja a lista abaixo).', $t );
+		$this->assertStringNotContainsString( '02/01', $t, 'no máximo 3 outras datas' );
+	}
+
+	public function test_resumo_recorrente_com_poucas_datas_e_aspas_do_titulo(): void {
+		$id = $this->evento( 'Exposição "Carolina"' );
+		Ocorrencias::sincronizar(
+			$id,
+			[
+				[ 'inicio' => '2026-12-11 09:00:00', 'fim' => '2026-12-11 17:00:00' ],
+				[ 'inicio' => '2026-12-14 09:00:00', 'fim' => '2026-12-14 17:00:00' ],
+				[ 'inicio' => '2027-01-04 09:00:00', 'fim' => '2027-01-04 17:00:00' ],
+			]
+		);
+		$t = $this->texto( EventoVista::resumo( $id, $this->agora ) );
+		$this->assertStringStartsWith( 'Exposição “Carolina” tem 3 datas na agenda. A próxima é na sexta-feira, 11 de dezembro de 2026, às 9h', $t );
+		$this->assertStringContainsString( 'Depois: segunda (14/12) e segunda (04/01/2027).', $t );
 	}
 
 	public function test_resumo_sem_local_usa_a_cidade_e_nao_tem_dados_pessoais(): void {
@@ -500,6 +516,14 @@ final class TestSeoAgenda extends AgendaTestCase {
 		$sab = $this->evento( 'Sab', [], '2026-12-19 20:00:00', '2026-12-19 23:00:00' );
 		$this->assertStringStartsWith( 'Sábado, 19 de dezembro', Seo::descricao( $sab, $this->agora ) );
 		$this->assertStringStartsWith( 'Evento cancelado.', Seo::descricao( $this->evento( 'C', [ 'cancelado' => true ] ), $this->agora ) );
+	}
+
+	public function test_preco_so_numero_ganha_reais(): void {
+		$this->assertSame( 'R$ 5', Formato::preco( '5' ) );
+		$this->assertSame( 'R$ 20,00', Formato::preco( ' 20,00 ' ) );
+		$this->assertSame( 'R$ 30', Formato::preco( 'R$ 30' ) );
+		$this->assertSame( 'A partir de 20', Formato::preco( 'A partir de 20' ) );
+		$this->assertSame( '', Formato::preco( '' ) );
 	}
 
 	/** @dataProvider preposicoes */
