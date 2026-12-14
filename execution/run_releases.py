@@ -333,7 +333,9 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     if wp_category_id not in VALID_CATEGORY_IDS:
         print(f"[run_releases]   Categoria inválida ({wp_category_id}), usando Eventos (12).", file=sys.stderr)
         wp_category_id = 12
-    tags = post.get("tags", [])
+    # Tags só do vocabulário controlado (cidade + temas); o resto que o modelo inventa é descartado
+    from tags_controladas import filtrar_tags
+    tags = filtrar_tags(post.get("tags", []), post.get("_cidade") or avaliacao.get("cidade", ""), fatos)
     creditos = post.get("creditos_wordpress", {})
 
     print(f"[run_releases]   Título: {titulo}", file=sys.stderr)
@@ -403,7 +405,6 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     arte_trocada = any(p.get("campo") == "arte"
                        for p in (checagem.get("bloqueantes") or []) + (checagem.get("alertas") or []))
     ig_path = ""
-    ig_url = ""
     if cover_path and Path(cover_path).exists():
         category_name = CATEGORY_NAMES.get(wp_category_id, "Eventos")
         if arte_trocada:
@@ -429,21 +430,21 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         if ig_result:
             ig_path = ig_result.get("path", "")
 
-    # Upload da arte IG para WP
-    if ig_path and Path(ig_path).exists():
-        upload_result = _run_json([
-            str(SCRIPT_DIR / "wp_publish.py"), "upload-image",
-            "--image-path", ig_path,
-            "--title", f"{titulo} — Instagram",
-        ])
-        if upload_result:
-            ig_url = upload_result.get("url", "")
+    # (2026-12-14) A arte IG NÃO sobe mais para a Biblioteca de Mídia do WP: o URL nunca foi usado
+    # (o card do Telegram recebe o arquivo local) e cada post gerava um anexo a mais.
+
+    # Data relativa no texto ("nesta sexta (11)", "amanhã"): só avisa no card, não reescreve.
+    # Modo agenda é cópia do release, fora do nosso controle.
+    from text_guard import datas_relativas
+    relativas = [] if modo_agenda else datas_relativas(html)
 
     # 7. Resumo para Telegram
     print(f"[run_releases]   7/7 Montando resumo Telegram...", file=sys.stderr)
     card_meta = resumo_telegram(post, checagem, avaliacao)
     if arte_trocada:
         card_meta.setdefault("alertas", []).append("Texto da arte trocado pelo título checado")
+    if relativas:
+        card_meta.setdefault("alertas", []).append(f"Data relativa no texto: {', '.join(relativas)}")
 
     # 9. HTML com bloco de créditos ao final (exclusivo WordPress)
     sender_clean = sender.split("<")[0].strip() or sender.split("@")[0]
@@ -452,7 +453,10 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         creditos_html = f'<p><em>Fotos: {foto_credit}</em></p>'   # aviso e autoria já estão no corpo
     else:
         creditos_html = f'<p><em>Texto: {credito_texto}. Fotos: {foto_credit}</em></p>'
-    html_com_creditos = html + "\n" + creditos_html
+    # "Veja também" (links internos): junto DEPOIS da checagem factual; é navegação, não fato.
+    from links_internos import paragrafo_veja_tambem
+    veja_tambem = paragrafo_veja_tambem(wp_category_id, CATEGORY_NAMES.get(wp_category_id, "Eventos"), modo_agenda)
+    html_com_creditos = html + "\n" + veja_tambem + "\n" + creditos_html
 
     # 10. Publica rascunho no WordPress
     wp_args = [

@@ -305,12 +305,7 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
     ])
     if ig_result:
         ig_path = ig_result.get("path", "")
-        if ig_path:
-            uploaded = _run_json_local([str(SCRIPT_DIR / "wp_publish.py"), "upload-image",
-                             "--image-path", ig_path,
-                             "--title", f"{entry.get('titulo', '')} — Instagram"])
-            if not uploaded:
-                _send_text(f"⚠️ Não consegui subir a arte do Instagram para a biblioteca de mídia do WP (post #{post_id}). A arte local ainda será enviada no card de aprovação.")
+        # (2026-12-14) sem upload da arte IG para a Biblioteca de Mídia: o card usa o arquivo local.
 
     # 4. Envia o card de aprovação completo
     notify_args = [str(SCRIPT_DIR / "telegram_notify.py"), "send-release",
