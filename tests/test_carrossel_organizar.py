@@ -46,8 +46,8 @@ def test_semana_real():
     assert len(l2.blocos[0].itens) == 2
     assert l2.blocos[0].subtitulo == "até sex"
     assert l2.blocos[0].itens[0].hora == "9h às 17h"  # "até sex" já está no subtítulo
-    assert l1.titulo_secao == "ESTE FIM DE SEMANA"
-    assert l2.titulo_secao == "A SEMANA TODA"
+    assert l1.titulo_secao == ""  # QUI 17 + DOM 20: não é só fim de semana
+    assert l2.titulo_secao == ""  # subtítulo "até sex"
     assert c.restantes == 0
     horas = [i.hora for i in l1.blocos[0].itens]
     assert horas == ["18h30 às 22h", "22h"]
@@ -301,3 +301,26 @@ def test_hora_cartaz_fim_dia_seguinte():
     ev["ocorrencias"] = [{"inicio": f"2026-12-{d} 22:00:00", "fim": f"2026-12-{d + 1} 19:00:00"} for d in (17, 18, 19)]
     c = organizar(_dados([ev]))
     assert c.slides[1].blocos[0].itens[0].hora == "22h"
+
+
+def test_titulo_fim_de_semana_so_com_sex_sab_dom():
+    c = organizar(_dados([_ev(1, dias=("2026-12-18",)), _ev(2, "B", dias=("2026-12-19",))]))
+    assert c.slides[1].titulo_secao == "ESTE FIM DE SEMANA"
+
+
+def test_titulo_semana_toda_so_com_subtitulo_semana_toda():
+    evs = [
+        _ev(1, "A", dias=("2026-12-17", "2026-12-18", "2026-12-19")),
+        _ev(2, "B", dias=("2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20")),
+    ]
+    c = organizar(_dados(evs))
+    cart = [s for s in c.slides if s.blocos and s.blocos[0].tipo == "cartaz"][0]
+    if cart.blocos[0].subtitulo == "a semana toda":
+        assert cart.titulo_secao == "A SEMANA TODA"
+    else:
+        assert cart.titulo_secao == ""
+
+
+def test_html_entities_desescapadas():
+    c = organizar(_dados([_ev(1, "Rock &amp; Roll &#8211; Noite")]))
+    assert c.slides[1].blocos[0].itens[0].titulo == "Rock & Roll – Noite"

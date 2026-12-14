@@ -30,7 +30,7 @@ def envio(monkeypatch, tmp_path):
     monkeypatch.setattr(tn, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
     monkeypatch.setattr(
         tn, "cmd_send_carrossel",
-        lambda arquivos, legenda, periodo: carrosseis.append((arquivos, legenda, periodo)) or {"ok": True},
+        lambda arquivos, legenda, periodo, de=None: carrosseis.append((arquivos, legenda, periodo)) or {"ok": True},
     )
     return textos, carrosseis
 
@@ -98,6 +98,9 @@ def test_cmd_send_carrossel_album_legenda_e_botao(monkeypatch, tmp_path):
     assert "&lt;b&gt;" in msgs[0]["text"] and "17 a 23/12" in msgs[0]["text"]
     assert "reply_markup" not in msgs[0]
     assert msgs[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "agsem:regen"
+    chamadas.clear()
+    tn.cmd_send_carrossel(arqs, "x", "17 a 23/12", date(2026, 12, 17))
+    assert chamadas[-1][1]["json"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "agsem:regen:2026-12-17"
 
 
 def test_agenda_semana_get_e_erro(monkeypatch):
@@ -185,3 +188,37 @@ def test_trava_removida_ao_fim(monkeypatch, envio):
                         lambda de, ate: {"ok": False, "status": 500, "message": "x"})
     run.main(date(2026, 12, 14))
     assert not run.TRAVA.exists()
+
+
+def _dados_fixture():
+    dados = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    dados["ok"] = True
+    return dados
+
+
+def test_falha_no_envio_avisa_e_retorna_1(monkeypatch, envio, capsys):
+    textos, _ = envio
+    monkeypatch.setattr(wp_publish, "agenda_semana", lambda de, ate: _dados_fixture())
+    monkeypatch.setattr(run, "desenhar", lambda c, pasta: [pasta / "a.jpg"])
+    monkeypatch.setattr(tn, "cmd_send_carrossel", lambda *a, **k: {"ok": False})
+    assert run.main(date(2026, 12, 14)) == 1
+    assert any("envio ao Telegram falhou" in t for t in textos)
+    err = capsys.readouterr().err
+    assert "falha no envio" in err and "slides enviados" not in err
+
+
+def test_de_explicito_ignora_ajuste_de_quinta(monkeypatch, envio):
+    visto = {}
+    def rota(de, ate):
+        visto["j"] = (de, ate)
+        return {"ok": True, "de": de.isoformat(), "ate": ate.isoformat(), "eventos": []}
+    monkeypatch.setattr(wp_publish, "agenda_semana", rota)
+    assert run.main(date(2026, 12, 18), de=date(2026, 12, 17)) == 0  # sexta
+    assert visto["j"] == (date(2026, 12, 17), date(2026, 12, 23))
+
+
+def test_cortado_vai_para_stderr(monkeypatch, envio, capsys):
+    dados = {"ok": True, "de": "2026-12-17", "ate": "2026-12-23", "eventos": [], "cortado": True}
+    monkeypatch.setattr(wp_publish, "agenda_semana", lambda de, ate: dados)
+    run.main(date(2026, 12, 14))
+    assert "cortado" in capsys.readouterr().err

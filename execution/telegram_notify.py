@@ -298,8 +298,10 @@ def _partes_texto(texto: str, limite: int) -> list[str]:
     return partes
 
 
-def cmd_send_carrossel(arquivos: list, legenda: str, periodo: str) -> dict:
-    """Envia o carrossel semanal: álbum de documentos (PNG sem compressão) + legenda copiável + botão."""
+def cmd_send_carrossel(arquivos: list, legenda: str, periodo: str, de: "date | None" = None) -> dict:
+    """Envia o carrossel semanal: álbum de documentos (JPEG até 1 MB, sem recompressão do Telegram) + legenda copiável + botão.
+
+    `de` (início da janela): o botão regerar leva a data (agsem:regen:YYYY-MM-DD) para refazer a MESMA semana."""
     import html
 
     chat = _chat_id()
@@ -324,7 +326,8 @@ def cmd_send_carrossel(arquivos: list, legenda: str, periodo: str) -> dict:
     if not album.get("ok"):
         return {"ok": False, "album": False}
 
-    teclado = {"inline_keyboard": [[{"text": "🔄 Gerar de novo", "callback_data": "agsem:regen"}]]}
+    cb = f"agsem:regen:{de.isoformat()}" if de else "agsem:regen"
+    teclado = {"inline_keyboard": [[{"text": "🔄 Gerar de novo", "callback_data": cb}]]}
     cabecalho = f"Carrossel da agenda — {html.escape(periodo)}"
     # <pre></pre> = 11 caracteres; o escape pode inflar o texto, então medimos já escapado
     blocos = _partes_texto(html.escape(legenda), 4096 - 11 - len(cabecalho) - 2)

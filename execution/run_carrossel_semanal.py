@@ -9,6 +9,7 @@ Uso:
 """
 from __future__ import annotations
 
+import argparse
 import html
 import shutil
 import sys
@@ -59,7 +60,7 @@ def _trava_recente() -> bool:
         return False
 
 
-def main(hoje: date | None = None) -> int:
+def main(hoje: date | None = None, de: date | None = None) -> int:
     """Gera e envia o carrossel, protegido por trava contra execuções sobrepostas (cron x botão)."""
     if _trava_recente():
         _log("já há uma geração em andamento (trava recente); nada a fazer")
@@ -67,14 +68,16 @@ def main(hoje: date | None = None) -> int:
     TRAVA.parent.mkdir(parents=True, exist_ok=True)
     TRAVA.write_text(str(int(time.time())), encoding="utf-8")
     try:
-        return _gerar(hoje)
+        return _gerar(hoje, de)
     finally:
         TRAVA.unlink(missing_ok=True)
 
 
-def _gerar(hoje: date | None = None) -> int:
-    hoje = hoje or date.today()
-    de, ate = janela(hoje)
+def _gerar(hoje: date | None = None, de: date | None = None) -> int:
+    if de is not None:
+        ate = de + timedelta(days=6)  # semana explícita (botão Gerar de novo): sem ajuste de quinta
+    else:
+        de, ate = janela(hoje or date.today())
     _log(f"janela {de.isoformat()} a {ate.isoformat()}")
 
     dados = wp_publish.agenda_semana(de, ate)
@@ -86,6 +89,8 @@ def _gerar(hoje: date | None = None) -> int:
         )
         return 1
 
+    if dados.get("cortado"):
+        _log("aviso: a rota cortou a lista de eventos (cortado=true); o carrossel pode estar incompleto")
     try:
         c = organizar(dados)
         if not c.slides:
@@ -101,14 +106,24 @@ def _gerar(hoje: date | None = None) -> int:
         pasta.mkdir(parents=True)
 
         arquivos = desenhar(c, pasta)
-        res = telegram_notify.cmd_send_carrossel(arquivos, legenda(c), c.periodo)
+        res = telegram_notify.cmd_send_carrossel(arquivos, legenda(c), c.periodo, de)
     except Exception as e:  # noqa: BLE001 — qualquer falha vira aviso, nunca traceback mudo
         _log(f"falha: {e!r}")
         _avisar(f"⚠️ Carrossel da agenda: falha ao gerar ou enviar ({html.escape(str(e)[:300])}).")
         return 1
+    if not res.get("ok"):
+        _log(f"falha no envio: {res}")
+        _avisar(f"⚠️ Carrossel da agenda: envio ao Telegram falhou ({html.escape(str(res))[:300]}).")
+        return 1
     _log(f"{len(arquivos)} slides enviados: {res}")
-    return 0 if res.get("ok") else 1
+    return 0
+
+
+def _data_arg(s: str) -> date:
+    return date.fromisoformat(s)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    ap = argparse.ArgumentParser(description="Carrossel semanal da agenda")
+    ap.add_argument("--de", type=_data_arg, default=None, help="início da janela (YYYY-MM-DD); sem ajuste de quinta")
+    sys.exit(main(de=ap.parse_args().de))

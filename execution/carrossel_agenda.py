@@ -8,6 +8,7 @@ Regras: docs/superpowers/specs/2026-12-14-carrossel-agenda-semanal-design.md (§
 """
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -133,8 +134,8 @@ def _chave_ordem(ev: dict, inicio: str):
 
 def _item(ev: dict, hora: str) -> Item:
     return Item(
-        evento_id=int(ev["evento_id"]), titulo=ev.get("titulo", ""), hora=hora,
-        cidade=ev.get("cidade", ""), local=ev.get("local_nome", ""),
+        evento_id=int(ev["evento_id"]), titulo=html.unescape(ev.get("titulo", "")), hora=hora,
+        cidade=html.unescape(ev.get("cidade", "")), local=html.unescape(ev.get("local_nome", "")),
         gratuito=bool(ev.get("gratuito")), rotulo=_rotulo(ev),
         foto_url=ev.get("capa_url") or "",
         destaque=(ev.get("nivel") or "nenhum") != "nenhum",
@@ -159,9 +160,13 @@ def _paginar(entradas: list[tuple[Bloco, Item]]) -> list[Slide]:
                 blocos[-1].itens.append(item)
             else:
                 blocos.append(Bloco(modelo.tipo, modelo.cabecalho, modelo.subtitulo, [item]))
-        tipos = {b.tipo for b in blocos}
-        fds = any(b.tipo == "dia" and b.cabecalho[:3] in ("SEX", "SÁB", "DOM") for b in blocos)
-        titulo = "ESTE FIM DE SEMANA" if fds else ("A SEMANA TODA" if tipos == {"cartaz"} else "")
+        dias_b = [b for b in blocos if b.tipo == "dia"]
+        if dias_b and len(dias_b) == len(blocos) and all(b.cabecalho[:3] in ("SEX", "SÁB", "DOM") for b in dias_b):
+            titulo = "ESTE FIM DE SEMANA"
+        elif blocos and all(b.tipo == "cartaz" and b.subtitulo == "a semana toda" for b in blocos):
+            titulo = "A SEMANA TODA"
+        else:
+            titulo = ""
         slides.append(Slide("lista", blocos, titulo))
     return slides
 

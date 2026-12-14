@@ -123,7 +123,21 @@ def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
                            ig_image_path=ig_image_path, ig_caption=ig_caption)
 
 
-def _handle_carrossel_regen(cb_id: str) -> None:
+def _data_regen(data_str: str) -> str | None:
+    """Extrai YYYY-MM-DD de 'agsem:regen:YYYY-MM-DD'; inválido ou ausente -> None."""
+    import re
+    from datetime import date
+    m = re.fullmatch(r"agsem:regen:(\d{4}-\d{2}-\d{2})", data_str)
+    if not m:
+        return None
+    try:
+        date.fromisoformat(m.group(1))
+    except ValueError:
+        return None
+    return m.group(1)
+
+
+def _handle_carrossel_regen(cb_id: str, de: str | None = None) -> None:
     """
     Callback agsem:regen — gera o carrossel semanal de novo (botão fica; pode repetir).
     Trava em .tmp/carrossel.lock (< 10 min) evita clique duplo e choque com o cron.
@@ -143,12 +157,11 @@ def _handle_carrossel_regen(cb_id: str) -> None:
         "callback_query_id": cb_id,
         "text": "🔄 Gerando o carrossel de novo…",
     })
-    subprocess.Popen(
-        [sys.executable, str(SCRIPT_DIR / "run_carrossel_semanal.py")],
-        cwd=str(PROJECT_DIR),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    argv = [sys.executable, str(SCRIPT_DIR / "run_carrossel_semanal.py")]
+    if de:
+        argv += ["--de", de]
+    # stdout/stderr herdados: os logs do filho aparecem no log do container
+    subprocess.Popen(argv, cwd=str(PROJECT_DIR))
 
 
 def _handle_produce(pauta_id: str, cb_id: str, msg_id: str) -> None:
@@ -507,8 +520,8 @@ def run_bot() -> None:
                     _handle_produce(pauta_id, cb_id, msg_id)
 
                 elif data_str.startswith("agsem:"):
-                    if data_str == "agsem:regen":
-                        _handle_carrossel_regen(cb_id)
+                    if data_str == "agsem:regen" or data_str.startswith("agsem:regen:"):
+                        _handle_carrossel_regen(cb_id, _data_regen(data_str))
                     else:
                         _api("answerCallbackQuery", json={"callback_query_id": cb_id})
 

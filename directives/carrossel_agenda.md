@@ -25,17 +25,20 @@ Rota do plugin WP `agenda-maisblog` (versão **0.3.18 ou superior**):
 | Script | Papel |
 |---|---|
 | `carrossel_agenda.py` | `organizar()` agrupa eventos em slides (capa, listas por dia, "Em cartaz", chamada final) e `legenda()` monta o texto e as hashtags. Lógica pura, sem rede. |
-| `carrossel_desenho.py` | `desenhar()` renderiza cada slide em PNG com Pillow (fotos, logo, cores da marca). |
+| `carrossel_desenho.py` | `desenhar()` renderiza cada slide em JPEG (até 1 MB) com Pillow (fotos, logo, cores da marca). |
 | `run_carrossel_semanal.py` | Orquestra: janela, rota, organizar, desenhar, enviar o álbum e a legenda ao Telegram (`telegram_notify.cmd_send_carrossel`). |
 | `telegram_bot.py` | Trata o botão `agsem:regen` (ver abaixo). |
 
-Os PNGs ficam em `.tmp/carrossel/<data da quinta>/` (regenerável, nunca commitar).
+Os JPEGs ficam em `.tmp/carrossel/<data da quinta>/` (regenerável, nunca commitar).
 
 ---
 
 ## Saída
-Álbum de documentos (PNG sem compressão) no Telegram, a legenda e uma mensagem com o botão
-**[🔄 Gerar de novo]** (callback `agsem:regen`).
+Álbum de documentos (JPEG até 1 MB, sem recompressão do Telegram) no Telegram, a legenda e uma mensagem com o botão
+**[🔄 Gerar de novo]** (callback `agsem:regen:YYYY-MM-DD`, com a quinta da janela enviada; sem data, `agsem:regen`
+gera a janela atual). O bot valida a data (YYYY-MM-DD estrito; inválida = sem data) e chama
+`run_carrossel_semanal.py --de YYYY-MM-DD`, que usa a janela de/de+6 sem ajuste de quinta, para
+refazer a MESMA semana da mensagem. Os logs do filho vão para o log do container.
 
 ## Botão [Gerar de novo] e trava
 - O clique responde "🔄 Gerando o carrossel de novo…" e dispara `run_carrossel_semanal.py` em
