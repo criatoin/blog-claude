@@ -181,6 +181,15 @@ Ordem em `processar_email`: legenda → checagem factual → só então a arte. 
 ### 7. Backlog antigo
 `execution/limpar_rascunhos.py` classifica os rascunhos do autor do pipeline (`vazio` < 50 palavras, `evento_passado`, `repetido`, `manter`) e grava `.tmp/backlog_rascunhos.csv`. O padrão só LISTA. `--executar --classes <...> --confirmo` move para a lixeira (restaurável, sem `force`) apenas as classes pedidas; só rodar depois que o Danillo revisar o CSV.
 
+### 8. Formato para SEO/AEO (2026-12-14)
+Origem: `docs/revisao-site-seo-geo-aeo-2026-12-14.md` (B4, D1, D2, D5). Nada disso enfraquece a checagem factual nem o filtro de lacunas.
+- **Lide com a resposta:** o 1º parágrafo diz o quê, quando (data completa), onde, quanto custa/se é grátis e para quem, em até 2 frases, só com o que o release traz. Sem abertura de efeito ("Uma oportunidade única...").
+- **Datas absolutas:** sempre "sexta-feira, 11 de dezembro"; nunca só relativas. `text_guard.datas_relativas()` detecta ("nesta sexta (11)", "no próximo sábado", "amanhã", "hoje"; dia da semana relativo só conta se a frase não traz o mês) e o card ganha o alerta "Data relativa no texto: …". Não reescreve sozinho; não roda no modo agenda (cópia do release).
+- **Meta description por fatos** (`seo_fields.descricao_por_fatos`): `<projeto ou título> em <cidade>: <data>, <horário>, <local>. <Grátis | valor>.`, só com campos preenchidos, ≤155 caracteres (descarta valor, depois local, depois corta em palavra inteira). Sem data E local, vale a descrição pela abertura da matéria. Modo agenda não muda.
+- **Tags controladas** (`execution/tags_controladas.py`): só as 4 cidades e ~30 temas, com os nomes já existentes no site (reaproveita, não duplica). `filtrar_tags(tags_llm, cidade, fatos)` normaliza sem acento, descarta o resto, põe a cidade primeiro, acrescenta "gratuito" se `fatos.gratuito` for true, máx. 5. O prompt já lista as permitidas. Para acrescentar um tema, editar `_TEMAS` e conferir antes o nome no WP (GET `/wp-json/wp/v2/tags?orderby=count&order=desc`).
+- **Links internos** (`execution/links_internos.py`): `<p>Veja também: mais de <Categoria> · agenda cultural da região</p>` ao final, antes dos créditos. Link da categoria por GET `/wp/v2/categories/<id>` com cache em `.tmp/categorias_links.json`; se a consulta falhar, só o link `/agenda/`. No modo agenda (release na íntegra, que já é listagem) vai só o link da agenda. É acrescentado DEPOIS da checagem factual, então não é tratado como fato.
+- **Arte do Instagram não sobe mais para a Biblioteca de Mídia:** o `ig_url` nunca era usado (o card do Telegram recebe o arquivo local). Antes cada post gerava 2 anexos. Vale também para o fluxo de imagem pendente no `telegram_bot.py`.
+
 ---
 
 ## Identidade editorial do +blog
