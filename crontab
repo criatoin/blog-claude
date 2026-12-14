@@ -9,3 +9,6 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # Carrossel semanal da agenda (Instagram): quinta às 9h
 0 9 * * 4 python3 /app/execution/run_carrossel_semanal.py >> /proc/1/fd/1 2>&1
+
+# Resumo diário do pipeline (triagem, decisões, faixa verde, batimento): seg-sex às 18h30
+30 18 * * 1-5 python3 /app/execution/run_resumo_diario.py >> /proc/1/fd/1 2>&1
