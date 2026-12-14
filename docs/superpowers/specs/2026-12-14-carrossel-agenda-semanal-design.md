@@ -145,7 +145,7 @@ Canal de entrega: **Telegram + postagem manual** (Danillo). A publicação autom
 
 ## 7. Restrições
 
-- **Plugin:** fica na branch `feature/agenda-maisblog` e é publicado no site pelo Novamira, com SHA-1 conferido (processo em `docs/CHECKPOINT.md`). Suíte PHPUnit inteira verde antes de publicar. Há mudanças não commitadas de outra frente em `EventoVista.php` e `TestSeoAgenda.php`: não misturar com este trabalho.
+- **Plugin:** fica na branch `feature/agenda-maisblog` e é publicado no site pelo Novamira, com SHA-1 conferido (processo em `docs/CHECKPOINT.md`). Suíte PHPUnit inteira verde antes de publicar. Conferir `git status` antes de começar: pode haver mudanças de outras frentes na mesma branch, que não devem ser misturadas com este trabalho.
 - **Bot:** o Coolify faz deploy da branch `main` (serviço `blog-telegram-bot`). O redeploy só deste serviço é **pedido ao Danillo antes de executar**. Nada do n8n nem de outros serviços.
 - A rota do plugin precisa estar no ar antes do deploy do bot. O bot deve falhar de forma limpa (mensagem no Telegram) se a rota der 404.
 - Nenhum crédito pago é consumido: sem LLM, sem geração de imagem.
