@@ -7,10 +7,14 @@ Fluxo:
   3. llm_call() reescreve post → JSON {titulo, slug, html, wp_category_id, credito_imagem}
   4. Dedup por slug: wp_publish.py find --slug <slug> (já existe no WP? pula)
   5. Pipeline imagem: image_select.py (anexos do email) → image_process.py (sempre foto do email)
-  6. instagram_image.py + legenda via llm_call()
+  6. legenda via llm_call() + checagem factual; só então a arte (instagram_image.py)
   7. wp_publish.py create --category-id <id>
   8. telegram_notify.py send-release (SEM --listen — bot daemon cuida dos callbacks)
   9. Imprime resumo
+
+Triagem (2026-12-14): antes de gastar LLM/criar rascunho descarta evento que já passou e assunto
+repetido (ver triagem.py); toda decisão vai para .tmp/decisoes.jsonl (registro.py). Faixa verde
+é só modo sombra (aparece no card, nunca publica sozinha).
 
 Uso:
     python execution/run_releases.py [--max 10] [--dry-run]
@@ -30,6 +34,9 @@ load_dotenv()
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+import registro
+import triagem
 
 
 def _guard_horario() -> None:
@@ -110,6 +117,42 @@ def _texto_puro(html: str) -> str:
 
 
 MIN_CHARS_MATERIA = 200
+JANELA_RECENTES_DIAS = 60
+
+
+def _hoje_sp():
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
+
+def _reg(dry_run: bool, evento: str, **dados) -> None:
+    """Grava no registro de decisões (não grava em --dry-run). Nunca levanta erro."""
+    if not dry_run:
+        registro.registrar(evento, **dados)
+
+
+def _descartar(email: dict, etapa: str, motivo: str, dry_run: bool, marcar: bool = True, **extra) -> dict:
+    """Descarte registrado de um e-mail (relevância, evento passado, assunto repetido, duplicado)."""
+    email_id = email.get("id", "?")
+    if not dry_run and marcar:
+        _mark_processed(email_id)
+    _reg(dry_run, "email_descartado", email_id=email_id, assunto=email.get("subject", "")[:200],
+         remetente=triagem.normalizar_remetente(email.get("sender", "")), motivo=motivo, etapa=etapa, **extra)
+    return {"email_id": email_id, "relevante": False, "motivo": motivo, "etapa": etapa, **extra}
+
+
+def _buscar_recentes() -> list[dict]:
+    """Posts dos últimos 60 dias (draft/publish/future) para a triagem de assunto repetido. Falha → []."""
+    r = _run_json([str(SCRIPT_DIR / "wp_publish.py"), "recent", "--days", str(JANELA_RECENTES_DIAS)])
+    if not isinstance(r, list):
+        print("[run_releases] Aviso: não consegui listar posts recentes — triagem de assunto repetido desligada neste ciclo.",
+              file=sys.stderr)
+        return []
+    print(f"[run_releases] {len(r)} post(s) recente(s) carregado(s) para triagem de assunto.", file=sys.stderr)
+    return r
+
+
+def _resumo_post(p: dict) -> dict:
+    return {"id": p.get("id"), "titulo": p.get("title", ""), "status": p.get("status", "")}
 
 
 def _pipeline_imagem(email: dict, slug: str, titulo: str = "", fatos: dict | None = None) -> dict:
@@ -148,8 +191,12 @@ def _pipeline_imagem(email: dict, slug: str, titulo: str = "", fatos: dict | Non
     return vazio
 
 
-def processar_email(email: dict, dry_run: bool = False) -> dict:
-    """Processa um email pelo pipeline completo. Retorna dict com resultado."""
+def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | None = None) -> dict:
+    """
+    Processa um email pelo pipeline completo. Retorna dict com resultado.
+    `recentes`: posts recentes do WP (lista compartilhada no ciclo) para a triagem de assunto repetido;
+    None desliga essa triagem. O rascunho criado é acrescentado a ela.
+    """
     from editorial import (
         extrair_fatos, avaliar_relevancia, extract_editorial_hierarchy,
         gerar_arte_com_validacao, gerar_legenda,
@@ -199,6 +246,24 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     except (Exception, SystemExit) as e:
         print(f"[run_releases]   Agenda falhou (seguindo): {e}", file=sys.stderr)
 
+    # 1c. Triagem barata (antes de gastar LLM): evento que já passou e assunto repetido.
+    # Qualquer falha aqui só desliga a triagem — nunca derruba o pipeline.
+    modo_agenda = False
+    try:
+        modo_agenda = eh_agenda(body_text)
+        if triagem.evento_passado(body_text, fatos, _hoje_sp()):
+            print("[run_releases]   Evento já passou — descartado.", file=sys.stderr)
+            return _descartar(email, "evento_passado", "Evento já passou", dry_run)
+        if recentes and not modo_agenda:   # release de agenda tem título genérico recorrente: não compara
+            parecido = triagem.assunto_repetido(subject, fatos, recentes)
+            if parecido:
+                print(f"[run_releases]   Assunto repetido (#{parecido.get('id')} {parecido.get('title', '')[:50]}) — descartado.",
+                      file=sys.stderr)
+                return _descartar(email, "assunto_repetido", "Assunto já tem post recente", dry_run,
+                                  parecido_com=_resumo_post(parecido))
+    except Exception as e:  # noqa: BLE001
+        print(f"[run_releases]   Triagem falhou (seguindo sem ela): {e}", file=sys.stderr)
+
     # 2. Avalia relevância
     print(f"[run_releases]   2/7 Avaliando relevância...", file=sys.stderr)
     avaliacao = avaliar_relevancia(body_text, fatos)
@@ -207,7 +272,8 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     if not relevante:
         motivo = avaliacao.get("motivo_aprovacao_ou_descarte", "Não relevante")
         print(f"[run_releases]   Não relevante: {motivo}", file=sys.stderr)
-        return {"email_id": email_id, "relevante": False, "motivo": motivo}
+        # não marca como processado (comportamento anterior); descarta só no registro
+        return _descartar(email, "relevancia", motivo, dry_run, marcar=False)
 
     # 3. Hierarquia editorial — define foco antes de gerar arte e legenda
     print(f"[run_releases]   3/7 Definindo hierarquia editorial...", file=sys.stderr)
@@ -220,7 +286,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     print(f"[run_releases]   4/7 Gerando conteúdo...", file=sys.stderr)
     # Release de AGENDA (vários blocos de data) é publicado na íntegra, montado por código:
     # reescrever com IA perdia itens e trocava dados (ver directives/release-to-post.md).
-    modo_agenda = eh_agenda(body_text)
+    modo_agenda = eh_agenda(body_text)   # reavalia fora do try: aqui a falha é real
     if modo_agenda:
         post = montar_post_agenda(body_text, fatos, sender=sender)
         print(f"[run_releases]   Modo agenda: {post['_blocos']} blocos publicados na íntegra (sem reescrita).",
@@ -243,6 +309,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
                 f"Erro: {str(detalhe)[:200]}. O e-mail será tentado de novo no próximo ciclo. "
                 f"Se o erro for de modelo inexistente, trocar CREATIVE_MODEL no Coolify.",
             )
+        _reg(dry_run, "erro_pipeline", email_id=email_id, etapa="conteudo", erro=str(detalhe)[:300])
         return {"email_id": email_id, "relevante": True, "erro": "conteudo_falhou", "detalhe": str(detalhe)}
 
     titulo = post.get("titulo_site") or subject[:65]
@@ -257,6 +324,18 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
 
     print(f"[run_releases]   Título: {titulo}", file=sys.stderr)
 
+    # Assunto repetido, 2ª passada: agora com o título gerado (a 1ª foi com o assunto do e-mail)
+    if recentes and not modo_agenda:
+        try:
+            parecido = triagem.assunto_repetido(titulo, fatos, recentes)
+        except Exception as e:  # noqa: BLE001
+            print(f"[run_releases]   Triagem de assunto falhou (seguindo): {e}", file=sys.stderr)
+            parecido = None
+        if parecido:
+            print(f"[run_releases]   Assunto repetido (#{parecido.get('id')}) — sem rascunho.", file=sys.stderr)
+            return _descartar(email, "assunto_repetido", "Assunto já tem post recente", dry_run,
+                              parecido_com=_resumo_post(parecido), titulo_gerado=titulo)
+
     if dry_run:
         return {"email_id": email_id, "relevante": True, "titulo": titulo, "slug": slug, "dry_run": True}
 
@@ -264,7 +343,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     existente = _run_json([str(SCRIPT_DIR / "wp_publish.py"), "find", "--slug", slug])
     if existente and existente.get("exists"):
         print(f"[run_releases]   Post já existe no WP (#{existente['post_id']}), pulando.", file=sys.stderr)
-        _mark_processed(email_id)
+        _descartar(email, "duplicado_wp", "Duplicado no WP", dry_run, post_id=existente["post_id"])
         return {"email_id": email_id, "relevante": True, "motivo": "Duplicado no WP"}
 
     # 4. Pipeline de imagem (usa fatos para query — sem LLM extra)
@@ -274,39 +353,6 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
 
     # Crédito de foto: release > gerada > Divulgação
     foto_credit = creditos.get("fotos") or foto_credit_gerada or "Divulgação"
-
-    # 5. Arte Instagram
-    ig_path = ""
-    ig_url = ""
-    if cover_path and Path(cover_path).exists():
-        category_name = CATEGORY_NAMES.get(wp_category_id, "Eventos")
-        art_title = post.get("texto_arte", {}).get("titulo_principal", "") or titulo
-        art_subtitle = post.get("texto_arte", {}).get("linha_apoio", "")
-        ig_args = [
-            str(SCRIPT_DIR / "instagram_image.py"),
-            "--cover", cover_path,
-            "--slug", slug,
-            "--title", titulo,
-            "--category", category_name,
-            "--output-dir", OUTPUT_DIR,
-        ]
-        if art_title:
-            ig_args += ["--art-title", art_title]
-        if art_subtitle:
-            ig_args += ["--art-subtitle", art_subtitle]
-        ig_result = _run_json(ig_args)
-        if ig_result:
-            ig_path = ig_result.get("path", "")
-
-    # Upload da arte IG para WP
-    if ig_path and Path(ig_path).exists():
-        upload_result = _run_json([
-            str(SCRIPT_DIR / "wp_publish.py"), "upload-image",
-            "--image-path", ig_path,
-            "--title", f"{titulo} — Instagram",
-        ])
-        if upload_result:
-            ig_url = upload_result.get("url", "")
 
     # 5. Legenda Instagram (sem créditos — exclusivos do WP)
     print(f"[run_releases]   5/7 Gerando legenda IG...", file=sys.stderr)
@@ -338,9 +384,52 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     print(f"[run_releases]   Checagem: {checagem['status']} · {checagem['frases_checadas']} frases · "
           f"US$ {checagem['custo_usd']}", file=sys.stderr)
 
+    # 6b. Arte Instagram — renderizada DEPOIS da checagem (2026-12-14): se a checagem apontou erro
+    # factual no texto da arte, usa o título já checado do site em vez do texto da arte.
+    arte_trocada = any(p.get("campo") == "arte"
+                       for p in (checagem.get("bloqueantes") or []) + (checagem.get("alertas") or []))
+    ig_path = ""
+    ig_url = ""
+    if cover_path and Path(cover_path).exists():
+        category_name = CATEGORY_NAMES.get(wp_category_id, "Eventos")
+        if arte_trocada:
+            art_title, art_subtitle = titulo, ""
+            print("[run_releases]   Checagem apontou a arte: usando o título checado no lugar do texto da arte.",
+                  file=sys.stderr)
+        else:
+            art_title = post.get("texto_arte", {}).get("titulo_principal", "") or titulo
+            art_subtitle = post.get("texto_arte", {}).get("linha_apoio", "")
+        ig_args = [
+            str(SCRIPT_DIR / "instagram_image.py"),
+            "--cover", cover_path,
+            "--slug", slug,
+            "--title", titulo,
+            "--category", category_name,
+            "--output-dir", OUTPUT_DIR,
+        ]
+        if art_title:
+            ig_args += ["--art-title", art_title]
+        if art_subtitle:
+            ig_args += ["--art-subtitle", art_subtitle]
+        ig_result = _run_json(ig_args)
+        if ig_result:
+            ig_path = ig_result.get("path", "")
+
+    # Upload da arte IG para WP
+    if ig_path and Path(ig_path).exists():
+        upload_result = _run_json([
+            str(SCRIPT_DIR / "wp_publish.py"), "upload-image",
+            "--image-path", ig_path,
+            "--title", f"{titulo} — Instagram",
+        ])
+        if upload_result:
+            ig_url = upload_result.get("url", "")
+
     # 7. Resumo para Telegram
     print(f"[run_releases]   7/7 Montando resumo Telegram...", file=sys.stderr)
     card_meta = resumo_telegram(post, checagem, avaliacao)
+    if arte_trocada:
+        card_meta.setdefault("alertas", []).append("Texto da arte trocado pelo título checado")
 
     # 9. HTML com bloco de créditos ao final (exclusivo WordPress)
     sender_clean = sender.split("<")[0].strip() or sender.split("@")[0]
@@ -366,6 +455,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     wp_result = _run_json(wp_args)
     if not wp_result:
         print(f"[run_releases]   Erro ao criar rascunho no WP.", file=sys.stderr)
+        _reg(dry_run, "erro_pipeline", email_id=email_id, etapa="wp_criar", erro="wp_publish create falhou")
         return {"email_id": email_id, "relevante": True, "titulo": titulo, "error": "wp_publish falhou"}
 
     _mark_processed(email_id)
@@ -374,6 +464,7 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
 
     # SEO (All in One SEO): título, meta description e palavra-chave, montados por regra a partir da matéria
     seo = montar_seo(post, fatos, cidade=post.get("_cidade") or avaliacao.get("cidade", ""))
+    seo_ok = True
     seo_res = _run_json([
         str(SCRIPT_DIR / "wp_publish.py"), "set-seo",
         "--post-id", str(post_id),
@@ -386,6 +477,34 @@ def processar_email(email: dict, dry_run: bool = False) -> dict:
     else:
         print(f"[run_releases]   Aviso: SEO não confirmado no WP — preencher manualmente.", file=sys.stderr)
         card_meta.setdefault("alertas", []).append("SEO não foi gravado no WordPress — preencher no editor")
+        seo_ok = False
+
+    # Triagem: prioridade + faixa verde (modo sombra — só informa no card e no registro, nunca publica)
+    cidade_post = avaliacao.get("cidade") or fatos.get("cidade", "")
+    card_meta["prioridade"] = triagem.prioridade(avaliacao)
+    try:
+        verde, motivos_faixa = triagem.faixa_verde(
+            checagem, bool(cover_path), cidade_post,
+            triagem.evento_passado(body_text, fatos, _hoje_sp()), modo_agenda, sender, registro.ler(),
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"[run_releases]   Faixa verde falhou: {e}", file=sys.stderr)
+        verde, motivos_faixa = False, ["triagem falhou"]
+    if not seo_ok:
+        verde = False
+        motivos_faixa.append("SEO não gravado")
+    if post.get("_fallback"):
+        verde = False
+        motivos_faixa.append("conteúdo de fallback")
+    card_meta["faixa_verde"] = verde
+    card_meta["faixa_motivos"] = motivos_faixa
+    _reg(dry_run, "rascunho_criado", email_id=email_id, post_id=post_id, titulo=titulo,
+         remetente=triagem.normalizar_remetente(sender), cidade=cidade_post, checagem=checagem["status"],
+         n_alertas=len(card_meta.get("alertas") or []), prioridade=card_meta["prioridade"],
+         faixa_verde=verde, motivos_faixa=motivos_faixa, tem_capa=bool(cover_path))
+    if recentes is not None:   # o próximo e-mail do ciclo já enxerga este rascunho
+        recentes.append({"id": post_id, "title": titulo, "status": "draft",
+                         "date": datetime.now().isoformat(timespec="seconds"), "link": edit_url})
 
     # 11. Notifica Telegram com card enriquecido
     if cover_path:
@@ -458,6 +577,8 @@ def main() -> None:
                     f"O modelo {m} não existe mais no OpenRouter. Nenhum e-mail foi processado. "
                     f"Trocar CREATIVE_MODEL (ou OPENROUTER_MODEL/EDITORIAL_MODEL) no Coolify por um modelo válido.",
                 )
+        _reg(args.dry_run, "ciclo_releases", total=0, relevantes=0, descartados=0, rascunhos=0, erros=1,
+             erro="modelo_indisponivel")
         print(json.dumps({"resultados": [], "resumo": {"total": 0, "erros": 1}, "erro": "modelo_indisponivel",
                           "modelos": faltando}, ensure_ascii=False, indent=2))
         sys.exit(0)
@@ -472,6 +593,8 @@ def main() -> None:
 
     if emails_result is None:
         print("[run_releases] Falha ao buscar emails. Encerrando.", file=sys.stderr)
+        _reg(args.dry_run, "ciclo_releases", total=0, relevantes=0, descartados=0, rascunhos=0, erros=1,
+             erro="gmail_falhou")
         sys.exit(1)
 
     emails = emails_result if isinstance(emails_result, list) else []
@@ -479,11 +602,18 @@ def main() -> None:
 
     if not emails:
         print("[run_releases] Nenhum email novo. Encerrando.", file=sys.stderr)
+        _reg(args.dry_run, "ciclo_releases", total=0, relevantes=0, descartados=0, rascunhos=0, erros=0)
         sys.exit(0)
 
+    recentes = _buscar_recentes()   # uma vez por ciclo; cada rascunho novo é acrescentado à lista
     resultados = []
     for email in emails:
-        resultado = processar_email(email, dry_run=args.dry_run)
+        try:
+            resultado = processar_email(email, dry_run=args.dry_run, recentes=recentes)
+        except Exception as e:  # noqa: BLE001 — um e-mail com defeito não pode travar os demais
+            print(f"[run_releases] ERRO inesperado em '{email.get('subject', '')[:60]}': {e}", file=sys.stderr)
+            _reg(args.dry_run, "erro_pipeline", email_id=email.get("id", "?"), etapa="excecao", erro=str(e)[:300])
+            resultado = {"email_id": email.get("id", "?"), "relevante": True, "erro": "excecao", "detalhe": str(e)[:200]}
         resultados.append(resultado)
 
     # Resumo
@@ -499,6 +629,9 @@ def main() -> None:
     print(f"  Rascunhos criados: {len(publicados)}", file=sys.stderr)
     if erros:
         print(f"  Erros: {len(erros)}", file=sys.stderr)
+
+    _reg(args.dry_run, "ciclo_releases", total=len(resultados), relevantes=len(relevantes),
+         descartados=len(descartados), rascunhos=len(publicados), erros=len(erros))
 
     print(json.dumps({"resultados": resultados, "resumo": {
         "total": len(resultados),

@@ -447,7 +447,12 @@ def test_run_releases_segue_se_agenda_explode(monkeypatch):
     def explode(*a, **k):
         raise RuntimeError("agenda quebrou")
     monkeypatch.setattr(ae, "processar_release", explode)
-    ns = {"sys": sys, "json": _json, "_load_processed": lambda: set(), "_pipeline_imagem": lambda *a, **k: {"cover_path": ""}}
+    import triagem
+    ns = {"sys": sys, "json": _json, "_load_processed": lambda: set(), "_pipeline_imagem": lambda *a, **k: {"cover_path": ""},
+          # funções auxiliares do run_releases usadas por processar_email (triagem de 2026-12-14)
+          "triagem": triagem, "_hoje_sp": lambda: __import__("datetime").date(2026, 12, 14),
+          "_descartar": lambda email, etapa, motivo, dry_run, marcar=True, **ex: {
+              "email_id": email.get("id"), "relevante": False, "motivo": motivo, "etapa": etapa}}
     exec(compile(ast.Module([fn], []), str(src), "exec"), ns)
     r = ns["processar_email"]({"id": "z", "subject": "s", "body_text": "t"}, dry_run=True)
     assert chamadas == ["relevancia"] and r["relevante"] is False
