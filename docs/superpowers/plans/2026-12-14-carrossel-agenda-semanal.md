@@ -34,7 +34,7 @@
     - título `Endereço, horário e mais eventos no site`;
     - endereço `maisblog.com.br/agenda`;
     - linha para produtores `Vai ter evento na região?` + `Divulgue de graça na agenda.`
-- Até 10 slides; 3 eventos por slide de lista; "Em cartaz" quando há ≥ 3 dias distintos na janela.
+- Até 10 slides; 3 eventos por slide de lista. "Em cartaz" quando o evento tem ≥ 3 dias distintos na janela, OU tem 2 dias distintos na janela, já ocorria antes da janela (`primeira_data < de`) e a maior distância entre seus dias na janela é ≤ 3 dias (regra revista em 14/12: as exposições reais da semana têm só 2 dias na janela).
 - Sem LLM nem API paga.
 - O deploy do bot (merge em `main`, push e redeploy do `blog-telegram-bot` no Coolify) **só com autorização explícita do Danillo naquele momento**. Nunca tocar no n8n nem em outros serviços.
 - Testes Python: `python -m pytest tests/<arquivo> -v`, na raiz do worktree do bot.
@@ -62,20 +62,20 @@
 - Produces:
   - `GET /wp-json/agenda/v1/semana?de=YYYY-MM-DD&ate=YYYY-MM-DD`;
   - permissão `current_user_can('agenda_curar')`: 401 para quem não está logado, 403 sem a permissão;
-  - resposta 200 `{"de","ate","eventos":[{evento_id:int, titulo, permalink, cidade, cidade_slug, local_nome, gratuito:bool, preco, categoria_nome, nivel, capa_url, ultima_data:"Y-m-d"|null, ocorrencias:[{inicio,fim}]}]}`;
+  - resposta 200 `{"de","ate","eventos":[{evento_id:int, titulo, permalink, cidade, cidade_slug, local_nome, gratuito:bool, preco, categoria_nome, nivel, capa_url, primeira_data:"Y-m-d"|null, ultima_data:"Y-m-d"|null, ocorrencias:[{inicio,fim}]}]}`;
   - `eventos` em ordem pela primeira ocorrência da janela; `ocorrencias` só da janela e em ordem;
   - erros 400 com código `agenda_semana_datas`.
 - Consumes:
   - `Consulta::no_intervalo( array $f, string $ini, string $fim, int $limite = 500 )`, que já aplica público, não cancelado e não protegido por senha; janela `de 00:00:00` a `ate 23:59:59`;
   - `Consulta::item()` para os campos;
-  - `Ocorrencias::ultima_data( int )`.
+  - `Ocorrencias::ultima_data( int )`; `primeira_data` = data da primeira ocorrência não cancelada do evento em toda a sua vida (consulta simples na tabela de ocorrências, `MIN(inicio)` com `cancelada = 0`).
 
 - [ ] **Step 1: Escrever `TestSemanaRest` (padrão de `TestImportarRest`: admin logado, `do_action('rest_api_init')`, `rest_do_request` com GET).** Use `Fabrica::evento([... 'regra' => [...]])` e `Fabrica::capa($id)`. Testes:
   - `test_sem_permissao`: deslogado → 401; assinante → 403.
   - `test_datas_invalidas`: sem `de` → 400; `de=2026-13-01` → 400; `de > ate` → 400; intervalo de 15 dias → 400; 14 dias → 200.
   - `test_agrupa_por_evento`: evento semanal com ocorrências em 17, 18 e 19/12 e janela 17–23 → 1 item com `count(ocorrencias) === 3`.
   - `test_exclui_nao_publicos`: um rascunho, um com `cancelado => true` e uma ocorrência cancelada via `Ocorrencias::cancelar` → nenhum aparece.
-  - `test_campos`: `cidade === 'Americana'`, `cidade_slug === 'americana'`, `gratuito === true`, `ultima_data === '2026-12-31'` para regra até 31/12, `capa_url` termina sem `-768x` (tamanho `large` ou original, nunca `medium_large`).
+  - `test_campos`: `cidade === 'Americana'`, `cidade_slug === 'americana'`, `gratuito === true`, `ultima_data === '2026-12-31'` para regra até 31/12, `primeira_data === '2026-12-01'` para regra que começa em 01/12 (mesmo com janela 17–23), `capa_url` termina sem `-768x` (tamanho `large` ou original, nunca `medium_large`).
   - `test_janela_vazia`: → 200 com `eventos === []`.
 - [ ] **Step 2: Rodar com `--filter TestSemanaRest` e confirmar que FALHA (rota inexistente → 404).**
 - [ ] **Step 3: Implementar `final class Semana`** com `iniciar()`, `pode(): bool`, `rotas()` e `semana( \WP_REST_Request $r )`.
@@ -94,7 +94,7 @@
 
 **Files:**
 - Create: `execution/carrossel_agenda.py` (só a parte de dados nesta task)
-- Test: `tests/test_carrossel_organizar.py`, com uma fixture `tests/fixtures/semana_2026-12-17.json` no formato da resposta da Task 1, contendo os 5 eventos reais da semana de 17–23/12 (dados no spec §4.2 e no mockup)
+- Test: `tests/test_carrossel_organizar.py`, com uma fixture `tests/fixtures/semana_2026-12-17.json` no formato da resposta da Task 1, contendo os 5 eventos reais da semana de 17–23/12 (dados em `c:/Users/Lenovo/Desktop/Projetos/+blog claude/.tmp/ag_janela.json`; as duas exposições têm ocorrências 09:00–17:00 em 17 e 18/12, `primeira_data` 2026-12-14 e 2026-12-15, `ultima_data` 2026-12-18)
 
 **Interfaces:**
 - Consumes: o JSON da Task 1 (dict com `de`, `ate`, `eventos`).
@@ -112,7 +112,7 @@
     - `[s.tipo for s in c.slides] == ["capa","lista","lista","chamada"]`;
     - o 1º slide de lista tem blocos `["QUI 17","DOM 20"]` com 2 e 1 itens;
     - o 2º slide de lista tem um bloco `"EM CARTAZ"` com as 2 exposições.
-  - `test_cartaz_limite`: 3 dias distintos → cartaz; 2 dias → aparece nos 2 blocos de dia.
+  - `test_cartaz_limite`: 3 dias distintos → cartaz; 2 dias com `primeira_data == de` → aparece nos 2 blocos de dia; 2 dias consecutivos com `primeira_data` anterior a `de` → cartaz; 2 dias com 6 dias de distância (semanal) e `primeira_data` anterior → aparece nos 2 blocos de dia.
   - `test_duas_ocorrencias_mesmo_dia_aparece_uma_vez`: 2 ocorrências no mesmo dia → 1 item nesse dia, com a hora da primeira.
   - `test_ordem_no_dia`: `nivel != "nenhum"` vem primeiro; depois por hora; depois por título.
   - `test_paginacao`: 7 eventos num mesmo dia → slides de lista com 3, 3 e 1 itens, e o cabeçalho `"SÁB 19"` repetido em cada um.

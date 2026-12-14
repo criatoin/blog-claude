@@ -48,7 +48,7 @@ O título "ESTE FIM DE SEMANA" que aparece no mockup sobre o slide 2 só vale qu
 Só ocorrências públicas e não canceladas dentro da janela — as mesmas condições da lista pública (`Consulta::condicoes`). Rejeitados, rascunhos e cancelados nunca aparecem.
 
 ### 4.2 "Em cartaz"
-Um evento vai para "Em cartaz" quando tem ocorrências em **3 ou mais dias distintos** da janela *(decisão do construtor)*. Nesse caso sai dos dias e aparece uma vez, com "até <dia da última ocorrência na janela>" (ou "até <data final real>" se terminar depois da quarta: "até 15/jan"). O horário mostrado é o da primeira ocorrência na janela. Eventos com 1 ou 2 datas na janela aparecem em cada dia.
+Um evento vai para "Em cartaz" quando tem ocorrências em **3 ou mais dias distintos** da janela, **ou** em 2 dias distintos da janela, desde que já estivesse acontecendo antes da quinta (primeira ocorrência anterior à janela) e a maior distância entre esses dias seja de até 3 dias (o que exclui eventos semanais) *(decisão do construtor, revista em 14/12 com os dados reais: as exposições só têm quinta e sexta na janela)*. Nesse caso sai dos dias e aparece uma vez, com "até <dia da última ocorrência na janela>" (ou "até <data final real>" se terminar depois da quarta: "até 15/jan"). O horário mostrado é o da primeira ocorrência na janela. Eventos com 1 ou 2 datas na janela aparecem em cada dia.
 
 Os dados reais da semana de 17 a 23/12 confirmam o caso: as duas exposições aparecem em todos os dias na página pública.
 
@@ -118,7 +118,7 @@ Canal de entrega: **Telegram + postagem manual** (Danillo). A publicação autom
       "cidade": "Americana", "cidade_slug": "americana", "local_nome": "...",
       "gratuito": true, "preco": "", "categoria_nome": "Cultura",
       "nivel": "nenhum", "capa_url": "<tamanho large ou original>",
-      "ultima_data": "2026-12-31",
+      "primeira_data": "2026-12-01", "ultima_data": "2026-12-31",
       "ocorrencias": [ { "inicio": "2026-12-17 09:00:00", "fim": "2026-12-17 17:00:00" } ]
     }
   ]
