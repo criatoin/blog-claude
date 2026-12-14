@@ -221,8 +221,8 @@ def test_restantes_conta_eventos_distintos():
     c = organizar(_dados(evs))
     mantidos = {i.evento_id for s in c.slides for b in s.blocos for i in b.itens}
     assert 99 in mantidos  # a data do dia 23 foi cortada, mas o dia 17 ficou
-    assert c.restantes == 2  # só E22 e E23; Multi não conta
-    assert len(mantidos) == 23
+    assert c.restantes == 1  # só E23 (2 entradas cortadas, mas Multi segue visível)
+    assert len(mantidos) == 24
 
 
 def test_nivel_nulo_ou_vazio_e_nenhum():
