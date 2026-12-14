@@ -50,7 +50,7 @@ def test_semana_real():
     assert l2.titulo_secao == ""  # subtítulo "até sex"
     assert c.restantes == 0
     horas = [i.hora for i in l1.blocos[0].itens]
-    assert horas == ["18h30 às 22h", "22h"]
+    assert horas == ["18h30 às 22h", "22h às 19h"]
     assert l1.blocos[1].itens[0].hora == "17h às 23h"
     assert l1.blocos[1].itens[0].rotulo == "SHOW"
     assert l1.blocos[0].itens[0].rotulo == "GRÁTIS"
@@ -282,10 +282,10 @@ def _hora_de(inicio, fim):
 
 
 def test_hora_fim_no_dia_seguinte():
-    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 19:00:00") == "22h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 19:00:00") == "22h às 19h"
     assert _hora_de("2026-12-17 22:00:00", "2026-12-18 02:00:00") == "22h às 2h"
     assert _hora_de("2026-12-17 22:00:00", "2026-12-18 06:00:00") == "22h às 6h"
-    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 06:30:00") == "22h"
+    assert _hora_de("2026-12-17 22:00:00", "2026-12-18 06:30:00") == "22h às 6h30"
     assert _hora_de("2026-12-17 22:00:00", "2026-12-18 00:00:00") == "22h"
     assert _hora_de("2026-12-17 22:00:00", "2026-12-19 01:00:00") == "22h"
 
@@ -300,7 +300,7 @@ def test_hora_cartaz_fim_dia_seguinte():
     ev = _ev(1, dias=("2026-12-17", "2026-12-18", "2026-12-19"), prim="2026-12-01")
     ev["ocorrencias"] = [{"inicio": f"2026-12-{d} 22:00:00", "fim": f"2026-12-{d + 1} 19:00:00"} for d in (17, 18, 19)]
     c = organizar(_dados([ev]))
-    assert c.slides[1].blocos[0].itens[0].hora == "22h"
+    assert c.slides[1].blocos[0].itens[0].hora == "22h às 19h"
 
 
 def test_titulo_fim_de_semana_so_com_sex_sab_dom():

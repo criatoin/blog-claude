@@ -95,12 +95,12 @@ def _hora(inicio: str, fim: str | None) -> str:
             f = _dt(fim)
         except ValueError:
             return txt
-        # Fim só vale no mesmo dia, ou no dia seguinte até 06:00 (madrugada). O plugin usa
-        # 00:00:00 do dia seguinte para "sem horário de fim", então esse caso não mostra fim.
+        # Fim vale no mesmo dia ou no dia seguinte (ex.: "22h às 19h" de quem vira a noite).
+        # O plugin usa 00:00:00 do dia seguinte para "sem horário de fim": esse caso não mostra fim.
         mesmo_dia = f.date() == i.date()
-        madrugada = (f.date() == i.date() + timedelta(days=1)
-                     and timedelta(0) < f - datetime.combine(f.date(), datetime.min.time()) <= timedelta(hours=6))
-        if f > i and (mesmo_dia or madrugada):
+        dia_seguinte = (f.date() == i.date() + timedelta(days=1)
+                        and f - datetime.combine(f.date(), datetime.min.time()) > timedelta(0))
+        if f > i and (mesmo_dia or dia_seguinte):
             return f"{txt} às {_hhmm(f)}"
     return txt
 
