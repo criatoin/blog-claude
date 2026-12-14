@@ -35,6 +35,9 @@ PENDING_FILE = PROJECT_DIR / ".tmp" / "pending_approvals.json"
 PENDING_PAUTAS_FILE = PROJECT_DIR / ".tmp" / "pending_pautas.json"
 OFFSET_FILE = PROJECT_DIR / ".tmp" / "telegram_offset.json"
 
+CARROSSEL_TRAVA = PROJECT_DIR / ".tmp" / "carrossel.lock"
+CARROSSEL_TRAVA_VALIDADE = 600  # segundos (10 min)
+
 POLL_TIMEOUT = 30  # segundos de long polling
 
 
@@ -118,6 +121,34 @@ def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
     from telegram_notify import _execute_action as _notify_execute
     return _notify_execute(action, post_id, sheets_row_id, user,
                            ig_image_path=ig_image_path, ig_caption=ig_caption)
+
+
+def _handle_carrossel_regen(cb_id: str) -> None:
+    """
+    Callback agsem:regen — gera o carrossel semanal de novo (botão fica; pode repetir).
+    Trava em .tmp/carrossel.lock (< 10 min) evita clique duplo e choque com o cron.
+    """
+    try:
+        gerando = time.time() - CARROSSEL_TRAVA.stat().st_mtime < CARROSSEL_TRAVA_VALIDADE
+    except OSError:
+        gerando = False
+    if gerando:
+        _api("answerCallbackQuery", json={
+            "callback_query_id": cb_id,
+            "text": "Já estou gerando, aguarde.",
+        })
+        return
+
+    _api("answerCallbackQuery", json={
+        "callback_query_id": cb_id,
+        "text": "🔄 Gerando o carrossel de novo…",
+    })
+    subprocess.Popen(
+        [sys.executable, str(SCRIPT_DIR / "run_carrossel_semanal.py")],
+        cwd=str(PROJECT_DIR),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def _handle_produce(pauta_id: str, cb_id: str, msg_id: str) -> None:
@@ -474,6 +505,12 @@ def run_bot() -> None:
                     # Callback de produção de pauta
                     pauta_id = data_str.split(":", 1)[1]
                     _handle_produce(pauta_id, cb_id, msg_id)
+
+                elif data_str.startswith("agsem:"):
+                    if data_str == "agsem:regen":
+                        _handle_carrossel_regen(cb_id)
+                    else:
+                        _api("answerCallbackQuery", json={"callback_query_id": cb_id})
 
                 elif data_str.startswith(("usethis:", "sendphoto:")):
                     action, pid = data_str.split(":", 1)

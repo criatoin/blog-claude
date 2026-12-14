@@ -25,6 +25,7 @@ def test_janela():
 def envio(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(run, "PASTA_BASE", tmp_path / "carrossel")
+    monkeypatch.setattr(run, "TRAVA", tmp_path / "carrossel.lock")
     textos, carrosseis = [], []
     monkeypatch.setattr(tn, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
     monkeypatch.setattr(
@@ -168,3 +169,19 @@ def test_cmd_send_carrossel_quantidade_invalida(monkeypatch, tmp_path, n):
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
     with pytest.raises(ValueError):
         tn.cmd_send_carrossel([tmp_path / f"{i}.png" for i in range(n)], "l", "p")
+
+
+def test_trava_recente_nao_gera(monkeypatch, envio):
+    textos, carrosseis = envio
+    run.TRAVA.write_text("x")
+    chamou = []
+    monkeypatch.setattr(wp_publish, "agenda_semana", lambda de, ate: chamou.append(1) or {})
+    assert run.main(date(2026, 12, 14)) == 0
+    assert chamou == [] and run.TRAVA.exists()
+
+
+def test_trava_removida_ao_fim(monkeypatch, envio):
+    monkeypatch.setattr(wp_publish, "agenda_semana",
+                        lambda de, ate: {"ok": False, "status": 500, "message": "x"})
+    run.main(date(2026, 12, 14))
+    assert not run.TRAVA.exists()

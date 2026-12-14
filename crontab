@@ -6,3 +6,6 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # Pauta: DESATIVADA em 2026-10-06 (sugestões de baixa qualidade). Para religar, descomente.
 # 0 9 * * 1 python3 /app/execution/run_pauta_generate.py >> /proc/1/fd/1 2>&1
+
+# Carrossel semanal da agenda (Instagram): quinta às 9h
+0 9 * * 4 python3 /app/execution/run_carrossel_semanal.py >> /proc/1/fd/1 2>&1

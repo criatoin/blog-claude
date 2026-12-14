@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import shutil
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -29,6 +30,8 @@ from execution.carrossel_agenda import legenda, organizar  # noqa: E402
 from execution.carrossel_desenho import desenhar  # noqa: E402
 
 PASTA_BASE = RAIZ / ".tmp" / "carrossel"
+TRAVA = RAIZ / ".tmp" / "carrossel.lock"
+TRAVA_VALIDADE = 600  # segundos: trava mais velha que isso é ignorada
 
 
 def _log(msg: str) -> None:
@@ -49,7 +52,27 @@ def _avisar(texto: str) -> None:
         _log(f"não foi possível avisar no Telegram: {e}")
 
 
+def _trava_recente() -> bool:
+    try:
+        return time.time() - TRAVA.stat().st_mtime < TRAVA_VALIDADE
+    except OSError:
+        return False
+
+
 def main(hoje: date | None = None) -> int:
+    """Gera e envia o carrossel, protegido por trava contra execuções sobrepostas (cron x botão)."""
+    if _trava_recente():
+        _log("já há uma geração em andamento (trava recente); nada a fazer")
+        return 0
+    TRAVA.parent.mkdir(parents=True, exist_ok=True)
+    TRAVA.write_text(str(int(time.time())), encoding="utf-8")
+    try:
+        return _gerar(hoje)
+    finally:
+        TRAVA.unlink(missing_ok=True)
+
+
+def _gerar(hoje: date | None = None) -> int:
     hoje = hoje or date.today()
     de, ate = janela(hoje)
     _log(f"janela {de.isoformat()} a {ate.isoformat()}")
