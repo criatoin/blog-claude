@@ -34,5 +34,6 @@ final class Plugin {
 		Admin\Configuracoes::iniciar();
 		Integracoes\Cache::iniciar();
 		Rest\Importar::iniciar();
+		Rest\Semana::iniciar();
 	}
 }
