@@ -152,3 +152,8 @@
    - juntar `feature/agenda-maisblog` na `main`;
    - Carnaval SBO quando sair o horário.
 5. **Outra sessão:** fazer o commit do `EventoVista.php` que está em produção.
+
+## 14/12/2026 — 0.3.18: rota do carrossel semanal do Instagram
+- **Plugin 0.3.18 em produção:** publicado por Novamira com SHA-1 conferido. A rota nova é `GET /wp-json/agenda/v1/semana?de&ate`, autenticada com `agenda_curar`, e devolve os eventos públicos que começam na janela, agrupados por evento, com `primeira_data`, `ultima_data` e `cortado`.
+- **Commits:** `f5ff337` e `0e7b08f`, na branch `feature/agenda-maisblog`. A suíte tem 1042 testes verdes.
+- **Bot:** o carrossel é feito por `run_carrossel_semanal.py`. Roda toda quinta às 9h, tem o botão "Gerar de novo" e está na `main` `91d8bbb`, já com deploy. A diretiva é `directives/carrossel_agenda.md`, e o desenho fica em `docs/superpowers/specs/2026-12-14-carrossel-agenda-semanal-design.md`.
