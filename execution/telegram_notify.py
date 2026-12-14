@@ -304,6 +304,8 @@ def cmd_send_carrossel(arquivos: list, legenda: str, periodo: str) -> dict:
 
     chat = _chat_id()
     arquivos = [Path(a) for a in arquivos]
+    if not 1 <= len(arquivos) <= 10:
+        raise ValueError(f"carrossel precisa de 1 a 10 arquivos, recebeu {len(arquivos)}")
     if len(arquivos) == 1:
         with open(arquivos[0], "rb") as f:
             album = _api("sendDocument", data={"chat_id": chat}, files={"document": (arquivos[0].name, f)})

@@ -117,3 +117,54 @@ def test_agenda_semana_get_e_erro(monkeypatch):
     def boom(*a, **k): raise wp_publish.requests.ConnectionError("fora")
     monkeypatch.setattr(wp_publish.requests, "get", boom)
     assert wp_publish.agenda_semana(date(2026, 12, 17), date(2026, 12, 23))["ok"] is False
+
+
+def test_erro_da_rota_e_escapado(monkeypatch, envio):
+    textos, _ = envio
+    monkeypatch.setattr(wp_publish, "agenda_semana",
+                        lambda de, ate: {"ok": False, "status": 500, "message": "<html><b>erro</b> & co</html>"})
+    assert run.main(date(2026, 12, 14)) == 1
+    assert "<html>" not in textos[0] and "&lt;html&gt;" in textos[0] and "500" in textos[0]
+
+
+def test_organizar_levantando_avisa_e_retorna_1(monkeypatch, envio):
+    textos, carrosseis = envio
+    monkeypatch.setattr(wp_publish, "agenda_semana", lambda de, ate: {"ok": True, "eventos": [{}]})
+
+    def quebra(d):
+        raise KeyError("<de>")
+
+    monkeypatch.setattr(run, "organizar", quebra)
+    assert run.main(date(2026, 12, 14)) == 1
+    assert len(textos) == 1 and "&lt;de&gt;" in textos[0]
+    assert carrosseis == []
+
+
+def test_aviso_que_falha_nao_levanta(monkeypatch, envio):
+    monkeypatch.setattr(wp_publish, "agenda_semana",
+                        lambda de, ate: {"ok": False, "status": 404, "message": "x"})
+
+    def boom(m):
+        raise RuntimeError("telegram fora")
+
+    monkeypatch.setattr(tn, "cmd_send_text", boom)
+    assert run.main(date(2026, 12, 14)) == 1
+
+
+def test_cmd_send_carrossel_um_arquivo_usa_senddocument(monkeypatch, tmp_path):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    chamadas = []
+    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **kw: chamadas.append(m) or {"ok": True})
+    p = tmp_path / "a.png"
+    p.write_bytes(b"x")
+    assert tn.cmd_send_carrossel([p], "leg", "p")["ok"]
+    assert chamadas[0] == "sendDocument"
+
+
+@pytest.mark.parametrize("n", [0, 11])
+def test_cmd_send_carrossel_quantidade_invalida(monkeypatch, tmp_path, n):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    with pytest.raises(ValueError):
+        tn.cmd_send_carrossel([tmp_path / f"{i}.png" for i in range(n)], "l", "p")

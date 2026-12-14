@@ -9,6 +9,7 @@ Uso:
 """
 from __future__ import annotations
 
+import html
 import shutil
 import sys
 from datetime import date, timedelta
@@ -40,6 +41,14 @@ def janela(hoje: date) -> tuple[date, date]:
     return de, de + timedelta(days=6)
 
 
+def _avisar(texto: str) -> None:
+    """Aviso best-effort no Telegram: nunca levanta."""
+    try:
+        telegram_notify.cmd_send_text(texto)
+    except Exception as e:  # noqa: BLE001
+        _log(f"não foi possível avisar no Telegram: {e}")
+
+
 def main(hoje: date | None = None) -> int:
     hoje = hoje or date.today()
     de, ate = janela(hoje)
@@ -48,33 +57,32 @@ def main(hoje: date | None = None) -> int:
     dados = wp_publish.agenda_semana(de, ate)
     if not dados.get("ok"):
         _log(f"rota indisponível: {dados}")
-        telegram_notify.cmd_send_text(
-            f"⚠️ Carrossel da agenda não gerado: o site respondeu {dados.get('status')} "
-            f"({dados.get('message')})."
+        _avisar(
+            "⚠️ Carrossel da agenda não gerado: o site respondeu "
+            f"{html.escape(str(dados.get('status')))} ({html.escape(str(dados.get('message')))})."
         )
         return 1
-
-    c = organizar(dados)
-    if not c.slides:
-        _log("semana vazia")
-        telegram_notify.cmd_send_text(
-            f"Agenda de {de:%d/%m} a {ate:%d/%m} vazia: nenhum evento para o carrossel."
-        )
-        return 0
-
-    pasta = PASTA_BASE / de.isoformat()
-    if pasta.exists():
-        shutil.rmtree(pasta)
-    pasta.mkdir(parents=True)
 
     try:
-        arquivos = desenhar(c, pasta)
-    except Exception as e:  # noqa: BLE001 — qualquer falha de desenho vira aviso
-        _log(f"falha ao desenhar: {e}")
-        telegram_notify.cmd_send_text(f"⚠️ Carrossel da agenda: falha ao desenhar os slides ({e}).")
-        return 1
+        c = organizar(dados)
+        if not c.slides:
+            _log("semana vazia")
+            telegram_notify.cmd_send_text(
+                f"Agenda de {de:%d/%m} a {ate:%d/%m} vazia: nenhum evento para o carrossel."
+            )
+            return 0
 
-    res = telegram_notify.cmd_send_carrossel(arquivos, legenda(c), c.periodo)
+        pasta = PASTA_BASE / de.isoformat()
+        if pasta.exists():
+            shutil.rmtree(pasta)
+        pasta.mkdir(parents=True)
+
+        arquivos = desenhar(c, pasta)
+        res = telegram_notify.cmd_send_carrossel(arquivos, legenda(c), c.periodo)
+    except Exception as e:  # noqa: BLE001 — qualquer falha vira aviso, nunca traceback mudo
+        _log(f"falha: {e!r}")
+        _avisar(f"⚠️ Carrossel da agenda: falha ao gerar ou enviar ({html.escape(str(e)[:300])}).")
+        return 1
     _log(f"{len(arquivos)} slides enviados: {res}")
     return 0 if res.get("ok") else 1
 
