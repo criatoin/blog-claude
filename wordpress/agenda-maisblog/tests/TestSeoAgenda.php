@@ -455,6 +455,101 @@ final class TestSeoAgenda extends AgendaTestCase {
 		$this->assertSame( [ 7 ], SeoPaginas::sem_pagina_virtual( [ 7 ] ) );
 	}
 
+	public function test_migalhas_trocam_o_arquivo_inexistente_por_agenda(): void {
+		$id = $this->evento( 'Show' );
+		$this->abrir( $id );
+		$lista = [
+			'@type'           => 'BreadcrumbList',
+			'itemListElement' => [
+				[ '@type' => 'ListItem', 'position' => 1, 'item' => [ '@id' => 'https://maisblog.com.br', 'name' => '+blog' ] ],
+				[ '@type' => 'ListItem', 'position' => 2, 'item' => [ '@id' => home_url( '/agenda_evento/' ), 'name' => 'Eventos' ] ],
+				[ '@type' => 'ListItem', 'position' => 3, 'item' => [ '@id' => get_permalink( $id ), 'name' => 'Show' ] ],
+			],
+		];
+		$r = SeoPaginas::migalhas_da_agenda( $lista );
+		$this->assertSame( [ '@id' => home_url( '/agenda/' ), 'name' => 'Agenda' ], $r['itemListElement'][1]['item'] );
+		$this->assertSame( $lista['itemListElement'][0], $r['itemListElement'][0] );
+		$this->assertSame( $lista['itemListElement'][2], $r['itemListElement'][2] );
+		$lista['itemListElement'][1]['item']['@id'] = home_url( '/agenda_local/' );
+		$this->assertSame( 'Agenda', SeoPaginas::migalhas_da_agenda( $lista )['itemListElement'][1]['item']['name'], 'vale para o local também' );
+	}
+
+	public function test_migalhas_de_posts_e_paginas_ficam_como_estao(): void {
+		$post  = self::factory()->post->create( [ 'post_title' => 'Notícia' ] );
+		$lista = [
+			'itemListElement' => [
+				[ 'position' => 2, 'item' => [ '@id' => home_url( '/agenda_evento/' ), 'name' => 'Eventos' ] ],
+			],
+		];
+		$this->go_to( get_permalink( $post ) );
+		$this->assertSame( $lista, SeoPaginas::migalhas_da_agenda( $lista ) );
+		$this->go_to( '/' );
+		$this->assertSame( $lista, SeoPaginas::migalhas_da_agenda( $lista ) );
+		$this->assertSame( 'x', SeoPaginas::migalhas_da_agenda( 'x' ) );
+	}
+
+	public function test_migalhas_so_trocam_itens_do_arquivo_do_tipo(): void {
+		$id = $this->evento( 'Show' );
+		$this->abrir( $id );
+		$lista = [ 'itemListElement' => [ [ 'item' => [ '@id' => home_url( '/musica/' ), 'name' => 'Música' ] ] ] ];
+		$this->assertSame( $lista, SeoPaginas::migalhas_da_agenda( $lista ) );
+	}
+
+	// --- Sitemap de termos: lastmod ------------------------------------------------------
+
+	private function entrada_termo( string $lastmod ): array {
+		return [ 'loc' => 'https://x.test/c/', 'lastmod' => $lastmod, 'priority' => 0.5 ];
+	}
+
+	public function test_lastmod_do_termo_sem_data_usa_o_post_publicado_mais_recente(): void {
+		$cat   = self::factory()->category->create( [ 'name' => 'Folha' ] );
+		$velho = self::factory()->post->create( [ 'post_category' => [ $cat ] ] );
+		$novo  = self::factory()->post->create( [ 'post_category' => [ $cat ] ] );
+		$rasc  = self::factory()->post->create( [ 'post_category' => [ $cat ], 'post_status' => 'draft' ] );
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-11-01 10:00:00' ], [ 'ID' => $velho ] );
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-12-05 12:30:00' ], [ 'ID' => $novo ] );
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-12-09 12:30:00' ], [ 'ID' => $rasc ] );
+		foreach ( [ '', '1970-01-01T00:00:00+00:00', '1999-12-31T23:59:59+00:00', 'lixo' ] as $ruim ) {
+			$r = Sitemap::corrigir_lastmod_do_termo( $this->entrada_termo( $ruim ), $cat, 'category' );
+			$this->assertSame( '2026-12-05T12:30:00+00:00', $r['lastmod'], "lastmod '$ruim'" );
+			$this->assertSame( 0.5, $r['priority'], 'o resto da entrada não muda' );
+		}
+	}
+
+	public function test_lastmod_do_termo_inclui_as_filhas(): void {
+		$mae   = self::factory()->category->create( [ 'name' => 'Mãe' ] );
+		$filha = self::factory()->category->create( [ 'name' => 'Filha', 'parent' => $mae ] );
+		$post  = self::factory()->post->create( [ 'post_category' => [ $filha ] ] );
+		global $wpdb;
+		$wpdb->update( $wpdb->posts, [ 'post_modified_gmt' => '2026-12-07 08:00:00' ], [ 'ID' => $post ] );
+		$r = Sitemap::corrigir_lastmod_do_termo( $this->entrada_termo( '1970-01-01T00:00:00+00:00' ), $mae, 'category' );
+		$this->assertSame( '2026-12-07T08:00:00+00:00', $r['lastmod'] );
+	}
+
+	public function test_lastmod_valido_do_termo_nao_e_tocado(): void {
+		$cat = self::factory()->category->create( [ 'name' => 'Com data' ] );
+		self::factory()->post->create( [ 'post_category' => [ $cat ] ] );
+		$e = $this->entrada_termo( '2026-12-01T10:00:00+00:00' );
+		$this->assertSame( $e, Sitemap::corrigir_lastmod_do_termo( $e, $cat, 'category' ) );
+	}
+
+	public function test_termo_sem_post_publicado_fica_sem_lastmod_e_outras_taxonomias_nao_mudam(): void {
+		$vazia = self::factory()->category->create( [ 'name' => 'Vazia' ] );
+		$r     = Sitemap::corrigir_lastmod_do_termo( $this->entrada_termo( '1970-01-01T00:00:00+00:00' ), $vazia, 'category' );
+		$this->assertSame( '', $r['lastmod'] );
+		$e = $this->entrada_termo( '1970-01-01T00:00:00+00:00' );
+		$this->assertSame( $e, Sitemap::corrigir_lastmod_do_termo( $e, $vazia, 'product_cat' ) );
+		$this->assertSame( 'x', Sitemap::corrigir_lastmod_do_termo( 'x', 1, 'category' ) );
+	}
+
+	public function test_o_filtro_do_aioseo_esta_registrado(): void {
+		Sitemap::iniciar();
+		$this->assertNotFalse( has_filter( 'aioseo_sitemap_term', [ Sitemap::class, 'corrigir_lastmod_do_termo' ] ) );
+		SeoPaginas::iniciar();
+		$this->assertNotFalse( has_filter( 'saswp_modify_breadcrumb_output', [ SeoPaginas::class, 'migalhas_da_agenda' ] ) );
+	}
+
 	// --- T5: como divulgar -------------------------------------------------------------------
 
 	public function test_faq_json_ld_igual_ao_texto_visivel(): void {

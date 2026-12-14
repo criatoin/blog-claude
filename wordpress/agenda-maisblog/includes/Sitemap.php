@@ -22,6 +22,7 @@ final class Sitemap {
 
 	public static function iniciar(): void {
 		add_filter( 'aioseo_sitemap_indexes', [ self::class, 'acrescentar_ao_indice' ] );
+		add_filter( 'aioseo_sitemap_term', [ self::class, 'corrigir_lastmod_do_termo' ], 10, 3 );
 		add_action( 'parse_request', [ self::class, 'servir' ], 1 );
 		add_action( 'wp_sitemaps_init', [ self::class, 'registrar_no_nucleo' ] );
 	}
@@ -93,6 +94,52 @@ final class Sitemap {
 			'count'   => count( $entradas ),
 		];
 		return $indices;
+	}
+
+	/** Antes desta data (2000-01-01 UTC) um lastmod é lixo: o AIOSEO grava 1970-01-01 quando não acha data. */
+	private const LASTMOD_MINIMO = 946684800;
+
+	/**
+	 * aioseo_sitemap_term: o AIOSEO 5.0.5.1 calcula o lastmod do termo só pelas filhas quando `$term->count` vem vazio
+	 * (a consulta dele só traz o ID), e uma categoria sem filhas sai com 1970-01-01. Se o lastmod não é válido (vazio ou
+	 * anterior a 2000), usa o `post_modified_gmt` do post publicado mais recente do termo e das filhas (uma consulta);
+	 * termo sem nenhum post publicado fica sem lastmod (o AIOSEO omite a tag vazia). Entrada válida não é tocada.
+	 */
+	public static function corrigir_lastmod_do_termo( $entrada, $termo_id = 0, $taxonomia = '' ) {
+		if ( ! is_array( $entrada ) || ! in_array( $taxonomia, [ 'category', 'post_tag' ], true ) ) {
+			return $entrada;
+		}
+		$atual = trim( (string) ( $entrada['lastmod'] ?? '' ) );
+		$ts    = '' === $atual ? false : strtotime( $atual );
+		if ( false !== $ts && $ts >= self::LASTMOD_MINIMO ) {
+			return $entrada;
+		}
+		$entrada['lastmod'] = self::lastmod_do_termo( (int) $termo_id, (string) $taxonomia );
+		return $entrada;
+	}
+
+	/** ISO 8601 do post publicado mais recente do termo ou de suas filhas; '' se não há. */
+	public static function lastmod_do_termo( int $termo_id, string $taxonomia ): string {
+		global $wpdb;
+		if ( $termo_id <= 0 ) {
+			return '';
+		}
+		$filhas = get_term_children( $termo_id, $taxonomia );
+		$ids    = array_map( 'intval', array_merge( [ $termo_id ], is_array( $filhas ) ? $filhas : [] ) );
+		$marcas = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- só marcadores %d gerados acima.
+		$data = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT MAX(p.post_modified_gmt) FROM {$wpdb->posts} p
+				JOIN {$wpdb->term_relationships} tr ON tr.object_id = p.ID
+				JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+				WHERE p.post_status = 'publish' AND p.post_password = '' AND tt.taxonomy = %s AND tt.term_id IN ($marcas)",
+				array_merge( [ $taxonomia ], $ids )
+			)
+		);
+		// phpcs:enable
+		$ts = $data ? strtotime( $data . ' UTC' ) : false;
+		return ( false !== $ts && $ts >= self::LASTMOD_MINIMO ) ? gmdate( 'c', $ts ) : '';
 	}
 
 	/** O pedido é para /agenda-sitemap.xml? ($wp->request vem sem a barra inicial.) */

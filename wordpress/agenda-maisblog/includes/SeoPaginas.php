@@ -26,6 +26,7 @@ final class SeoPaginas {
 		// SASWP: nas páginas sem post, get_the_ID() é falso e "" == false casa com a página de contato/sobre sem configuração.
 		add_filter( 'saswp_modify_about_page_ids', [ self::class, 'sem_pagina_virtual' ] );
 		add_filter( 'saswp_modify_contact_page_ids', [ self::class, 'sem_pagina_virtual' ] );
+		add_filter( 'saswp_modify_breadcrumb_output', [ self::class, 'migalhas_da_agenda' ] );
 	}
 
 	// --- Textos ----------------------------------------------------------------
@@ -164,6 +165,23 @@ final class SeoPaginas {
 	/** Nas páginas virtuais da agenda não há "página de contato/sobre": lista vazia. */
 	public static function sem_pagina_virtual( $ids ) {
 		return ( Publico::e_pagina_agenda() && ! is_singular() ) ? [] : $ids;
+	}
+
+	/**
+	 * BreadcrumbList do SASWP nas páginas de evento e de local: ele põe como 2º item o "arquivo" do tipo de post
+	 * (/agenda_evento/ ou /agenda_local/, que dá 404). Troca por "Agenda" (/agenda/). Posts e páginas ficam como estão.
+	 */
+	public static function migalhas_da_agenda( $lista ) {
+		if ( ! is_array( $lista ) || ! is_array( $lista['itemListElement'] ?? null ) || ! is_singular( [ 'agenda_evento', 'agenda_local' ] ) ) {
+			return $lista;
+		}
+		foreach ( $lista['itemListElement'] as $i => $elemento ) {
+			$id = is_array( $elemento ) && is_array( $elemento['item'] ?? null ) ? (string) ( $elemento['item']['@id'] ?? '' ) : '';
+			if ( in_array( trim( (string) wp_parse_url( $id, PHP_URL_PATH ), '/' ), [ 'agenda_evento', 'agenda_local' ], true ) ) {
+				$lista['itemListElement'][ $i ]['item'] = [ '@id' => home_url( '/agenda/' ), 'name' => __( 'Agenda', 'agenda-maisblog' ) ];
+			}
+		}
+		return $lista;
 	}
 
 	// --- JSON-LD ----------------------------------------------------------------------

@@ -129,6 +129,15 @@ final class Seo {
 		}
 		$oferta = self::oferta( $meta );
 		if ( $oferta ) {
+			// Campos que o Google recomenda: url (ingresso ou a própria página), disponibilidade e início da venda.
+			$oferta += [
+				'url'          => (string) get_permalink( $evento_id ),
+				'availability' => 'https://schema.org/InStock',
+			];
+			$publicado = '0000-00-00 00:00:00' === $post->post_date ? false : date_create_immutable( $post->post_date, $tz );
+			if ( $publicado ) {
+				$oferta['validFrom'] = $publicado->format( 'c' );
+			}
 			$dados['offers'] = $oferta;
 		}
 		return $dados;

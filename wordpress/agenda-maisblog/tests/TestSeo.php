@@ -111,6 +111,34 @@ final class TestSeo extends AgendaTestCase {
 		$this->assertEquals( 30, $this->ld( $id )['offers']['price'] );
 	}
 
+	public function test_oferta_traz_url_disponibilidade_e_valid_from(): void {
+		$id = $this->evento( 'Grátis completo', [ 'gratuito' => true ] );
+		$o  = $this->ld( $id )['offers'];
+		$this->assertSame( get_permalink( $id ), $o['url'], 'sem link de ingresso, a própria página do evento' );
+		$this->assertSame( 'https://schema.org/InStock', $o['availability'] );
+		$post = get_post( $id );
+		$this->assertSame( ( new DateTimeImmutable( $post->post_date, wp_timezone() ) )->format( 'c' ), $o['validFrom'] );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', $o['validFrom'] );
+	}
+
+	public function test_oferta_mantem_o_link_do_ingresso_como_url(): void {
+		$id = $this->evento( 'Com ingresso', [ 'gratuito' => false ] );
+		update_post_meta( $id, '_agenda_preco', '40' );
+		update_post_meta( $id, '_agenda_link_ingresso', 'https://ingressos.example.com/x' );
+		$o = $this->ld( $id )['offers'];
+		$this->assertSame( 'https://ingressos.example.com/x', $o['url'] );
+		$this->assertSame( 'https://schema.org/InStock', $o['availability'] );
+		$this->assertArrayHasKey( 'validFrom', $o );
+	}
+
+	public function test_sem_oferta_nao_ha_url_nem_disponibilidade_soltos(): void {
+		$id = $this->evento( 'Sem preço', [ 'gratuito' => false ] );
+		$d  = $this->ld( $id );
+		$this->assertArrayNotHasKey( 'offers', $d );
+		$this->assertArrayNotHasKey( 'organizer', $d, 'não há campo de realizador: nada inventado' );
+		$this->assertArrayNotHasKey( 'performer', $d, 'não há campo de atrações: nada inventado' );
+	}
+
 	public function test_json_ld_preco_texto_sem_numero_sem_price(): void {
 		$id = $this->evento( 'Pago sem número', [ 'gratuito' => false ] );
 		foreach ( [ 'Consulte a organização', 'R$ 20 a R$ 40', '' ] as $texto ) {
