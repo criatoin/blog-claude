@@ -214,3 +214,72 @@ def test_ciclo_com_emails_conta_e_isola_excecao(monkeypatch, tmp_path):
     assert ev[0]["etapa"] == "excecao"
     c = ev[1]
     assert (c["total"], c["relevantes"], c["descartados"], c["rascunhos"], c["erros"]) == (3, 2, 1, 1, 1)
+
+
+# --- descarte por relevância: marcar só quando a avaliação foi real ---
+
+def _nao_relevante(ed, extra=None):
+    ed.avaliar_relevancia = lambda t, f: {"relevante": False, "motivo_aprovacao_ou_descarte": "Fora da região", **(extra or {})}
+
+
+def test_nao_relevante_real_marca_processado(monkeypatch, tmp_path):
+    rr, ch, _ = _prepara(monkeypatch, tmp_path)
+    _nao_relevante(sys.modules["editorial"])
+    r = rr.processar_email(EMAIL, recentes=[])
+    assert r["etapa"] == "relevancia" and ch["marcados"] == ["e1"]
+    ev = [e for e in registro.ler() if e["evento"] == "email_descartado"]
+    assert len(ev) == 1 and ev[0]["etapa"] == "relevancia"
+
+
+def test_fallback_de_erro_nao_marca_processado(monkeypatch, tmp_path):
+    rr, ch, _ = _prepara(monkeypatch, tmp_path)
+    _nao_relevante(sys.modules["editorial"], {"motivo_aprovacao_ou_descarte": "Erro na avaliação", "_erro": True})
+    r = rr.processar_email(EMAIL, recentes=[])
+    assert r["etapa"] == "relevancia" and ch["marcados"] == []
+
+
+def test_dry_run_nao_marca_nem_registra_relevancia(monkeypatch, tmp_path):
+    rr, ch, _ = _prepara(monkeypatch, tmp_path)
+    _nao_relevante(sys.modules["editorial"])
+    rr.processar_email(EMAIL, dry_run=True, recentes=[])
+    assert ch["marcados"] == [] and registro.ler() == []
+
+
+def test_avaliar_relevancia_fallback_traz_marca_de_erro(monkeypatch):
+    monkeypatch.delitem(sys.modules, "editorial", raising=False)
+    import editorial
+    def _falha(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(editorial._llm, "llm_call_json", _falha)
+    r = editorial.avaliar_relevancia("texto", {})
+    assert r["relevante"] is False and r["_erro"] is True
+
+
+# --- _mark_processed: lista ordenada, sem duplicatas, corte pelos mais recentes ---
+
+def _processed_real(monkeypatch, tmp_path):
+    rr, _ = _prepara(monkeypatch, tmp_path)[:2]
+    monkeypatch.setattr(rr, "PROCESSED_FILE", tmp_path / "processed_real.json")
+    monkeypatch.delattr(rr, "_mark_processed")  # remove o mock do fixture
+    sys.modules.pop("run_releases", None)
+    import run_releases
+    monkeypatch.setattr(run_releases, "PROCESSED_FILE", tmp_path / "processed_real.json")
+    return run_releases
+
+
+def test_processed_corte_preserva_mais_recentes(monkeypatch, tmp_path):
+    rr = _processed_real(monkeypatch, tmp_path)
+    arq = rr.PROCESSED_FILE
+    arq.write_text(json.dumps([f"id{i}" for i in range(rr.PROCESSED_LIMITE)]), encoding="utf-8")  # arquivo legado (lista)
+    rr._mark_processed("novo")
+    lista = json.loads(arq.read_text(encoding="utf-8"))
+    assert len(lista) == rr.PROCESSED_LIMITE
+    assert lista[-1] == "novo" and lista[0] == "id1" and "id0" not in lista and "id2999" in lista
+    assert "novo" in rr._load_processed()
+
+
+def test_processed_sem_duplicatas_e_reinsere_no_fim(monkeypatch, tmp_path):
+    rr = _processed_real(monkeypatch, tmp_path)
+    for i in ["a", "b", "a", "c"]:
+        rr._mark_processed(i)
+    assert json.loads(rr.PROCESSED_FILE.read_text(encoding="utf-8")) == ["b", "a", "c"]

@@ -59,19 +59,32 @@ CATEGORY_NAMES = {
 }
 
 
+PROCESSED_LIMITE = 3000
+
+
+def _load_processed_lista() -> list:
+    """IDs já processados, em ordem de inserção (mais antigo primeiro), sem duplicatas."""
+    if not PROCESSED_FILE.exists():
+        return []
+    try:
+        dados = json.loads(PROCESSED_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(dados, list):
+        return []
+    return list(dict.fromkeys(dados))
+
+
 def _load_processed() -> set:
-    if PROCESSED_FILE.exists():
-        return set(json.loads(PROCESSED_FILE.read_text(encoding="utf-8")))
-    return set()
+    return set(_load_processed_lista())
 
 
 def _mark_processed(email_id: str) -> None:
-    processed = _load_processed()
-    processed.add(email_id)
-    if len(processed) > 500:
-        processed = set(list(processed)[-500:])
+    lista = [i for i in _load_processed_lista() if i != email_id]
+    lista.append(email_id)  # reinsere no fim: o corte preserva sempre os mais recentes
+    lista = lista[-PROCESSED_LIMITE:]
     PROCESSED_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PROCESSED_FILE.write_text(json.dumps(list(processed), ensure_ascii=False), encoding="utf-8")
+    PROCESSED_FILE.write_text(json.dumps(lista, ensure_ascii=False), encoding="utf-8")
 
 
 def _run(args: list[str], capture: bool = True) -> subprocess.CompletedProcess:
@@ -272,8 +285,9 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     if not relevante:
         motivo = avaliacao.get("motivo_aprovacao_ou_descarte", "Não relevante")
         print(f"[run_releases]   Não relevante: {motivo}", file=sys.stderr)
-        # não marca como processado (comportamento anterior); descarta só no registro
-        return _descartar(email, "relevancia", motivo, dry_run, marcar=False)
+        # Avaliação real → marca como processado (senão o SINCE do Gmail reavalia a cada hora).
+        # Falha da avaliação (_erro) → não marca: tenta de novo no próximo ciclo.
+        return _descartar(email, "relevancia", motivo, dry_run, marcar=not avaliacao.get("_erro"))
 
     # 3. Hierarquia editorial — define foco antes de gerar arte e legenda
     print(f"[run_releases]   3/7 Definindo hierarquia editorial...", file=sys.stderr)

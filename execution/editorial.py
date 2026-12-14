@@ -123,6 +123,7 @@ def avaliar_relevancia(release_text: str, fatos: dict) -> dict:
         "angulo_recomendado": "",
         "motivo_aprovacao_ou_descarte": "Erro na avaliação",
         "observacao_para_editor": "",
+        "_erro": True,  # marca avaliação que falhou (LLM/parse): quem chama não deve dar o e-mail como resolvido
     }
 
     system = """Você é o editor-chefe do +blog, portal de cultura e diversão de Americana, Santa Bárbara d'Oeste, Nova Odessa e Sumaré (região de Campinas, SP).
