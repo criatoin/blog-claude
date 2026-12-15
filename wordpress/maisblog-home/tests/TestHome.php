@@ -12,7 +12,7 @@ final class TestHome extends WP_UnitTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		delete_transient( 'maisblog_home_mais_lidos' );
-		foreach ( [ 'maisblog-home' ] as $h ) {
+		foreach ( [ 'maisblog-home', 'maisblog-home-car' ] as $h ) {
 			wp_dequeue_style( $h );
 			wp_deregister_style( $h );
 			wp_dequeue_script( $h );
@@ -84,12 +84,13 @@ final class TestHome extends WP_UnitTestCase {
 
 	public function test_destaque_e_recentes_nao_repetem_posts(): void {
 		$html = do_shortcode( '[maisblog_home]' );
-		$dest = substr( $html, (int) strpos( $html, 'class="mbh-dest"' ), (int) strpos( $html, 'mbh-corpo' ) - (int) strpos( $html, 'class="mbh-dest"' ) );
+		$ini  = (int) strpos( $html, 'class="mbh-car"' );
+		$dest = substr( $html, $ini, (int) strpos( $html, 'mbh-corpo' ) - $ini );
 		$rec  = substr( $html, (int) strpos( $html, 'class="mbh-recentes"' ) );
 		$rec  = substr( $rec, 0, (int) strpos( $rec, '</section>' ) );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $dest, $a );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $rec, $b );
-		$this->assertCount( 3, $a[1] );
+		$this->assertCount( 5, $a[1] );
 		$this->assertCount( 6, $b[1] );
 		$this->assertSame( [], array_intersect( $a[1], $b[1] ) );
 		$this->assertCount( 6, array_unique( $b[1] ) );
@@ -98,7 +99,28 @@ final class TestHome extends WP_UnitTestCase {
 	public function test_post_fixo_vem_primeiro_no_destaque(): void {
 		stick_post( $this->posts[7] );
 		$html = do_shortcode( '[maisblog_home]' );
-		$this->assertSame( get_permalink( $this->posts[7] ), $this->links( substr( $html, (int) strpos( $html, 'mbh-dg__titulo' ) ) )[0] );
+		$this->assertSame( get_permalink( $this->posts[7] ), $this->links( substr( $html, (int) strpos( $html, 'mbh-slide__titulo' ) ) )[0] );
+	}
+
+	public function test_carrossel_tem_5_slides_com_aria(): void {
+		$html = do_shortcode( '[maisblog_home]' );
+		$this->assertSame( 5, preg_match_all( '/<li class="mbh-slide" role="group" aria-roledescription="slide"/', $html ) );
+		foreach ( [ '1 de 5', '2 de 5', '5 de 5' ] as $rot ) {
+			$this->assertStringContainsString( 'aria-label="' . $rot . '"', $html );
+		}
+		$this->assertStringContainsString( 'aria-roledescription="carrossel"', $html );
+		$this->assertSame( 5, preg_match_all( '/class="mbh-car__ponto" aria-label="Ir para o destaque \d"/', $html ) );
+		$this->assertStringContainsString( 'aria-label="Próximo destaque"', $html );
+		$this->assertStringContainsString( 'aria-label="Destaque anterior"', $html );
+		$this->assertStringContainsString( 'aria-label="Pausar a rotação dos destaques"', $html );
+		$this->assertStringNotContainsString( 'mbh-dm', $html, 'as notícias laterais saíram' );
+	}
+
+	public function test_js_do_carrossel_so_carrega_com_o_carrossel(): void {
+		do_shortcode( '[maisblog_rodape]' );
+		$this->assertFalse( wp_script_is( 'maisblog-home-car', 'enqueued' ) );
+		do_shortcode( '[maisblog_home]' );
+		$this->assertTrue( wp_script_is( 'maisblog-home-car', 'enqueued' ) );
 	}
 
 	public function test_um_unico_h1_com_o_texto_atual_da_home(): void {

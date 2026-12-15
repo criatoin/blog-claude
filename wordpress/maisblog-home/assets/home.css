@@ -22,7 +22,7 @@
 .mbh-cab{padding-top:16px;margin-bottom:24px}
 .mbh-cab__pilula{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;background:var(--rosa);border:4px solid var(--lima);border-radius:28px;padding:8px 12px 8px 16px}
 .mbh .mbh-logo{display:inline-flex;align-items:center;min-height:44px;flex:0 0 auto}
-.mbh-logo__img{height:40px;width:auto;max-width:none}
+.mbh .mbh-logo__img{height:26px;width:auto;max-width:none}
 .mbh-cab__acoes{display:none;margin-left:auto;gap:8px}
 .mbh .mbh-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:999px;background:#fff;color:#000;cursor:pointer;font:inherit}
 .mbh .mbh-btn:hover{background:var(--lima)}
@@ -53,7 +53,7 @@
 }
 @media (min-width:768px){
  .mbh-cab__pilula{padding:8px 12px 8px 20px}
- .mbh-logo__img{height:44px}
+ .mbh .mbh-logo__img{height:30px}
  .mbh-menu{order:5;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
  .mbh-menu::-webkit-scrollbar{display:none}
  .mbh-menu ul{flex-wrap:nowrap;white-space:nowrap}
@@ -61,6 +61,7 @@
  .mbh-cta--topo{display:inline-flex!important;order:4}
 }
 @media (min-width:1280px){
+ .mbh .mbh-logo__img{height:32px}
  .mbh-cab__pilula{flex-wrap:nowrap;border-radius:999px;padding:10px 12px 10px 28px;gap:16px}
  .mbh-menu{flex:1 1 auto;order:0;overflow:visible}
  .mbh-menu ul{justify-content:center;gap:0 14px}
@@ -87,7 +88,7 @@
 .mbh-cidade__ns a{display:inline-flex;align-items:center;min-height:44px}
 @media (min-width:768px){
  .mbh-explorar{flex-direction:row;align-items:center}
- .mbh-explorar__chips{flex:1 1 auto;flex-wrap:wrap;overflow:visible}
+ .mbh-explorar__chips{flex:1 1 auto;min-width:0}
  .mbh-cidade select{flex:0 0 auto}
 }
 
@@ -106,27 +107,47 @@
 .mbh a.mbh-cobre::after{content:"";position:absolute;inset:0;z-index:1}
 .mbh a.mbh-cobre:hover{color:var(--roxo)}
 
-/* Destaque */
-.mbh-dest{display:grid;gap:20px}
-.mbh-dg,.mbh-dm{position:relative;background:var(--suave);border-radius:24px;overflow:hidden;min-width:0;display:flex;flex-direction:column}
-.mbh-dg__corpo{padding:20px 20px 24px;display:flex;flex-direction:column;gap:10px}
-.mbh-dg__titulo{font-size:24px;line-height:1.2;font-weight:700}
-.mbh-dg__resumo{font-size:15px;line-height:1.6;color:var(--cinza)}
-.mbh-dp{display:grid;gap:20px;min-width:0}
-.mbh-dm__corpo{padding:14px 18px 18px;display:flex;flex-direction:column;gap:8px}
-.mbh-dm__titulo{font-size:18px;line-height:1.3;font-weight:600}
-@media (min-width:640px){
- .mbh-dest{gap:24px}
- .mbh-dp{grid-template-columns:1fr 1fr;gap:24px}
- .mbh-dg__corpo{padding:24px 28px 28px}
- .mbh-dg__titulo{font-size:28px}
+/* Destaque: carrossel */
+.mbh-car{container-type:inline-size;min-width:0}
+.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave)}
+.mbh-car__trilho{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;border-radius:24px;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.mbh-car--js .mbh-car__trilho{scrollbar-width:none}
+.mbh-car--js .mbh-car__trilho::-webkit-scrollbar{display:none}
+.mbh-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column}
+.mbh-slide__foto{position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--lilas)}
+.mbh-slide__foto img,.mbh-slide__foto .mbh-sem-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mbh-slide__corpo{display:flex;flex-direction:column;gap:10px;padding:20px 20px 28px;flex:1 1 auto}
+.mbh-slide__titulo{font-size:22px;line-height:1.2;font-weight:700;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.mbh-slide__resumo{font-size:15px;line-height:1.6;color:var(--cinza);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mbh-slide__ler{font-weight:600;font-size:15px;color:var(--link)}
+.mbh-car__seta{position:absolute;z-index:3;top:calc(56.25cqw / 2 - 22px);width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#000;font:inherit;font-size:28px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;align-items:center;justify-content:center;display:none}
+.mbh-car--js .mbh-car__seta{display:inline-flex}
+.mbh-car__seta[hidden]{display:none}
+.mbh-car__seta:hover{background:var(--lima)}
+.mbh-car__seta--ant{left:10px}
+.mbh-car__seta--prox{right:10px}
+.mbh-car__ctl{display:flex;justify-content:center;align-items:center;gap:4px;margin-top:10px}
+.mbh-car__ctl[hidden]{display:none}
+.mbh-car__pausa{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:#000;font:inherit;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.mbh-car__pausa:hover{background:var(--rosa-claro)}
+.mbh-car__pausa[hidden]{display:none}
+.mbh-car__pontos{display:flex;align-items:center}
+.mbh-car__ponto{position:relative;width:32px;height:44px;padding:0;border:0;background:none;cursor:pointer}
+.mbh-car__ponto::before{content:"";position:absolute;top:50%;left:50%;width:10px;height:10px;border-radius:999px;background:#B9B3C2;transform:translate(-50%,-50%);transition:width .2s,background-color .2s}
+.mbh-car__ponto[aria-current="true"]::before{width:26px;background:var(--rosa)}
+@media (min-width:768px){
+ .mbh-slide{display:grid;grid-template-columns:58% minmax(0,1fr)}
+ .mbh-slide__foto{aspect-ratio:auto;align-self:stretch}
+ .mbh-slide__foto::before{content:"";display:block;padding-top:62.5%}
+ .mbh-slide__corpo{justify-content:center;padding:24px 56px 24px 32px}
+ .mbh-slide__titulo{font-size:26px}
+ .mbh-car__seta{top:calc(50% - 22px)}
 }
 @media (min-width:1024px){
- .mbh-dest{grid-template-columns:2fr 1fr;align-items:stretch}
- .mbh-dp{grid-template-columns:1fr;grid-auto-rows:1fr}
- .mbh-dg__titulo{font-size:32px}
- .mbh-dm__titulo{font-size:17px}
+ .mbh-slide__corpo{padding:28px 64px 28px 40px;gap:12px}
+ .mbh-slide__titulo{font-size:32px}
 }
+@media (prefers-reduced-motion:reduce){.mbh-car__trilho{scroll-behavior:auto}}
 
 /* Corpo: principal + lateral */
 .mbh-corpo{display:grid;gap:40px;grid-template-columns:minmax(0,1fr)}
@@ -230,7 +251,8 @@
 .mbh-preto__cols{display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
 .mbh-preto__marca{display:flex;flex-direction:column;gap:12px}
 .mbh-preto__marca p{font-size:14px;line-height:1.6;color:#D8D3DE;max-width:36ch}
-.mbh-logo__img--rod{height:44px}
+.mbh .mbh-logo__img--rod{height:30px}
+@media (min-width:1024px){.mbh .mbh-logo__img--rod{height:36px}}
 .mbh-preto__col h2{font-size:14px;font-weight:600;color:var(--lima);margin-bottom:6px}
 .mbh-preto__col ul{display:flex;flex-direction:column}
 .mbh .mbh-preto a{color:#fff}
@@ -243,3 +265,14 @@
 @media (min-width:1024px){.mbh-preto{padding:48px 40px 28px}.mbh-preto__cols{grid-template-columns:2fr 1fr 1fr 1fr;gap:40px}.mbh-preto__marca{grid-column:auto}}
 
 @media (prefers-reduced-motion:reduce){.mbh *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* o tema (Hello) pinta button:hover/:focus de rosa-escuro; aqui os controles mantêm o visual próprio */
+.mbh .mbh-car__ponto,.mbh .mbh-car__ponto:hover,.mbh .mbh-car__ponto:focus{background:none;color:inherit;box-shadow:none}
+.mbh .mbh-car__pausa,.mbh .mbh-car__pausa:focus{background:transparent;color:#000}
+.mbh .mbh-car__pausa:hover{background:var(--rosa-claro);color:#000}
+.mbh .mbh-car__seta,.mbh .mbh-car__seta:focus{background:#fff;color:#000}
+.mbh .mbh-car__seta:hover{background:var(--lima);color:#000}
+.mbh .mbh-btn:focus{background:#fff;color:#000}
+.mbh .mbh-btn:hover{background:var(--lima);color:#000}
+@media (min-width:768px){.mbh-explorar__chips{scroll-snap-type:none}}
+@media (min-width:768px) and (max-width:1279px){.mbh .mbh-chip{padding:0 14px}}

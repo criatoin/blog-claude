@@ -121,7 +121,11 @@ final class Home {
 		wp_enqueue_style( 'maisblog-home' );
 		ob_start();
 		wp_print_styles( 'maisblog-home' );
-		return (string) ob_get_clean();
+		$pre = '';
+		foreach ( [ 400, 600, 700 ] as $peso ) { // pré-carrega as fontes do primeiro quadro: evita salto de layout na troca da fonte.
+			$pre .= '<link rel="preload" href="' . esc_url( MAISBLOG_HOME_URL . 'assets/fonts/mb-poppins-' . $peso . '.woff2' ) . '" as="font" type="font/woff2" crossorigin>';
+		}
+		return $pre . (string) ob_get_clean();
 	}
 
 	// --- Endereços -----------------------------------------------------------
@@ -230,7 +234,7 @@ final class Home {
 	// --- Consultas ------------------------------------------------------------
 
 	/** @return int[] IDs: fixos (sticky) primeiro, depois os mais recentes. */
-	private static function destaque_ids( int $n = 3 ): array {
+	private static function destaque_ids( int $n = 5 ): array {
 		$ids    = [];
 		$sticky = array_map( 'intval', (array) get_option( 'sticky_posts', [] ) );
 		if ( $sticky ) {
@@ -325,18 +329,41 @@ final class Home {
 		return '' !== $img ? $img : '<span class="mbh-sem-foto" aria-hidden="true"></span>';
 	}
 
-	private static function cartao_destaque( int $id, bool $grande, bool $primeira ): string {
-		$t    = esc_html( get_the_title( $id ) );
+	private static function slide_destaque( int $id, int $pos, int $total ): string {
 		$link = esc_url( (string) get_permalink( $id ) );
-		if ( $grande ) {
-			return '<article class="mbh-dg"><div class="mbh-img mbh-img--16x9">' . self::imagem( $id, 'large', '(min-width: 1024px) 66vw, 100vw', $primeira ) . '</div>'
-				. '<div class="mbh-dg__corpo"><p class="mbh-meta">' . self::selo( $id ) . self::meta_linha( $id ) . '</p>'
-				. '<h3 class="mbh-dg__titulo"><a class="mbh-cobre" href="' . $link . '">' . $t . '</a></h3>'
-				. '<p class="mbh-dg__resumo">' . esc_html( wp_trim_words( wp_strip_all_tags( (string) get_the_excerpt( $id ) ), 28 ) ) . '</p></div></article>';
+		return '<li class="mbh-slide" role="group" aria-roledescription="slide" aria-label="' . esc_attr( sprintf( /* translators: 1: posição, 2: total */ __( '%1$d de %2$d', 'maisblog-home' ), $pos, $total ) ) . '">'
+			. '<div class="mbh-slide__foto">' . self::imagem( $id, 'large', '(min-width: 768px) 58vw, 100vw', 1 === $pos ) . '</div>'
+			. '<div class="mbh-slide__corpo"><p class="mbh-meta">' . self::selo( $id ) . self::meta_linha( $id ) . '</p>'
+			. '<h3 class="mbh-slide__titulo"><a class="mbh-cobre" href="' . $link . '">' . esc_html( get_the_title( $id ) ) . '</a></h3>'
+			. '<p class="mbh-slide__resumo">' . esc_html( wp_trim_words( wp_strip_all_tags( (string) get_the_excerpt( $id ) ), 28 ) ) . '</p>'
+			. '<span class="mbh-slide__ler" aria-hidden="true">' . esc_html__( 'Ler notícia', 'maisblog-home' ) . ' →</span></div></li>';
+	}
+
+	private static function carrossel( array $ids ): string {
+		$n = count( $ids );
+		$h = '<section class="mbh-car" data-mbh-car aria-roledescription="' . esc_attr__( 'carrossel', 'maisblog-home' ) . '" aria-labelledby="mbh-t-dest"><h2 class="mbh-sr" id="mbh-t-dest">' . esc_html__( 'Destaques', 'maisblog-home' ) . '</h2>'
+			. '<div class="mbh-car__vp"><ul class="mbh-car__trilho" role="presentation">';
+		foreach ( $ids as $i => $id ) {
+			$h .= self::slide_destaque( $id, $i + 1, $n );
 		}
-		return '<article class="mbh-dm"><div class="mbh-img mbh-img--16x9">' . self::imagem( $id, 'medium_large', '(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw' ) . '</div>'
-			. '<div class="mbh-dm__corpo"><p class="mbh-meta">' . self::selo( $id ) . self::meta_linha( $id ) . '</p>'
-			. '<h3 class="mbh-dm__titulo"><a class="mbh-cobre" href="' . $link . '">' . $t . '</a></h3></div></article>';
+		$h .= '</ul>';
+		if ( $n > 1 ) {
+			$h .= '<button type="button" class="mbh-car__seta mbh-car__seta--ant" aria-label="' . esc_attr__( 'Destaque anterior', 'maisblog-home' ) . '" hidden>&#8249;</button>'
+				. '<button type="button" class="mbh-car__seta mbh-car__seta--prox" aria-label="' . esc_attr__( 'Próximo destaque', 'maisblog-home' ) . '" hidden>&#8250;</button></div>'
+				. '<div class="mbh-car__ctl" hidden><button type="button" class="mbh-car__pausa" aria-label="' . esc_attr__( 'Pausar a rotação dos destaques', 'maisblog-home' ) . '"><span aria-hidden="true">&#10074;&#10074;</span></button><div class="mbh-car__pontos">';
+			for ( $k = 1; $k <= $n; $k++ ) {
+				/* translators: %d: número do destaque */
+				$h .= '<button type="button" class="mbh-car__ponto" aria-label="' . esc_attr( sprintf( __( 'Ir para o destaque %d', 'maisblog-home' ), $k ) ) . '"' . ( 1 === $k ? ' aria-current="true"' : '' ) . '></button>';
+			}
+			$h .= '</div></div>';
+			if ( ! wp_script_is( 'maisblog-home-car', 'registered' ) ) {
+				wp_register_script( 'maisblog-home-car', MAISBLOG_HOME_URL . 'assets/carrossel.js', [], self::versao( 'assets/carrossel.js' ), [ 'in_footer' => true, 'strategy' => 'defer' ] );
+			}
+			wp_enqueue_script( 'maisblog-home-car' );
+		} else {
+			$h .= '</div>';
+		}
+		return $h . '</section>';
 	}
 
 	private static function cartao_recente( int $id ): string {
@@ -369,7 +396,7 @@ final class Home {
 		$css = self::assets();
 		$cid = self::cidades();
 
-		$destaque = self::destaque_ids( 3 );
+		$destaque = self::destaque_ids( 5 );
 		$recentes = self::recentes_ids( $destaque, 6 );
 		$listas   = self::listas_ids( 3 );
 		[ $lat_titulo, $lat_ids, $lat_origem ] = self::lateral_ids();
@@ -401,15 +428,9 @@ final class Home {
 		}
 		$h .= '</ul></noscript></div></div>';
 
-		// Destaque.
+		// Destaque (carrossel).
 		if ( $destaque ) {
-			$h .= '<section class="mbh-dest" aria-labelledby="mbh-t-dest"><h2 class="mbh-sr" id="mbh-t-dest">' . esc_html__( 'Destaques', 'maisblog-home' ) . '</h2>';
-			$h .= self::cartao_destaque( $destaque[0], true, true );
-			$h .= '<div class="mbh-dp">';
-			foreach ( array_slice( $destaque, 1 ) as $id ) {
-				$h .= self::cartao_destaque( $id, false, false );
-			}
-			$h .= '</div></section>';
+			$h .= self::carrossel( $destaque );
 		}
 
 		$h .= '<div class="mbh-corpo"><div class="mbh-principal">';
