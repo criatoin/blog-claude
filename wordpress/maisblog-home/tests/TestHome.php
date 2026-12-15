@@ -90,7 +90,7 @@ final class TestHome extends WP_UnitTestCase {
 		$rec  = substr( $rec, 0, (int) strpos( $rec, '</section>' ) );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $dest, $a );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $rec, $b );
-		$this->assertCount( 5, $a[1] );
+		$this->assertCount( 6, $a[1] ); // 4 slides + 2 cards da direita
 		$this->assertCount( 6, $b[1] );
 		$this->assertSame( [], array_intersect( $a[1], $b[1] ) );
 		$this->assertCount( 6, array_unique( $b[1] ) );
@@ -102,18 +102,19 @@ final class TestHome extends WP_UnitTestCase {
 		$this->assertSame( get_permalink( $this->posts[7] ), $this->links( substr( $html, (int) strpos( $html, 'mbh-slide__titulo' ) ) )[0] );
 	}
 
-	public function test_carrossel_tem_5_slides_com_aria(): void {
+	public function test_carrossel_tem_4_slides_com_aria_e_2_cards_ao_lado(): void {
 		$html = do_shortcode( '[maisblog_home]' );
-		$this->assertSame( 5, preg_match_all( '/<li class="mbh-slide" role="group" aria-roledescription="slide"/', $html ) );
-		foreach ( [ '1 de 5', '2 de 5', '5 de 5' ] as $rot ) {
+		$this->assertSame( 4, preg_match_all( '/<li class="mbh-slide" role="group" aria-roledescription="slide"/', $html ) );
+		foreach ( [ '1 de 4', '2 de 4', '4 de 4' ] as $rot ) {
 			$this->assertStringContainsString( 'aria-label="' . $rot . '"', $html );
 		}
 		$this->assertStringContainsString( 'aria-roledescription="carrossel"', $html );
-		$this->assertSame( 5, preg_match_all( '/class="mbh-car__ponto" aria-label="Ir para o destaque \d"/', $html ) );
+		$this->assertSame( 4, preg_match_all( '/class="mbh-car__ponto" aria-label="Ir para o destaque \d"/', $html ) );
 		$this->assertStringContainsString( 'aria-label="Próximo destaque"', $html );
 		$this->assertStringContainsString( 'aria-label="Destaque anterior"', $html );
 		$this->assertStringContainsString( 'aria-label="Pausar a rotação dos destaques"', $html );
-		$this->assertStringNotContainsString( 'mbh-dm', $html, 'as notícias laterais saíram' );
+		$this->assertSame( 2, preg_match_all( '/<article class="mbh-dm">/', $html ), '2 cards na coluna da direita' );
+		$this->assertSame( 2, preg_match_all( '/<h3 class="mbh-dm__titulo">/', $html ) );
 	}
 
 	public function test_js_do_carrossel_so_carrega_com_o_carrossel(): void {
@@ -210,6 +211,10 @@ final class TestHome extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/<img[^>]+loading="eager"[^>]+fetchpriority="high"|<img[^>]+fetchpriority="high"[^>]+loading="eager"/', $html );
 		$this->assertSame( 1, substr_count( $html, 'fetchpriority="high"' ) );
 		$this->assertStringContainsString( 'srcset=', $html );
+		// Fundo desfocado: decorativo, sem alt, preguiçoso; a foto principal tem a classe de contain.
+		$this->assertMatchesRegularExpression( '/<img class="mbh-bg" src="[^"]+" alt="" aria-hidden="true" loading="lazy"/', $html );
+		$this->assertStringContainsString( 'class="mbh-fg ', $html );
+		$this->assertDoesNotMatchRegularExpression( '/class="mbh-bg"[^>]*fetchpriority/', $html );
 	}
 
 	public function test_rodape_tem_links_reais_e_credito_toin(): void {

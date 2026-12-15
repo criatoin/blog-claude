@@ -78,4 +78,19 @@
 			}
 		} );
 	}
+
+	// Miniaturas dos cards de post do Elementor: guarda a URL atual da imagem para o fundo desfocado (CSS).
+	var miniaturas = document.querySelectorAll( '.elementor-post__thumbnail img' );
+	Array.prototype.forEach.call( miniaturas, function ( img ) {
+		var marcar = function () {
+			var url = img.currentSrc || img.src;
+			if ( url ) {
+				img.parentNode.style.setProperty( '--mbh-bg', 'url("' + url.replace( /"/g, '%22' ) + '")' );
+			}
+		};
+		if ( img.complete && img.naturalWidth ) {
+			marcar();
+		}
+		img.addEventListener( 'load', marcar );
+	} );
 }() );

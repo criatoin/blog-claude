@@ -107,45 +107,42 @@
 .mbh a.mbh-cobre::after{content:"";position:absolute;inset:0;z-index:1}
 .mbh a.mbh-cobre:hover{color:var(--roxo)}
 
-/* Destaque: carrossel */
+/* Destaque: carrossel (foto em cima, texto embaixo) */
 .mbh-car{container-type:inline-size;min-width:0}
-.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave)}
-.mbh-car__trilho{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;border-radius:24px;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave);overflow:hidden}
+.mbh-car__trilho{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .mbh-car--js .mbh-car__trilho{scrollbar-width:none}
 .mbh-car--js .mbh-car__trilho::-webkit-scrollbar{display:none}
 .mbh-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column}
 .mbh-slide__foto{position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--lilas)}
 .mbh-slide__foto img,.mbh-slide__foto .mbh-sem-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.mbh-slide__corpo{display:flex;flex-direction:column;gap:10px;padding:20px 20px 28px;flex:1 1 auto}
-.mbh-slide__titulo{font-size:22px;line-height:1.2;font-weight:700;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.mbh-slide__resumo{font-size:15px;line-height:1.6;color:var(--cinza);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mbh-slide__corpo{display:flex;flex-direction:column;gap:8px;padding:16px 20px 22px;flex:1 1 auto}
+.mbh-slide__titulo{font-size:20px;line-height:1.2;font-weight:700;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.mbh-slide__resumo{font-size:15px;line-height:1.5;color:var(--cinza);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .mbh-slide__ler{font-weight:600;font-size:15px;color:var(--link)}
-.mbh-car__seta{position:absolute;z-index:3;top:calc(56.25cqw / 2 - 22px);width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#000;font:inherit;font-size:28px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;align-items:center;justify-content:center;display:none}
+.mbh-car__seta{position:absolute;z-index:3;top:calc(28.125cqw - 22px);width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#000;font:inherit;font-size:28px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;align-items:center;justify-content:center;display:none}
 .mbh-car--js .mbh-car__seta{display:inline-flex}
 .mbh-car__seta[hidden]{display:none}
 .mbh-car__seta:hover{background:var(--lima)}
 .mbh-car__seta--ant{left:10px}
 .mbh-car__seta--prox{right:10px}
-.mbh-car__ctl{display:flex;justify-content:center;align-items:center;gap:4px;margin-top:10px}
+/* pontos e pausa sobre a foto, na base dela */
+.mbh-car__ctl{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:calc(56.25cqw - 50px);display:flex;align-items:center;gap:0;padding:0 6px;border-radius:999px;background:rgba(0,0,0,.5)}
 .mbh-car__ctl[hidden]{display:none}
-.mbh-car__pausa{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:#000;font:inherit;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.mbh-car__pausa:hover{background:var(--rosa-claro)}
+.mbh-car__pausa{width:40px;height:44px;border:0;border-radius:50%;background:transparent;color:#fff;font:inherit;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .mbh-car__pausa[hidden]{display:none}
 .mbh-car__pontos{display:flex;align-items:center}
-.mbh-car__ponto{position:relative;width:32px;height:44px;padding:0;border:0;background:none;cursor:pointer}
-.mbh-car__ponto::before{content:"";position:absolute;top:50%;left:50%;width:10px;height:10px;border-radius:999px;background:#B9B3C2;transform:translate(-50%,-50%);transition:width .2s,background-color .2s}
-.mbh-car__ponto[aria-current="true"]::before{width:26px;background:var(--rosa)}
+.mbh-car__ponto{position:relative;width:28px;height:44px;padding:0;border:0;background:none;cursor:pointer}
+.mbh-car__ponto::before{content:"";position:absolute;top:50%;left:50%;width:9px;height:9px;border-radius:999px;background:rgba(255,255,255,.7);transform:translate(-50%,-50%);transition:width .2s,background-color .2s}
+.mbh-car__ponto[aria-current="true"]::before{width:24px;background:var(--rosa)}
 @media (min-width:768px){
- .mbh-slide{display:grid;grid-template-columns:58% minmax(0,1fr)}
- .mbh-slide__foto{aspect-ratio:auto;align-self:stretch}
- .mbh-slide__foto::before{content:"";display:block;padding-top:62.5%}
- .mbh-slide__corpo{justify-content:center;padding:24px 56px 24px 32px}
- .mbh-slide__titulo{font-size:26px}
- .mbh-car__seta{top:calc(50% - 22px)}
-}
-@media (min-width:1024px){
- .mbh-slide__corpo{padding:28px 64px 28px 40px;gap:12px}
- .mbh-slide__titulo{font-size:32px}
+ .mbh-slide__foto{aspect-ratio:2/1}
+ .mbh-slide__corpo{padding:14px 28px 18px;gap:6px}
+ .mbh-slide__titulo{font-size:clamp(20px,3cqw,24px);-webkit-line-clamp:3}
+ .mbh-slide__resumo{-webkit-line-clamp:1}
+ .mbh-slide__ler{display:none}
+ .mbh-car__seta{top:calc(25cqw - 22px)}
+ .mbh-car__ctl{top:calc(50cqw - 50px)}
 }
 @media (prefers-reduced-motion:reduce){.mbh-car__trilho{scroll-behavior:auto}}
 
@@ -280,11 +277,28 @@
 /* titulo do slide: preto; roxo so em hover/foco do link */
 .mbh .mbh-slide__titulo a.mbh-cobre{color:#000}
 .mbh .mbh-slide__titulo a.mbh-cobre:hover,.mbh .mbh-slide__titulo a.mbh-cobre:focus-visible{color:var(--roxo)}
-/* tablet: fonte menor (titulos de ~90 caracteres cabem inteiros em 4 linhas); o line-clamp fica so como seguranca */
-@media (min-width:768px) and (max-width:1023px){
- .mbh-slide{grid-template-columns:50% minmax(0,1fr)}
- .mbh-slide__titulo{font-size:clamp(17px,2.4vw,20px)}
-}
-@media (min-width:1024px) and (max-width:1279px){
- .mbh-slide__titulo{font-size:clamp(20px,2vw,24px)}
+/* Fotos inteiras (sem corte): foto em contain sobre a mesma imagem ampliada e desfocada */
+.mbh .mbh-img .mbh-fg,.mbh .mbh-slide__foto .mbh-fg{position:relative;z-index:1;object-fit:contain}
+.mbh .mbh-slide__foto .mbh-fg{position:absolute}
+.mbh .mbh-img .mbh-bg,.mbh .mbh-slide__foto .mbh-bg{position:absolute;inset:-12%;width:124%;height:124%;max-width:none;object-fit:cover;filter:blur(26px) brightness(.8);z-index:0;pointer-events:none}
+
+/* Cards de post do Elementor (arquivos de categoria/tag/busca, template 222): o JS (home.js) grava --mbh-bg com a URL da miniatura */
+.elementor-posts .elementor-post__thumbnail{background-color:#F1EFF4}
+.elementor-posts .elementor-post__thumbnail::before{content:"";position:absolute;inset:-24px;background:var(--mbh-bg,none) center/cover no-repeat;filter:blur(26px) brightness(.8);z-index:0}
+.elementor-posts .elementor-post__thumbnail img{position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;max-width:none!important;object-fit:contain!important;transform:none!important;z-index:1}
+
+/* Destaque: carrossel (2fr) + 2 cards (1fr) */
+.mbh-dest{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.mbh-dp{display:grid;gap:20px;grid-template-columns:minmax(0,1fr);min-width:0}
+.mbh-dm{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--suave);border-radius:24px;overflow:hidden}
+.mbh-dm__corpo{display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px}
+.mbh-dm__titulo{font-size:18px;line-height:1.3;font-weight:600}
+@media (min-width:560px){.mbh-dp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:768px){.mbh-dest,.mbh-dp{gap:24px}}
+@media (min-width:1024px){
+ .mbh-dest{grid-template-columns:2fr 1fr;align-items:stretch}
+ .mbh-dp{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ .mbh-dm .mbh-img{flex:1 1 0;min-height:0;aspect-ratio:auto}
+ .mbh .mbh-dm .mbh-img .mbh-fg{position:absolute;inset:0}
+ .mbh-dm__corpo{padding:10px 16px 14px;gap:6px}
 }

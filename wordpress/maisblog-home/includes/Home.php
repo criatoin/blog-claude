@@ -234,7 +234,7 @@ final class Home {
 	// --- Consultas ------------------------------------------------------------
 
 	/** @return int[] IDs: fixos (sticky) primeiro, depois os mais recentes. */
-	private static function destaque_ids( int $n = 5 ): array {
+	private static function destaque_ids( int $n = 6 ): array {
 		$ids    = [];
 		$sticky = array_map( 'intval', (array) get_option( 'sticky_posts', [] ) );
 		if ( $sticky ) {
@@ -318,7 +318,7 @@ final class Home {
 	}
 
 	private static function imagem( int $id, string $tamanho, string $sizes, bool $primeira = false ): string {
-		$attr = [ 'sizes' => $sizes, 'decoding' => 'async', 'alt' => get_the_title( $id ) ];
+		$attr = [ 'sizes' => $sizes, 'decoding' => 'async', 'alt' => get_the_title( $id ), 'class' => 'mbh-fg' ];
 		if ( $primeira ) {
 			$attr['loading']       = 'eager';
 			$attr['fetchpriority'] = 'high';
@@ -326,13 +326,20 @@ final class Home {
 			$attr['loading'] = 'lazy';
 		}
 		$img = has_post_thumbnail( $id ) ? get_the_post_thumbnail( $id, $tamanho, $attr ) : '';
-		return '' !== $img ? $img : '<span class="mbh-sem-foto" aria-hidden="true"></span>';
+		if ( '' === $img ) {
+			return '<span class="mbh-sem-foto" aria-hidden="true"></span>';
+		}
+		// Foto inteira (contain) sobre a MESMA imagem ampliada e desfocada: o quadro fica cheio e nada é cortado.
+		// Fundo decorativo: menor variante (300 px), preguiçoso, sem texto alternativo.
+		$mini = wp_get_attachment_image_url( (int) get_post_thumbnail_id( $id ), 'medium' );
+		$fundo = $mini ? '<img class="mbh-bg" src="' . esc_url( $mini ) . '" alt="" aria-hidden="true" loading="lazy" decoding="async" width="300" height="169">' : '';
+		return $fundo . $img;
 	}
 
 	private static function slide_destaque( int $id, int $pos, int $total ): string {
 		$link = esc_url( (string) get_permalink( $id ) );
 		return '<li class="mbh-slide" role="group" aria-roledescription="slide" aria-label="' . esc_attr( sprintf( /* translators: 1: posição, 2: total */ __( '%1$d de %2$d', 'maisblog-home' ), $pos, $total ) ) . '">'
-			. '<div class="mbh-slide__foto">' . self::imagem( $id, 'large', '(min-width: 768px) 58vw, 100vw', 1 === $pos ) . '</div>'
+			. '<div class="mbh-slide__foto">' . self::imagem( $id, 'large', '(min-width: 1280px) 811px, (min-width: 1024px) 64vw, 100vw', 1 === $pos ) . '</div>'
 			. '<div class="mbh-slide__corpo"><p class="mbh-meta">' . self::selo( $id ) . self::meta_linha( $id ) . '</p>'
 			. '<h3 class="mbh-slide__titulo"><a class="mbh-cobre" href="' . $link . '">' . esc_html( get_the_title( $id ) ) . '</a></h3>'
 			. '<p class="mbh-slide__resumo">' . esc_html( wp_trim_words( wp_strip_all_tags( (string) get_the_excerpt( $id ) ), 28 ) ) . '</p>'
@@ -349,13 +356,13 @@ final class Home {
 		$h .= '</ul>';
 		if ( $n > 1 ) {
 			$h .= '<button type="button" class="mbh-car__seta mbh-car__seta--ant" aria-label="' . esc_attr__( 'Destaque anterior', 'maisblog-home' ) . '" hidden>&#8249;</button>'
-				. '<button type="button" class="mbh-car__seta mbh-car__seta--prox" aria-label="' . esc_attr__( 'Próximo destaque', 'maisblog-home' ) . '" hidden>&#8250;</button></div>'
+				. '<button type="button" class="mbh-car__seta mbh-car__seta--prox" aria-label="' . esc_attr__( 'Próximo destaque', 'maisblog-home' ) . '" hidden>&#8250;</button>'
 				. '<div class="mbh-car__ctl" hidden><button type="button" class="mbh-car__pausa" aria-label="' . esc_attr__( 'Pausar a rotação dos destaques', 'maisblog-home' ) . '"><span aria-hidden="true">&#10074;&#10074;</span></button><div class="mbh-car__pontos">';
 			for ( $k = 1; $k <= $n; $k++ ) {
 				/* translators: %d: número do destaque */
 				$h .= '<button type="button" class="mbh-car__ponto" aria-label="' . esc_attr( sprintf( __( 'Ir para o destaque %d', 'maisblog-home' ), $k ) ) . '"' . ( 1 === $k ? ' aria-current="true"' : '' ) . '></button>';
 			}
-			$h .= '</div></div>';
+			$h .= '</div></div></div>';
 			if ( ! wp_script_is( 'maisblog-home-car', 'registered' ) ) {
 				wp_register_script( 'maisblog-home-car', MAISBLOG_HOME_URL . 'assets/carrossel.js', [], self::versao( 'assets/carrossel.js' ), [ 'in_footer' => true, 'strategy' => 'defer' ] );
 			}
@@ -364,6 +371,13 @@ final class Home {
 			$h .= '</div>';
 		}
 		return $h . '</section>';
+	}
+
+	/** Card da coluna da direita do destaque: foto em cima, selo e título H3 embaixo. */
+	private static function cartao_lateral( int $id ): string {
+		return '<article class="mbh-dm"><div class="mbh-img mbh-img--16x9">' . self::imagem( $id, 'medium_large', '(min-width: 1024px) 28vw, (min-width: 560px) 50vw, 100vw' ) . '</div>'
+			. '<div class="mbh-dm__corpo"><p class="mbh-meta">' . self::selo( $id ) . '</p>'
+			. '<h3 class="mbh-dm__titulo"><a class="mbh-cobre" href="' . esc_url( (string) get_permalink( $id ) ) . '">' . esc_html( get_the_title( $id ) ) . '</a></h3></div></article>';
 	}
 
 	private static function cartao_recente( int $id ): string {
@@ -396,7 +410,7 @@ final class Home {
 		$css = self::assets();
 		$cid = self::cidades();
 
-		$destaque = self::destaque_ids( 5 );
+		$destaque = self::destaque_ids( 6 );
 		$recentes = self::recentes_ids( $destaque, 6 );
 		$listas   = self::listas_ids( 3 );
 		[ $lat_titulo, $lat_ids, $lat_origem ] = self::lateral_ids();
@@ -430,7 +444,16 @@ final class Home {
 
 		// Destaque (carrossel).
 		if ( $destaque ) {
-			$h .= self::carrossel( $destaque );
+			$h .= '<div class="mbh-dest">' . self::carrossel( array_slice( $destaque, 0, 4 ) );
+			$lado = array_slice( $destaque, 4, 2 );
+			if ( $lado ) {
+				$h .= '<div class="mbh-dp">';
+				foreach ( $lado as $id ) {
+					$h .= self::cartao_lateral( $id );
+				}
+				$h .= '</div>';
+			}
+			$h .= '</div>';
 		}
 
 		$h .= '<div class="mbh-corpo"><div class="mbh-principal">';
