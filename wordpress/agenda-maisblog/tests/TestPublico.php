@@ -411,6 +411,44 @@ class TestPublico extends AgendaTestCase {
 		$this->assertSame( 'x.php', Publico::template( 'x.php' ) );
 	}
 
+	/** Renderiza o template do plugin (como o WordPress faria) e devolve o HTML da página. */
+	private function pagina( string $template ): string {
+		ob_start();
+		include AGENDA_MAISBLOG_DIR . 'templates/' . $template;
+		return (string) ob_get_clean();
+	}
+
+	public function test_rodape_toin_no_fim_da_lista_e_do_evento_com_o_plugin_de_banners(): void {
+		add_shortcode(
+			'maisblog_banner',
+			static fn( $a ) => '<aside id="stub-banner" data-slot="' . esc_attr( $a['slot'] ?? '' ) . '" data-grupo="' . esc_attr( $a['grupo'] ?? '' ) . '" data-formato="' . esc_attr( $a['formato'] ?? '' ) . '"></aside>'
+		);
+		$this->go_to( '/agenda/' );
+		$lista = $this->pagina( 'agenda.php' );
+		$this->assertStringContainsString( '<div class="agenda__anuncio"><aside id="stub-banner" data-slot="agenda" data-grupo="toin" data-formato="rodape"></aside></div>', $lista );
+		$this->assertLessThan( strpos( $lista, '</main>' ), strpos( $lista, 'agenda__anuncio' ), 'dentro do main, no fim' );
+		$this->assertGreaterThan( strpos( $lista, 'agenda__titulo' ), strpos( $lista, 'agenda__anuncio' ), 'depois do conteúdo' );
+
+		$id = Fabrica::evento();
+		$this->go_to( get_permalink( $id ) );
+		$evento = $this->pagina( 'evento.php' );
+		$this->assertStringContainsString( 'agenda__anuncio', $evento );
+		$this->assertLessThan( strpos( $evento, '</main>' ), strpos( $evento, 'agenda__anuncio' ) );
+		remove_shortcode( 'maisblog_banner' );
+	}
+
+	public function test_sem_o_plugin_de_banners_a_agenda_nao_imprime_rodape_nem_quebra(): void {
+		remove_shortcode( 'maisblog_banner' );
+		$this->go_to( '/agenda/' );
+		$this->assertStringNotContainsString( 'agenda__anuncio', $this->pagina( 'agenda.php' ) );
+	}
+
+	public function test_paginas_de_envio_e_divulgar_nao_tem_rodape_toin(): void {
+		foreach ( [ 'comunidade.php', 'divulgar.php', 'local.php' ] as $t ) {
+			$this->assertStringNotContainsString( 'maisblog_banner', (string) file_get_contents( AGENDA_MAISBLOG_DIR . 'templates/' . $t ), $t );
+		}
+	}
+
 	// --- Rodada de correções 1 ---------------------------------------------
 
 	private function como_admin( callable $fn ) {

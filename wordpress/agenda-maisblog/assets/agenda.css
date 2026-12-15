@@ -526,3 +526,5 @@ body.agenda-sem-rolagem { overflow: hidden; }
 	.agenda__seta { top: 28%; top: calc((100cqw - 40px) * 3 / 32 - 22px); }
 }
 @media (prefers-reduced-motion: reduce) { .agenda__trilho { scroll-behavior: auto; } .agenda .agenda__cc, .agenda__cc-capa img { transition: none; } }
+/* 0.3.22: rodapé TOIN discreto no fim da lista e do evento (plugin +blog Banners). */
+.agenda__anuncio { margin: var(--agenda-esp-5) auto var(--agenda-esp-3); max-width: 980px; }

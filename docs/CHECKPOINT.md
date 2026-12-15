@@ -172,3 +172,9 @@
 
 ## 15/12/2026 — 0.3.21: setas do carrossel fora dos cards
 - **Plugin 0.3.21 em produção** (Novamira, SHA-1 conferido, LiteSpeed purgado). No computador (>=1025px) o `.agenda__carrossel` reserva 56px de cada lado (padding) para as setas, que ficam fora do trilho (left/right 0) e centradas na altura da imagem 16:9 (`container-type: inline-size` + `cqw`; fallback top 28%). A seta esquerda não cobre mais o selo de data. Abaixo de 1025px nada muda. Só `assets/agenda.css` e a versão. Backup: `/home/u670065603/backups-agenda/plugin-0.3.20-pre0321-20261215-154417/`.
+
+## 15/12/2026 — Banners fase 2: no ar (plugin `maisblog-banners` 1.0.0 + agenda 0.3.22)
+- **Plugin novo** `wordpress/maisblog-banners/` (shortcode `[maisblog_banner slot grupo formato]`, 6 campanhas x 3 formatos, sorteio no navegador, CSS escopado em `.mb-ban`, zoom por faixa de largura). Gerador em `tools/build.py` (`python tools/build.py` refaz `templates/` e `assets/css/banners.css`). Testes: `npx @wordpress/env run tests-cli --env-cwd=wp-content/plugins/maisblog-banners vendor/bin/phpunit` (19 testes; wp-env próprio nas portas 8890/8891).
+- **Elementor:** home 229 (só `home-meio` toin e `home-lateral` blog; topo e fim removidos a pedido do dono, home será redesenhada), post 51 (`post-faixa` toin, `post-lateral` blog), arquivo 222 (`arquivo-faixa` toin, `arquivo-lateral` blog). Backups em `docs/backup-elementor-<id>-2026-12-15.json` e `/home/u670065603/backups-banners/20261215-211259/`.
+- **Agenda 0.3.22:** rodapé TOIN (`slot="agenda"`, rodape) no fim da lista e do evento; fora de enviar/login/como divulgar. Suíte: 1064 testes verdes.
+- Template Elementor 666 ("Arquivo Post", seção salva sem condições) ainda cita as GIFs; não é global, não foi mexido.
