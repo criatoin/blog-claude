@@ -1,0 +1,64 @@
+@font-face{font-family:Poppins;font-weight:500;font-display:swap;src:url(fonts/Poppins-Medium.ttf) format("truetype")}
+@font-face{font-family:Poppins;font-weight:600;font-display:swap;src:url(fonts/Poppins-SemiBold.ttf) format("truetype")}
+@font-face{font-family:Poppins;font-weight:700;font-display:swap;src:url(fonts/Poppins-Bold.ttf) format("truetype")}
+@font-face{font-family:Poppins;font-weight:800;font-display:swap;src:url(fonts/Poppins-ExtraBold.ttf) format("truetype")}
+/* ===== BASE dos banners storyboard — rodada 2 (prefixo sb) ===== */
+.sb{--ye:#FFC533;--pu:#6010C6;--bk:#121014;--T:15s;--torn:polygon(0 9%,4% 0,9% 10%,15% 2%,22% 9%,30% 1%,38% 8%,46% 0,55% 9%,63% 2%,71% 10%,79% 1%,88% 8%,95% 0,100% 8%,100% 91%,96% 100%,89% 92%,81% 100%,73% 91%,64% 100%,56% 92%,47% 100%,38% 91%,29% 100%,20% 92%,11% 100%,5% 91%,0 98%);
+ container-type:inline-size;position:relative;width:100%;max-width:980px;padding-top:var(--over,38px);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff}
+.sb *,.sb *::before,.sb *::after{box-sizing:border-box;margin:0}
+.f-lateral{width:370px;max-width:100%;--over:36px}
+.f-rodape{--over:30px}
+/* .in não corta em cima (a Molinha sai pela borda); o resto fica dentro de .under */
+.in{position:relative;display:block;height:var(--H);color:inherit;text-decoration:none;isolation:isolate;clip-path:inset(-120px 0 0 0 round 0 0 14px 14px)}
+.in:focus-visible{outline:3px solid #fff;outline-offset:-7px;box-shadow:inset 0 0 0 2px #171717}
+.under{position:absolute;inset:0;overflow:hidden;border-radius:14px;z-index:0}
+.in::before,.in::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:14px}
+.p{position:absolute;left:var(--x);top:var(--y,auto);bottom:var(--b,auto);width:var(--w);height:var(--h,auto);rotate:var(--r,0deg)}
+.p svg,.p>img{display:block;width:100%;height:auto}
+.mol{z-index:2}
+@container (max-width:959px){
+ .f-largo .in,.f-rodape .in{height:var(--Hc)}
+ .f-largo .p,.f-rodape .p{left:var(--cx);top:var(--cy,auto);bottom:var(--cb,auto);width:var(--cw);height:var(--ch,auto);rotate:var(--cr,0deg)}
+ .f-largo .tx,.f-rodape .tx{--fs:var(--cfs);--afs:var(--cafs,16px)}
+ .f-largo .hc,.f-rodape .hc{display:none}
+}
+.tx{--fs:var(--wfs);--afs:var(--wafs,15px);display:grid;font-size:var(--fs)}
+.m{grid-area:1/1;min-width:0}
+.h{display:block;font-weight:800;line-height:1.16;letter-spacing:-.012em;font-size:var(--fs)}
+.ap{display:block;font-weight:500;font-size:var(--afs,15px);line-height:1.4;margin-top:8px}
+.tw{display:inline-block;filter:drop-shadow(3px 4px 0 rgba(0,0,0,.42));vertical-align:baseline}
+.tarja{display:inline-block;background:var(--ye);color:#111;padding:.06em .5em .1em;clip-path:var(--torn);font-weight:800;line-height:1.15;rotate:var(--tr,-1.5deg)}
+.pub{position:absolute;top:8px;right:10px;font:600 10px/1 Poppins,sans-serif;color:#fff;background:#2b2730;padding:4px 7px;border-radius:3px;z-index:3}
+.cta{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;font-weight:800;font-size:16px;line-height:1.1;border-radius:10px;white-space:nowrap;text-align:center}
+.f-lateral .cta{padding:0 16px}
+/* ---------- entradas (uma vez) ---------- */
+@keyframes pop{from{opacity:0;scale:.55}65%{scale:1.07}to{opacity:1;scale:1}}
+@keyframes drop{from{opacity:0;translate:0 -18px}to{opacity:1;translate:0 0}}
+@keyframes rise{from{opacity:0;translate:0 18px}to{opacity:1;translate:0 0}}
+@keyframes strip{from{scale:0 1}to{scale:1 1}}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.an-pop{animation:pop .45s cubic-bezier(.2,1,.4,1) var(--d,0s) both}
+.an-drop{animation:drop .35s ease-out var(--d,0s) both}
+.an-rise{animation:rise .4s ease-out var(--d,0s) both}
+.an-strip{transform-origin:0 50%;animation:strip .32s cubic-bezier(.3,.9,.3,1) var(--d,0s) both}
+.an-fade{animation:fadein .25s ease-out var(--d,0s) both}
+/* ---------- CICLO de 9 s: duas mensagens se alternam, sempre uma legível ---------- */
+/* troca sem sobreposicao: a frase atual sai (fade+slide 0,35 s), depois a nova entra (0,35 s); CTA e selos ficam fixos */
+@keyframes mA{0%,45%{opacity:1;translate:0 0}47.3%{opacity:0;translate:-16px 0}47.31%,97.3%{opacity:0;translate:16px 0}99.6%,100%{opacity:1;translate:0 0}}
+@keyframes mB{0%,47.3%{opacity:0;translate:16px 0}49.6%,95%{opacity:1;translate:0 0}97.3%{opacity:0;translate:-16px 0}97.31%,100%{opacity:0;translate:16px 0}}
+.mA{animation:mA var(--T) linear infinite}
+.mB{animation:mB var(--T) linear infinite}
+/* CTA dá um pulo duas vezes por ciclo */
+@keyframes ctap{0%,8%,12%,52%,56%,100%{scale:1;rotate:0deg}10%{scale:1.09;rotate:-2deg}54%{scale:1.09;rotate:2deg}}
+.cta,.ticket{animation:ctap var(--T) ease-in-out infinite}
+/* rodízio de fotos: 3 imagens por quadro, 5 s cada */
+@keyframes ph3{0%{opacity:0}4%,33%{opacity:1}37%,100%{opacity:0}}
+.ph{aspect-ratio:16/9}
+.ph img,.ring img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;animation:ph3 var(--T) linear infinite;animation-delay:calc(var(--k)*5s + var(--o,0s));animation-fill-mode:both}
+.ph img:first-of-type,.ring img:first-of-type{opacity:1}
+@keyframes bob{0%,100%{translate:0 0}50%{translate:0 -4px}}
+.mol>svg{animation:bob 4.8s ease-in-out 2.6s infinite}
+@media (prefers-reduced-motion:reduce){
+ .sb *,.sb *::before,.sb *::after{animation:none!important}
+ .mB{opacity:0}.ph img,.ring img{opacity:0}.ph img:first-of-type,.ring img:first-of-type{opacity:1}
+}

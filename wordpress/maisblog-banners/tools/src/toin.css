@@ -1,0 +1,61 @@
+/* ===== TOIN: grafite texturizado, tarjas amarelas, recortes roxos ===== */
+.sb-toin .in{background:var(--bk)}
+.sb-toin .in::before{background:
+ url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+ radial-gradient(90% 120% at 12% 100%,rgba(96,16,198,.34),transparent 60%),
+ linear-gradient(165deg,#1f1a27,#0e0c11 70%)}
+.sb-toin .in::after{background:radial-gradient(rgba(255,197,51,.2) 1.4px,transparent 1.9px) 0 0/11px 11px;
+ -webkit-mask-image:linear-gradient(205deg,#000 0,transparent 48%);mask-image:linear-gradient(205deg,#000 0,transparent 48%)}
+.sb-toin .tx{color:#fff}
+.sb-toin .ap{color:#e8e2ef}
+.sb-toin .cta{background:var(--ye);color:#111;box-shadow:4px 4px 0 var(--pu)}
+.sb-toin .logo img{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+/* recorte de papel roxo com borda amarela */
+.blob{background:var(--ye);clip-path:polygon(4% 7%,22% 0,41% 5%,63% 1%,85% 6%,100% 3%,97% 28%,100% 52%,96% 78%,99% 100%,70% 95%,45% 100%,20% 94%,0 99%,3% 70%,0 44%,5% 22%);filter:none}
+.blob::before{content:"";position:absolute;inset:7px;background:radial-gradient(rgba(255,255,255,.1) 1.3px,transparent 1.8px) 0 0/9px 9px,linear-gradient(150deg,#7a2be0,#5509ad);clip-path:polygon(4% 8%,22% 2%,41% 7%,63% 3%,85% 8%,99% 5%,96% 28%,99% 52%,95% 78%,98% 97%,70% 93%,45% 97%,20% 92%,1% 97%,4% 70%,1% 44%,6% 22%)}
+.wrap-blob{filter:drop-shadow(0 8px 10px rgba(0,0,0,.45))}
+.mol svg{filter:drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 7px 8px rgba(0,0,0,.5))}
+.obj svg{filter:drop-shadow(0 6px 6px rgba(0,0,0,.5))}
+.stamp{display:inline-block;background:#C81F1F;color:#fff;font-weight:800;font-size:13px;line-height:1;letter-spacing:.08em;padding:7px 12px 6px;white-space:nowrap;
+ clip-path:polygon(0 12%,3% 0,97% 0,100% 14%,98% 50%,100% 86%,97% 100%,3% 100%,0 88%,2% 50%);box-shadow:none}
+.wrap-stamp{filter:drop-shadow(2px 3px 0 rgba(0,0,0,.5))}
+/* janela com checklist */
+.win{background:#f5f2fa;color:#171717;border:3px solid #171717;border-radius:10px;overflow:hidden;box-shadow:6px 7px 0 rgba(0,0,0,.5)}
+.win .wb{display:flex;gap:5px;align-items:center;height:24px;padding:0 9px;background:var(--pu)}
+.win .wb i{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.9}
+.win ul{list-style:none;padding:8px 12px 9px;display:grid;gap:5px}
+.win li{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;line-height:1.2;position:relative}
+.win li::before{content:"";flex:none;width:19px;height:19px;border:2.5px solid #171717;border-radius:5px;background:#fff}
+.win li::after{content:"";position:absolute;left:0;top:50%;margin-top:-9.5px;width:19px;height:19px;border:2.5px solid #171717;border-radius:5px;
+ background:var(--ye) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4.5 10.5l3.6 3.6L15.5 6' fill='none' stroke='%23171717' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/80% no-repeat;
+ animation:tickc var(--T) ease-out var(--d,0s) infinite both}
+@container (max-width:959px){
+ .f-largo .win li,.f-rodape .win li{font-size:16px}
+}
+
+@keyframes tickc{0%,1%{scale:0}4%{scale:1.2}6%,88%{scale:1}92%,100%{scale:0}}
+@keyframes lamp{0%,2%{fill:#cdc8d6}6%,94%{fill:#FFE27A}98%,100%{fill:#cdc8d6}}
+@keyframes glow{0%,2%{opacity:0}6%,94%{opacity:1}98%,100%{opacity:0}}
+@keyframes flash{0%,3%{scale:1}5%{scale:1.14}8%,50%{scale:1}52%{scale:1.1}55%,100%{scale:1}}
+.ray,.glow{animation:glow var(--T) ease-out infinite both}
+.bulb{animation:lamp var(--T) ease-out infinite both}
+.obj-lamp svg{transform-origin:50% 45%;animation:flash var(--T) ease-in-out infinite}
+.shd{animation:drop .4s cubic-bezier(.3,1.3,.5,1) var(--d,0s) both}
+@keyframes arcs{0%,2%{opacity:0}5%,40%{opacity:1}44%,52%{opacity:0}55%,90%{opacity:1}94%,100%{opacity:0}}
+.arc{animation:arcs var(--T) linear infinite;animation-delay:calc(var(--i)*.12s)}
+/* gestos da Molinha (SVG, origem do giro no ombro) */
+@keyframes wave{0%,3%{rotate:0deg}6%{rotate:-16deg}9%{rotate:8deg}12%{rotate:-16deg}15%,52%{rotate:0deg}55%{rotate:-14deg}58%{rotate:8deg}61%{rotate:-14deg}64%,100%{rotate:0deg}}
+@keyframes vib{0%,2%{rotate:0deg}3%{rotate:-2.4deg}4%{rotate:2.4deg}5%{rotate:-2.4deg}6%{rotate:2.4deg}7%{rotate:-2.4deg}8%,14%{rotate:0deg}15%{rotate:-2deg}16%{rotate:2deg}17%{rotate:-2deg}18%{rotate:2deg}19%,40%{rotate:0deg}41%{rotate:-2.4deg}42%{rotate:2.4deg}43%{rotate:-2.4deg}44%{rotate:2.4deg}45%{rotate:-2.4deg}46%,100%{rotate:0deg}}
+@keyframes tap{0%,18%{translate:0 0}20%{translate:0 -4px}22%{translate:0 0}24%{translate:0 -4px}26%,70%{translate:0 0}72%{translate:0 -4px}74%{translate:0 0}76%{translate:0 -4px}78%,100%{translate:0 0}}
+@keyframes adj{0%,28%{translate:0 0}31%{translate:0 -5px}34%,80%{translate:0 0}83%{translate:0 -5px}86%,100%{translate:0 0}}
+@keyframes point{0%,8%{rotate:0deg}12%{rotate:-9deg}16%{rotate:2deg}20%,50%{rotate:0deg}54%{rotate:-9deg}58%{rotate:2deg}62%,100%{rotate:0deg}}
+.g-wave{animation:wave var(--T) ease-in-out infinite}
+.g-vib{animation:vib var(--T) linear infinite}
+.g-tap{animation:tap var(--T) ease-in-out infinite}
+.g-gl{animation:adj var(--T) ease-in-out infinite}
+.g-point{animation:point var(--T) ease-in-out infinite}
+.tx-fix{}
+
+.tws .tw{display:block;width:fit-content;margin-bottom:7px}
+
+.assin{font:600 12.5px/1 Poppins,sans-serif;color:#FFC533;white-space:nowrap;letter-spacing:.02em}

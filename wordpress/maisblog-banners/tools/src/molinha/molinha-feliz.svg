@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="900" height="1200" viewBox="0 0 300 400" role="img" aria-labelledby="title desc">
+  <title id="title">Molinha TOIN — Feliz</title>
+  <desc id="desc">Personagem Molinha amarela da TOIN, expressão feliz, em vetor editável.</desc>
+  <defs>
+    <linearGradient id="amarelo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD33F"/><stop offset="1" stop-color="#FFC21A"/>
+    </linearGradient>
+  </defs>
+  <g id="personagem">
+    
+  <path id="corpo-contorno" d="M 78,111 L 259,87 L 119,169 L 255,224 L 87,285 L 255,350" fill="none" stroke="#171717" stroke-width="69"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="corpo-amarelo" d="M 78,111 L 259,87 L 119,169 L 255,224 L 87,285 L 255,350" fill="none" stroke="url(#amarelo)" stroke-width="56"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+    <g id="rosto"><path d="M91 39 Q112 16 137 34 M174 34 Q198 13 220 38" fill="none" stroke="#171717" stroke-width="4" stroke-linecap="round"/>
+      <ellipse cx="124" cy="93" rx="24" ry="34" fill="#fff" stroke="#171717" stroke-width="5"/>
+      <ellipse cx="129" cy="95" rx="8.16" ry="16.32" fill="#111"/>
+      <circle cx="132" cy="87" r="5" fill="#fff"/>
+    
+      <ellipse cx="190" cy="93" rx="24" ry="34" fill="#fff" stroke="#171717" stroke-width="5"/>
+      <ellipse cx="195" cy="95" rx="8.16" ry="16.32" fill="#111"/>
+      <circle cx="198" cy="87" r="5" fill="#fff"/>
+    <path d="M140 143 Q158 162 180 143" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/></g>
+  </g>
+</svg>
