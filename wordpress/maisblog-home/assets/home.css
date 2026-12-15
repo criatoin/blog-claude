@@ -276,3 +276,15 @@
 .mbh .mbh-btn:hover{background:var(--lima);color:#000}
 @media (min-width:768px){.mbh-explorar__chips{scroll-snap-type:none}}
 @media (min-width:768px) and (max-width:1279px){.mbh .mbh-chip{padding:0 14px}}
+
+/* titulo do slide: preto; roxo so em hover/foco do link */
+.mbh .mbh-slide__titulo a.mbh-cobre{color:#000}
+.mbh .mbh-slide__titulo a.mbh-cobre:hover,.mbh .mbh-slide__titulo a.mbh-cobre:focus-visible{color:var(--roxo)}
+/* tablet: fonte menor (titulos de ~90 caracteres cabem inteiros em 4 linhas); o line-clamp fica so como seguranca */
+@media (min-width:768px) and (max-width:1023px){
+ .mbh-slide{grid-template-columns:50% minmax(0,1fr)}
+ .mbh-slide__titulo{font-size:clamp(17px,2.4vw,20px)}
+}
+@media (min-width:1024px) and (max-width:1279px){
+ .mbh-slide__titulo{font-size:clamp(20px,2vw,24px)}
+}

@@ -401,7 +401,7 @@ final class Home {
 		$listas   = self::listas_ids( 3 );
 		[ $lat_titulo, $lat_ids, $lat_origem ] = self::lateral_ids();
 
-		$h  = '<main class="mbh mbh-home" id="mbh-home"><div class="mbh-w">';
+		$h  = '<div class="mbh mbh-home" id="mbh-home"><div class="mbh-w">';
 		$h .= '<h1 class="mbh-sr">' . esc_html( self::H1 ) . '</h1>';
 
 		// Explorar.
@@ -507,7 +507,7 @@ final class Home {
 		foreach ( self::redes() as $r ) {
 			$h .= '<li><a href="' . esc_url( $r[1] ) . '" aria-label="' . esc_attr( $r[0] ) . '"' . ( 0 === strpos( $r[1], 'http' ) ? ' target="_blank" rel="noopener"' : '' ) . '>' . self::icone( $r[2] ) . '</a></li>';
 		}
-		$h .= '</ul></section></aside></div></div></main>';
+		$h .= '</ul></section></aside></div></div></div>';
 		return $css . $h;
 	}
 
