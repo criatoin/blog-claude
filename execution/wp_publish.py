@@ -251,6 +251,42 @@ def recent_posts(days: int = 60) -> list[dict]:
     return posts
 
 
+def posts_com_conteudo(days: int = 75) -> list[dict]:
+    """
+    Posts (draft, publish, future) dos últimos `days` dias COM o conteúdo bruto, para a lista mensal.
+    Só leitura (GET). Devolve [{id, title, status, date, link, content, edit_url}] — title e content em texto bruto.
+    """
+    from datetime import datetime, timedelta
+    wp_url, auth = get_config()
+    desde = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00")
+    posts: list[dict] = []
+    pagina = 1
+    while True:
+        resp = requests.get(
+            f"{wp_url}/wp-json/wp/v2/posts",
+            params={"status": "draft,publish,future", "after": desde, "per_page": 50, "page": pagina,
+                    "context": "edit", "orderby": "date", "order": "desc",
+                    "_fields": "id,title,status,date,link,content"},
+            auth=auth, timeout=60,
+        )
+        if resp.status_code == 400 and pagina > 1:   # página além do fim
+            break
+        lote = _check_response(resp)
+        for p in lote:
+            t = p.get("title") or {}
+            c = p.get("content") or {}
+            titulo = (t.get("raw") or t.get("rendered") or "") if isinstance(t, dict) else str(t)
+            corpo = (c.get("raw") or c.get("rendered") or "") if isinstance(c, dict) else str(c)
+            posts.append({"id": p["id"], "title": titulo, "status": p.get("status", ""),
+                          "date": p.get("date", ""), "link": p.get("link", ""), "content": corpo,
+                          "edit_url": f"{wp_url}/wp-admin/post.php?post={p['id']}&action=edit"})
+        total_paginas = int(resp.headers.get("X-WP-TotalPages", 1) or 1)
+        if pagina >= total_paginas or not lote:
+            break
+        pagina += 1
+    return posts
+
+
 def contar_revisoes(post_id: int) -> int | None:
     """Número de revisões do post (header X-WP-Total). None se a consulta falhar. Só leitura."""
     try:

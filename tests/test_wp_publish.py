@@ -1,5 +1,7 @@
 """Testa find_post e set_featured com API mockada."""
 import sys
+
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "execution"))
@@ -114,3 +116,24 @@ def test_contar_revisoes(monkeypatch):
         raise RuntimeError("rede")
     monkeypatch.setattr(wp_publish.requests, "get", boom)
     assert wp_publish.contar_revisoes(9) is None
+
+
+def test_posts_com_conteudo_so_get_e_monta_edit_url(monkeypatch):
+    import wp_publish
+
+    class R:
+        status_code = 200
+        ok = True
+        headers = {"X-WP-TotalPages": "1"}
+        def json(self):
+            return [{"id": 5, "title": {"raw": "T"}, "status": "draft", "date": "2026-12-01T00:00:00",
+                     "link": "https://x/5", "content": {"raw": "<p>c</p>"}}]
+
+    chamadas = []
+    monkeypatch.setattr(wp_publish, "get_config", lambda: ("https://x", ("u", "p")))
+    monkeypatch.setattr(wp_publish.requests, "get", lambda *a, **k: chamadas.append(k) or R())
+    monkeypatch.setattr(wp_publish.requests, "post", lambda *a, **k: pytest.fail("não pode escrever"))
+    posts = wp_publish.posts_com_conteudo(30)
+    assert posts == [{"id": 5, "title": "T", "status": "draft", "date": "2026-12-01T00:00:00", "link": "https://x/5",
+                      "content": "<p>c</p>", "edit_url": "https://x/wp-admin/post.php?post=5&action=edit"}]
+    assert "content" in chamadas[0]["params"]["_fields"]

@@ -12,3 +12,9 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # Resumo diário do pipeline (triagem, decisões, faixa verde, batimento): seg-sex às 18h30
 30 18 * * 1-5 python3 /app/execution/run_resumo_diario.py >> /proc/1/fd/1 2>&1
+
+# Lista mensal "O que fazer em <mês>": dia 25, 9h (gera o rascunho do mês seguinte e avisa no Telegram)
+0 9 25 * * python3 /app/execution/run_lista_mensal.py >> /proc/1/fd/1 2>&1
+
+# Relatório semanal de busca (Search Console + GA4) no Telegram: segunda às 9h
+0 9 * * 1 python3 /app/execution/run_relatorio_seo.py >> /proc/1/fd/1 2>&1
