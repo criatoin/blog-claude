@@ -106,4 +106,91 @@ final class TestProximos extends AgendaTestCase {
 		\MaisBlog\Agenda\Integracoes\Cache::limpar_tudo();
 		$this->assertContains( home_url( '/' ), $urls );
 	}
+
+	// 0.3.20: formato carrossel.
+
+	private function titulos_carrossel( string $atts ): array {
+		preg_match_all( '/agenda__cc-titulo">([^<]*)</', do_shortcode( '[agenda_proximos formato="carrossel" ' . $atts . ']' ), $m );
+		return array_map( 'html_entity_decode', $m[1] );
+	}
+
+	public function test_formato_padrao_continua_grade(): void {
+		$this->evento( 'Um', 1 );
+		$padrao = do_shortcode( '[agenda_proximos]' );
+		$this->assertSame( $padrao, do_shortcode( '[agenda_proximos formato="grade"]' ) );
+		$this->assertSame( $padrao, do_shortcode( '[agenda_proximos formato="qualquer"]' ) );
+		$this->assertStringContainsString( 'agenda__cards', $padrao );
+		$this->assertStringNotContainsString( 'agenda--carrossel', $padrao );
+		$this->assertStringContainsString( '<section class="agenda agenda--proximos"><h2', $padrao );
+	}
+
+	public function test_carrossel_imprime_trilho_slides_setas_e_botao(): void {
+		$this->evento( 'Um', 1 );
+		$this->evento( 'Dois', 2 );
+		$html = do_shortcode( '[agenda_proximos formato="carrossel" titulo="" botao="Ver mais eventos"]' );
+		$this->assertStringContainsString( 'agenda agenda--proximos agenda--carrossel', $html );
+		$this->assertStringContainsString( 'data-agenda-carrossel', $html );
+		$this->assertStringContainsString( 'class="agenda__trilho"', $html );
+		$this->assertSame( 2, substr_count( $html, 'class="agenda__slide"' ) );
+		$this->assertStringContainsString( 'agenda__seta--ant', $html );
+		$this->assertStringContainsString( 'agenda__seta--prox', $html );
+		$this->assertStringContainsString( 'aria-label="Eventos anteriores"', $html );
+		$this->assertStringContainsString( 'aria-label="Próximos eventos"', $html );
+		$this->assertStringContainsString( 'Ver mais eventos', $html );
+		$this->assertStringContainsString( 'href="' . esc_url( home_url( '/agenda/' ) ) . '"', $html );
+		$this->assertStringNotContainsString( 'agenda__cards', $html );
+		$this->assertSame( [ 'Um', 'Dois' ], $this->titulos_carrossel( '' ) );
+	}
+
+	public function test_carrossel_card_tem_link_do_evento_e_data(): void {
+		$id   = $this->evento( 'Show X', 3 );
+		$html = do_shortcode( '[agenda_proximos formato="carrossel"]' );
+		$this->assertStringContainsString( 'href="' . esc_url( get_permalink( $id ) ) . '"', $html );
+		$this->assertStringContainsString( 'agenda__card-data', $html );
+	}
+
+	public function test_titulo_vazio_nao_imprime_h2_e_com_titulo_imprime(): void {
+		$this->evento( 'Um', 1 );
+		$this->assertStringNotContainsString( '<h2', do_shortcode( '[agenda_proximos formato="carrossel" titulo=""]' ) );
+		$this->assertStringContainsString( '<h2 class="agenda__titulo agenda__titulo--proximos">Agenda</h2>', do_shortcode( '[agenda_proximos formato="carrossel" titulo="Agenda"]' ) );
+	}
+
+	public function test_quantidade_do_carrossel_vai_ate_doze_e_padrao_dez_e_a_grade_segue_em_oito(): void {
+		for ( $i = 1; $i <= 14; $i++ ) {
+			$this->evento( 'E' . $i, $i );
+		}
+		$this->assertCount( 12, $this->titulos_carrossel( 'quantidade="50"' ) );
+		$this->assertCount( 10, $this->titulos_carrossel( '' ) );
+		$this->assertCount( 1, $this->titulos_carrossel( 'quantidade="0"' ) );
+		$this->assertCount( 5, $this->titulos_carrossel( 'quantidade="5"' ) );
+		$this->assertCount( 8, $this->titulos( 'quantidade="50"' ) );
+		$this->assertCount( 3, $this->titulos( '' ) );
+	}
+
+	public function test_carrossel_vazio_sem_trilho_nem_setas(): void {
+		$html = do_shortcode( '[agenda_proximos formato="carrossel" titulo=""]' );
+		$this->assertStringContainsString( 'Nenhum evento nos próximos dias. Divulgue o seu!', $html );
+		$this->assertStringContainsString( esc_url( home_url( '/agenda/como-divulgar/' ) ), $html );
+		$this->assertStringNotContainsString( 'agenda__trilho', $html );
+		$this->assertStringNotContainsString( 'agenda__seta', $html );
+	}
+
+	public function test_carrossel_enfileira_js_so_nesse_formato_e_mantem_cache(): void {
+		wp_dequeue_script( 'agenda-maisblog-proximos' );
+		do_shortcode( '[agenda_proximos]' );
+		$this->assertFalse( wp_script_is( 'agenda-maisblog-proximos', 'enqueued' ) );
+		$tags = [];
+		add_action( 'litespeed_tag_add', static function ( $t ) use ( &$tags ) { $tags[] = $t; } );
+		do_shortcode( '[agenda_proximos formato="carrossel"]' );
+		$this->assertTrue( wp_script_is( 'agenda-maisblog-proximos', 'enqueued' ) );
+		$this->assertContains( 'agenda', $tags );
+		$this->assertTrue( wp_style_is( 'agenda-maisblog', 'enqueued' ) );
+	}
+
+	public function test_carrossel_escapa_atributos(): void {
+		$this->evento( 'Um', 1 );
+		$html = do_shortcode( '[agenda_proximos formato="carrossel" titulo="<script>alert(1)</script>" botao="<b>x</b>"]' );
+		$this->assertStringNotContainsString( '<script>alert', $html );
+		$this->assertStringNotContainsString( '<b>x</b>', $html );
+	}
 }
