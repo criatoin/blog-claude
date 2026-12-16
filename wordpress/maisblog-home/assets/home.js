@@ -84,9 +84,16 @@
 	Array.prototype.forEach.call( miniaturas, function ( img ) {
 		var marcar = function () {
 			var url = img.currentSrc || img.src;
-			if ( url ) {
-				img.parentNode.style.setProperty( '--mbh-bg', 'url("' + url.replace( /"/g, '%22' ) + '")' );
+			if ( ! url || ! img.naturalWidth || ! img.naturalHeight ) {
+				return;
 			}
+			var r = img.naturalWidth / img.naturalHeight;
+			if ( r >= 1.68 && r <= 1.88 ) { // ~16:9: preenche (cover), sem fundo desfocado
+				img.parentNode.classList.add( 'mbh-foto--cheia' );
+				return;
+			}
+			img.parentNode.classList.remove( 'mbh-foto--cheia' );
+			img.parentNode.style.setProperty( '--mbh-bg', 'url("' + url.replace( /"/g, '%22' ) + '")' );
 		};
 		if ( img.complete && img.naturalWidth ) {
 			marcar();

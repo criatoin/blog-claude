@@ -96,7 +96,7 @@
 .mbh-img{position:relative;overflow:hidden;background:var(--lilas)}
 .mbh-img img{width:100%;height:100%;object-fit:cover}
 .mbh-img--16x9{aspect-ratio:16/9}
-.mbh-img--4x3{aspect-ratio:4/3;border-radius:20px}
+.mbh-img--4x3{aspect-ratio:16/9;border-radius:20px}
 .mbh-img--li{width:100%;height:100%;border-radius:16px}
 .mbh-sem-foto{display:block;width:100%;height:100%;background:var(--lilas)}
 .mbh-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;color:var(--cinza)}
@@ -108,9 +108,9 @@
 .mbh a.mbh-cobre:hover{color:var(--roxo)}
 
 /* Destaque: carrossel (foto em cima, texto embaixo) */
-.mbh-car{container-type:inline-size;min-width:0}
-.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave);overflow:hidden}
-.mbh-car__trilho{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.mbh-car{container-type:inline-size;min-width:0;display:flex;flex-direction:column}
+.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave);overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column}
+.mbh-car__trilho{flex:1 1 auto;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .mbh-car--js .mbh-car__trilho{scrollbar-width:none}
 .mbh-car--js .mbh-car__trilho::-webkit-scrollbar{display:none}
 .mbh-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column}
@@ -136,13 +136,10 @@
 .mbh-car__ponto::before{content:"";position:absolute;top:50%;left:50%;width:9px;height:9px;border-radius:999px;background:rgba(255,255,255,.7);transform:translate(-50%,-50%);transition:width .2s,background-color .2s}
 .mbh-car__ponto[aria-current="true"]::before{width:24px;background:var(--rosa)}
 @media (min-width:768px){
- .mbh-slide__foto{aspect-ratio:2/1}
  .mbh-slide__corpo{padding:14px 28px 18px;gap:6px}
  .mbh-slide__titulo{font-size:clamp(20px,3cqw,24px);-webkit-line-clamp:3}
  .mbh-slide__resumo{-webkit-line-clamp:1}
  .mbh-slide__ler{display:none}
- .mbh-car__seta{top:calc(25cqw - 22px)}
- .mbh-car__ctl{top:calc(50cqw - 50px)}
 }
 @media (prefers-reduced-motion:reduce){.mbh-car__trilho{scroll-behavior:auto}}
 
@@ -210,12 +207,12 @@
 /* Listas */
 .mbh-listas{display:flex;flex-direction:column;gap:12px}
 .mbh-li{position:relative;display:flex;gap:16px;align-items:center;padding:8px 0 8px 8px;min-width:0}
-.mbh-li__foto{position:relative;flex:0 0 110px;height:76px}
+.mbh-li__foto{position:relative;flex:0 0 110px;aspect-ratio:16/9;height:auto}
 .mbh-num{position:absolute;left:-8px;top:-8px;z-index:2;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;background:var(--lima);font-weight:700;font-size:14px;color:#000}
 .mbh-li__txt{display:flex;flex-direction:column;gap:6px;min-width:0}
 .mbh-li__titulo{font-size:16px;line-height:1.35;font-weight:600}
 .mbh-li__mais{font-size:13px;font-weight:600;color:var(--link)}
-@media (min-width:640px){.mbh-li__foto{flex-basis:132px;height:88px}.mbh-li__titulo{font-size:17px}}
+@media (min-width:640px){.mbh-li__foto{flex-basis:132px}.mbh-li__titulo{font-size:17px}}
 
 /* Lateral */
 .mbh-card{border:2px solid #F0EDF3;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -296,9 +293,17 @@
 @media (min-width:560px){.mbh-dp{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:768px){.mbh-dest,.mbh-dp{gap:24px}}
 @media (min-width:1024px){
- .mbh-dest{grid-template-columns:2fr 1fr;align-items:stretch}
+ .mbh-dest{grid-template-columns:2.2fr 1fr;align-items:stretch}
  .mbh-dp{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
- .mbh-dm .mbh-img{flex:1 1 0;min-height:0;aspect-ratio:auto}
- .mbh .mbh-dm .mbh-img .mbh-fg{position:absolute;inset:0}
- .mbh-dm__corpo{padding:10px 16px 14px;gap:6px}
+ .mbh-dm__corpo{padding:8px 14px 10px;gap:4px;flex:1 1 auto;justify-content:center}
+ .mbh .mbh-dm .mbh-selo{font-size:12px;padding:2px 10px}
+ .mbh .mbh-dm__titulo{font-size:15px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
+}
+
+/* Regra por proporcao: foto ~16:9 (1,68 a 1,88) preenche com cover; fora disso contain + fundo desfocado (classes da img: mbh-foto--cheia / mbh-foto--contain) */
+.mbh .mbh-img .mbh-fg.mbh-foto--cheia,.mbh .mbh-slide__foto .mbh-fg.mbh-foto--cheia{object-fit:cover}
+/* Elementor archive_cards (template 222): quadro 16:9 */
+.elementor-posts .elementor-post__thumbnail{padding-bottom:56.25%!important}
+.elementor-posts .elementor-post__thumbnail.mbh-foto--cheia img{object-fit:cover!important}
+.elementor-posts .elementor-post__thumbnail.mbh-foto--cheia::before{display:none}

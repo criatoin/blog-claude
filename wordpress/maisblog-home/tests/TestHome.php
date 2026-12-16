@@ -217,6 +217,40 @@ final class TestHome extends WP_UnitTestCase {
 		$this->assertDoesNotMatchRegularExpression( '/class="mbh-bg"[^>]*fetchpriority/', $html );
 	}
 
+	public function test_classe_da_foto_pela_proporcao(): void {
+		$this->assertSame( 'mbh-foto--cheia', Home::classe_foto( 1920 / 1080 ) );
+		$this->assertSame( 'mbh-foto--cheia', Home::classe_foto( 1.68 ) );
+		$this->assertSame( 'mbh-foto--cheia', Home::classe_foto( 1.88 ) );
+		$this->assertSame( 'mbh-foto--contain', Home::classe_foto( 1.67 ) );
+		$this->assertSame( 'mbh-foto--contain', Home::classe_foto( 1.89 ) );
+		$this->assertSame( 'mbh-foto--contain', Home::classe_foto( 4 / 3 ) );
+		$this->assertSame( 'mbh-foto--contain', Home::classe_foto( 1080 / 1920 ) );
+		$this->assertSame( 'mbh-foto--contain', Home::classe_foto( 0.0 ) );
+	}
+
+	private function foto_com_proporcao( int $post_id, int $w, int $h ): int {
+		$img = self::factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg', $post_id );
+		$m   = wp_get_attachment_metadata( $img );
+		$m['width']  = $w;
+		$m['height'] = $h;
+		$m['sizes']  = [];
+		wp_update_attachment_metadata( $img, $m );
+		set_post_thumbnail( $post_id, $img );
+		return $img;
+	}
+
+	public function test_foto_16_9_usa_cover_sem_img_de_fundo_e_as_demais_contain_com_fundo(): void {
+		$this->foto_com_proporcao( $this->posts[0], 1920, 1080 );
+		$this->foto_com_proporcao( $this->posts[1], 1080, 1920 );
+		$this->foto_com_proporcao( $this->posts[2], 1000, 1000 );
+		$html = do_shortcode( '[maisblog_home]' );
+		$this->assertSame( 1, substr_count( $html, 'mbh-foto--cheia' ) );
+		$this->assertSame( 2, substr_count( $html, 'mbh-foto--contain' ) );
+		$this->assertSame( 2, substr_count( $html, 'class="mbh-bg"' ), 'só as fotos contain têm a imagem de fundo' );
+		// a foto cheia não vem precedida de imagem de fundo
+		$this->assertDoesNotMatchRegularExpression( '/class="mbh-bg"[^>]*><img[^>]*mbh-foto--cheia/', $html );
+	}
+
 	public function test_rodape_tem_links_reais_e_credito_toin(): void {
 		$html = do_shortcode( '[maisblog_rodape]' );
 		$this->assertStringContainsString( 'toin.com.br/?utm_source=maisblog&amp;utm_medium=rodape', $html );

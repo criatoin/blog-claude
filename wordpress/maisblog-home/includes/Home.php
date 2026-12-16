@@ -317,8 +317,27 @@ final class Home {
 		return '' !== $cat ? '<span class="mbh-selo">' . esc_html( $cat ) . '</span>' : '';
 	}
 
+	/** Proporção (largura/altura) do arquivo exibido; 0.0 se não houver metadados. */
+	private static function proporcao( int $tid, string $tamanho ): float {
+		$m = wp_get_attachment_metadata( $tid );
+		if ( ! is_array( $m ) ) {
+			return 0.0;
+		}
+		$t = isset( $m['sizes'][ $tamanho ] ) && is_array( $m['sizes'][ $tamanho ] ) ? $m['sizes'][ $tamanho ] : $m;
+		$w = (int) ( $t['width'] ?? 0 );
+		$h = (int) ( $t['height'] ?? 0 );
+		return $w > 0 && $h > 0 ? $w / $h : 0.0;
+	}
+
+	/** `mbh-foto--cheia` (16:9 com ~6% de folga: cover) ou `mbh-foto--contain` (contain + fundo desfocado). */
+	public static function classe_foto( float $p ): string {
+		return $p >= 1.68 && $p <= 1.88 ? 'mbh-foto--cheia' : 'mbh-foto--contain';
+	}
+
 	private static function imagem( int $id, string $tamanho, string $sizes, bool $primeira = false ): string {
-		$attr = [ 'sizes' => $sizes, 'decoding' => 'async', 'alt' => get_the_title( $id ), 'class' => 'mbh-fg' ];
+		$tid    = (int) get_post_thumbnail_id( $id );
+		$classe = self::classe_foto( self::proporcao( $tid, $tamanho ) );
+		$attr   = [ 'sizes' => $sizes, 'decoding' => 'async', 'alt' => get_the_title( $id ), 'class' => 'mbh-fg ' . $classe ];
 		if ( $primeira ) {
 			$attr['loading']       = 'eager';
 			$attr['fetchpriority'] = 'high';
@@ -329,9 +348,11 @@ final class Home {
 		if ( '' === $img ) {
 			return '<span class="mbh-sem-foto" aria-hidden="true"></span>';
 		}
-		// Foto inteira (contain) sobre a MESMA imagem ampliada e desfocada: o quadro fica cheio e nada é cortado.
-		// Fundo decorativo: menor variante (300 px), preguiçoso, sem texto alternativo.
-		$mini = wp_get_attachment_image_url( (int) get_post_thumbnail_id( $id ), 'medium' );
+		if ( 'mbh-foto--cheia' === $classe ) {
+			return $img; // foto ~16:9: cover, sem imagem de fundo.
+		}
+		// Fora de 16:9: foto inteira (contain) sobre a MESMA imagem ampliada e desfocada (decorativa, 300 px, preguiçosa).
+		$mini  = wp_get_attachment_image_url( $tid, 'medium' );
 		$fundo = $mini ? '<img class="mbh-bg" src="' . esc_url( $mini ) . '" alt="" aria-hidden="true" loading="lazy" decoding="async" width="300" height="169">' : '';
 		return $fundo . $img;
 	}
