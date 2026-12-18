@@ -109,39 +109,20 @@
 
 /* Destaque: carrossel (foto em cima, texto embaixo) */
 .mbh-car{container-type:inline-size;min-width:0;display:flex;flex-direction:column}
-.mbh-car__vp{position:relative;border-radius:24px;background:var(--suave);overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column}
-.mbh-car__trilho{flex:1 1 auto;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;position:relative;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
-.mbh-car--js .mbh-car__trilho{scrollbar-width:none}
-.mbh-car--js .mbh-car__trilho::-webkit-scrollbar{display:none}
-.mbh-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column}
+.mbh-car--unico{border-radius:24px;background:var(--suave);overflow:hidden}
+.mbh-slide{min-width:0;position:relative;display:flex;flex-direction:column;flex:1 1 auto}
 .mbh-slide__foto{position:relative;aspect-ratio:16/9;overflow:hidden;background:var(--lilas)}
 .mbh-slide__foto img,.mbh-slide__foto .mbh-sem-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .mbh-slide__corpo{display:flex;flex-direction:column;gap:8px;padding:16px 20px 22px;flex:1 1 auto}
 .mbh-slide__titulo{font-size:20px;line-height:1.2;font-weight:700;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
 .mbh-slide__resumo{font-size:15px;line-height:1.5;color:var(--cinza);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .mbh-slide__ler{font-weight:600;font-size:15px;color:var(--link)}
-.mbh-car__seta{position:absolute;z-index:3;top:calc(28.125cqw - 22px);width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;color:#000;font:inherit;font-size:28px;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;align-items:center;justify-content:center;display:none}
-.mbh-car--js .mbh-car__seta{display:inline-flex}
-.mbh-car__seta[hidden]{display:none}
-.mbh-car__seta:hover{background:var(--lima)}
-.mbh-car__seta--ant{left:10px}
-.mbh-car__seta--prox{right:10px}
-/* pontos e pausa sobre a foto, na base dela */
-.mbh-car__ctl{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:calc(56.25cqw - 50px);display:flex;align-items:center;gap:0;padding:0 6px;border-radius:999px;background:rgba(0,0,0,.5)}
-.mbh-car__ctl[hidden]{display:none}
-.mbh-car__pausa{width:40px;height:44px;border:0;border-radius:50%;background:transparent;color:#fff;font:inherit;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.mbh-car__pausa[hidden]{display:none}
-.mbh-car__pontos{display:flex;align-items:center}
-.mbh-car__ponto{position:relative;width:28px;height:44px;padding:0;border:0;background:none;cursor:pointer}
-.mbh-car__ponto::before{content:"";position:absolute;top:50%;left:50%;width:9px;height:9px;border-radius:999px;background:rgba(255,255,255,.7);transform:translate(-50%,-50%);transition:width .2s,background-color .2s}
-.mbh-car__ponto[aria-current="true"]::before{width:24px;background:var(--rosa)}
 @media (min-width:768px){
  .mbh-slide__corpo{padding:14px 28px 18px;gap:6px}
  .mbh-slide__titulo{font-size:clamp(20px,3cqw,24px);-webkit-line-clamp:3}
  .mbh-slide__resumo{-webkit-line-clamp:1}
  .mbh-slide__ler{display:none}
 }
-@media (prefers-reduced-motion:reduce){.mbh-car__trilho{scroll-behavior:auto}}
 
 /* Corpo: principal + lateral */
 .mbh-corpo{display:grid;gap:40px;grid-template-columns:minmax(0,1fr)}
@@ -261,11 +242,6 @@
 @media (prefers-reduced-motion:reduce){.mbh *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 /* o tema (Hello) pinta button:hover/:focus de rosa-escuro; aqui os controles mantêm o visual próprio */
-.mbh .mbh-car__ponto,.mbh .mbh-car__ponto:hover,.mbh .mbh-car__ponto:focus{background:none;color:inherit;box-shadow:none}
-.mbh .mbh-car__pausa,.mbh .mbh-car__pausa:focus{background:transparent;color:#000}
-.mbh .mbh-car__pausa:hover{background:var(--rosa-claro);color:#000}
-.mbh .mbh-car__seta,.mbh .mbh-car__seta:focus{background:#fff;color:#000}
-.mbh .mbh-car__seta:hover{background:var(--lima);color:#000}
 .mbh .mbh-btn:focus{background:#fff;color:#000}
 .mbh .mbh-btn:hover{background:var(--lima);color:#000}
 @media (min-width:768px){.mbh-explorar__chips{scroll-snap-type:none}}

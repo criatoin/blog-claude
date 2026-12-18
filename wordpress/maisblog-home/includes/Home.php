@@ -233,18 +233,15 @@ final class Home {
 
 	// --- Consultas ------------------------------------------------------------
 
-	/** @return int[] IDs: fixos (sticky) primeiro, depois os mais recentes. */
-	private static function destaque_ids( int $n = 6 ): array {
+	/** @return int[] IDs: [destaque = sticky mais recente OU post mais novo] + os 2 mais novos fora o destaque. */
+	private static function destaque_ids(): array {
 		$ids    = [];
 		$sticky = array_map( 'intval', (array) get_option( 'sticky_posts', [] ) );
 		if ( $sticky ) {
-			$ids = get_posts( [ 'post__in' => $sticky, 'post_type' => 'post', 'post_status' => 'publish', 'orderby' => 'date', 'order' => 'DESC', 'posts_per_page' => $n, 'fields' => 'ids', 'ignore_sticky_posts' => true, 'no_found_rows' => true ] );
+			$ids = get_posts( [ 'post__in' => $sticky, 'post_type' => 'post', 'post_status' => 'publish', 'orderby' => 'date', 'order' => 'DESC', 'posts_per_page' => 1, 'fields' => 'ids', 'ignore_sticky_posts' => true, 'no_found_rows' => true ] );
 		}
-		if ( count( $ids ) < $n ) {
-			$mais = get_posts( [ 'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => $n - count( $ids ), 'post__not_in' => $ids, 'fields' => 'ids', 'ignore_sticky_posts' => true, 'no_found_rows' => true ] );
-			$ids  = array_merge( $ids, $mais );
-		}
-		return array_map( 'intval', $ids );
+		$mais = get_posts( [ 'post_type' => 'post', 'post_status' => 'publish', 'orderby' => 'date', 'order' => 'DESC', 'posts_per_page' => 3 - count( $ids ), 'post__not_in' => $ids, 'fields' => 'ids', 'ignore_sticky_posts' => true, 'no_found_rows' => true ] );
+		return array_map( 'intval', array_merge( $ids, $mais ) );
 	}
 
 	/** @return int[] */
@@ -357,41 +354,15 @@ final class Home {
 		return $fundo . $img;
 	}
 
-	private static function slide_destaque( int $id, int $pos, int $total ): string {
+	private static function destaque_unico( int $id ): string {
 		$link = esc_url( (string) get_permalink( $id ) );
-		return '<li class="mbh-slide" role="group" aria-roledescription="slide" aria-label="' . esc_attr( sprintf( /* translators: 1: posição, 2: total */ __( '%1$d de %2$d', 'maisblog-home' ), $pos, $total ) ) . '">'
-			. '<div class="mbh-slide__foto">' . self::imagem( $id, 'large', '(min-width: 1280px) 811px, (min-width: 1024px) 64vw, 100vw', 1 === $pos ) . '</div>'
+		return '<section class="mbh-car mbh-car--unico" aria-labelledby="mbh-t-dest"><h2 class="mbh-sr" id="mbh-t-dest">' . esc_html__( 'Destaques', 'maisblog-home' ) . '</h2>'
+			. '<article class="mbh-slide">'
+			. '<div class="mbh-slide__foto">' . self::imagem( $id, 'large', '(min-width: 1280px) 811px, (min-width: 1024px) 64vw, 100vw', true ) . '</div>'
 			. '<div class="mbh-slide__corpo"><p class="mbh-meta">' . self::selo( $id ) . self::meta_linha( $id ) . '</p>'
 			. '<h3 class="mbh-slide__titulo"><a class="mbh-cobre" href="' . $link . '">' . esc_html( get_the_title( $id ) ) . '</a></h3>'
 			. '<p class="mbh-slide__resumo">' . esc_html( wp_trim_words( wp_strip_all_tags( (string) get_the_excerpt( $id ) ), 28 ) ) . '</p>'
-			. '<span class="mbh-slide__ler" aria-hidden="true">' . esc_html__( 'Ler notícia', 'maisblog-home' ) . ' →</span></div></li>';
-	}
-
-	private static function carrossel( array $ids ): string {
-		$n = count( $ids );
-		$h = '<section class="mbh-car" data-mbh-car aria-roledescription="' . esc_attr__( 'carrossel', 'maisblog-home' ) . '" aria-labelledby="mbh-t-dest"><h2 class="mbh-sr" id="mbh-t-dest">' . esc_html__( 'Destaques', 'maisblog-home' ) . '</h2>'
-			. '<div class="mbh-car__vp"><ul class="mbh-car__trilho" role="presentation">';
-		foreach ( $ids as $i => $id ) {
-			$h .= self::slide_destaque( $id, $i + 1, $n );
-		}
-		$h .= '</ul>';
-		if ( $n > 1 ) {
-			$h .= '<button type="button" class="mbh-car__seta mbh-car__seta--ant" aria-label="' . esc_attr__( 'Destaque anterior', 'maisblog-home' ) . '" hidden>&#8249;</button>'
-				. '<button type="button" class="mbh-car__seta mbh-car__seta--prox" aria-label="' . esc_attr__( 'Próximo destaque', 'maisblog-home' ) . '" hidden>&#8250;</button>'
-				. '<div class="mbh-car__ctl" hidden><button type="button" class="mbh-car__pausa" aria-label="' . esc_attr__( 'Pausar a rotação dos destaques', 'maisblog-home' ) . '"><span aria-hidden="true">&#10074;&#10074;</span></button><div class="mbh-car__pontos">';
-			for ( $k = 1; $k <= $n; $k++ ) {
-				/* translators: %d: número do destaque */
-				$h .= '<button type="button" class="mbh-car__ponto" aria-label="' . esc_attr( sprintf( __( 'Ir para o destaque %d', 'maisblog-home' ), $k ) ) . '"' . ( 1 === $k ? ' aria-current="true"' : '' ) . '></button>';
-			}
-			$h .= '</div></div></div>';
-			if ( ! wp_script_is( 'maisblog-home-car', 'registered' ) ) {
-				wp_register_script( 'maisblog-home-car', MAISBLOG_HOME_URL . 'assets/carrossel.js', [], self::versao( 'assets/carrossel.js' ), [ 'in_footer' => true, 'strategy' => 'defer' ] );
-			}
-			wp_enqueue_script( 'maisblog-home-car' );
-		} else {
-			$h .= '</div>';
-		}
-		return $h . '</section>';
+			. '<span class="mbh-slide__ler" aria-hidden="true">' . esc_html__( 'Ler notícia', 'maisblog-home' ) . ' →</span></div></article></section>';
 	}
 
 	/** Card da coluna da direita do destaque: foto em cima, selo e título H3 embaixo. */
@@ -431,7 +402,7 @@ final class Home {
 		$css = self::assets();
 		$cid = self::cidades();
 
-		$destaque = self::destaque_ids( 6 );
+		$destaque = self::destaque_ids();
 		$recentes = self::recentes_ids( $destaque, 6 );
 		$listas   = self::listas_ids( 3 );
 		[ $lat_titulo, $lat_ids, $lat_origem ] = self::lateral_ids();
@@ -463,10 +434,10 @@ final class Home {
 		}
 		$h .= '</ul></noscript></div></div>';
 
-		// Destaque (carrossel).
+		// Destaque único + 2 cards.
 		if ( $destaque ) {
-			$h .= '<div class="mbh-dest">' . self::carrossel( array_slice( $destaque, 0, 4 ) );
-			$lado = array_slice( $destaque, 4, 2 );
+			$h .= '<div class="mbh-dest">' . self::destaque_unico( $destaque[0] );
+			$lado = array_slice( $destaque, 1, 2 );
 			if ( $lado ) {
 				$h .= '<div class="mbh-dp">';
 				foreach ( $lado as $id ) {

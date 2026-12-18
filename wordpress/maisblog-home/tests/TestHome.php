@@ -82,46 +82,63 @@ final class TestHome extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-slot="home-lateral"', $html );
 	}
 
+	private function destaque_html( string $html ): string {
+		$ini = (int) strpos( $html, 'class="mbh-dest"' );
+		return substr( $html, $ini, (int) strpos( $html, 'mbh-corpo' ) - $ini );
+	}
+
 	public function test_destaque_e_recentes_nao_repetem_posts(): void {
 		$html = do_shortcode( '[maisblog_home]' );
-		$ini  = (int) strpos( $html, 'class="mbh-car"' );
-		$dest = substr( $html, $ini, (int) strpos( $html, 'mbh-corpo' ) - $ini );
+		$dest = $this->destaque_html( $html );
 		$rec  = substr( $html, (int) strpos( $html, 'class="mbh-recentes"' ) );
 		$rec  = substr( $rec, 0, (int) strpos( $rec, '</section>' ) );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $dest, $a );
 		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $rec, $b );
-		$this->assertCount( 6, $a[1] ); // 4 slides + 2 cards da direita
+		$this->assertCount( 3, $a[1] ); // 1 destaque + 2 cards da direita
 		$this->assertCount( 6, $b[1] );
 		$this->assertSame( [], array_intersect( $a[1], $b[1] ) );
 		$this->assertCount( 6, array_unique( $b[1] ) );
 	}
 
-	public function test_post_fixo_vem_primeiro_no_destaque(): void {
-		stick_post( $this->posts[7] );
+	public function test_sem_sticky_destaque_e_o_mais_novo_e_direita_os_2_seguintes(): void {
 		$html = do_shortcode( '[maisblog_home]' );
-		$this->assertSame( get_permalink( $this->posts[7] ), $this->links( substr( $html, (int) strpos( $html, 'mbh-slide__titulo' ) ) )[0] );
+		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $this->destaque_html( $html ), $a );
+		$esperado = [ get_permalink( $this->posts[0] ), get_permalink( $this->posts[1] ), get_permalink( $this->posts[2] ) ];
+		$this->assertSame( $esperado, $a[1] );
 	}
 
-	public function test_carrossel_tem_4_slides_com_aria_e_2_cards_ao_lado(): void {
+	public function test_post_fixo_vira_o_destaque_mesmo_sendo_mais_antigo(): void {
+		stick_post( $this->posts[7] );
 		$html = do_shortcode( '[maisblog_home]' );
-		$this->assertSame( 4, preg_match_all( '/<li class="mbh-slide" role="group" aria-roledescription="slide"/', $html ) );
-		foreach ( [ '1 de 4', '2 de 4', '4 de 4' ] as $rot ) {
-			$this->assertStringContainsString( 'aria-label="' . $rot . '"', $html );
-		}
-		$this->assertStringContainsString( 'aria-roledescription="carrossel"', $html );
-		$this->assertSame( 4, preg_match_all( '/class="mbh-car__ponto" aria-label="Ir para o destaque \d"/', $html ) );
-		$this->assertStringContainsString( 'aria-label="Próximo destaque"', $html );
-		$this->assertStringContainsString( 'aria-label="Destaque anterior"', $html );
-		$this->assertStringContainsString( 'aria-label="Pausar a rotação dos destaques"', $html );
+		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $this->destaque_html( $html ), $a );
+		$this->assertSame( get_permalink( $this->posts[7] ), $a[1][0] );
+		$this->assertSame( [ get_permalink( $this->posts[0] ), get_permalink( $this->posts[1] ) ], array_slice( $a[1], 1 ) );
+	}
+
+	public function test_com_dois_fixos_vence_o_mais_recente(): void {
+		stick_post( $this->posts[9] );
+		stick_post( $this->posts[5] );
+		$html = do_shortcode( '[maisblog_home]' );
+		preg_match_all( '/mbh-cobre" href="([^"]+)"/', $this->destaque_html( $html ), $a );
+		$this->assertSame( get_permalink( $this->posts[5] ), $a[1][0] );
+		$this->assertCount( 3, array_unique( $a[1] ) );
+	}
+
+	public function test_destaque_unico_sem_carrossel_e_com_2_cards_ao_lado(): void {
+		$html = do_shortcode( '[maisblog_home]' );
+		$this->assertSame( 1, preg_match_all( '/<article class="mbh-slide">/', $html ) );
+		$this->assertSame( 1, substr_count( $html, 'mbh-car--unico' ) );
+		$this->assertStringNotContainsString( 'mbh-car__ponto', $html );
+		$this->assertStringNotContainsString( 'aria-roledescription', $html );
+		$this->assertStringNotContainsString( 'mbh-car__seta', $html );
 		$this->assertSame( 2, preg_match_all( '/<article class="mbh-dm">/', $html ), '2 cards na coluna da direita' );
 		$this->assertSame( 2, preg_match_all( '/<h3 class="mbh-dm__titulo">/', $html ) );
 	}
 
-	public function test_js_do_carrossel_so_carrega_com_o_carrossel(): void {
-		do_shortcode( '[maisblog_rodape]' );
-		$this->assertFalse( wp_script_is( 'maisblog-home-car', 'enqueued' ) );
+	public function test_js_do_carrossel_nao_e_enfileirado(): void {
 		do_shortcode( '[maisblog_home]' );
-		$this->assertTrue( wp_script_is( 'maisblog-home-car', 'enqueued' ) );
+		$this->assertFalse( wp_script_is( 'maisblog-home-car', 'enqueued' ) );
+		$this->assertFalse( wp_script_is( 'maisblog-home-car', 'registered' ) );
 	}
 
 	public function test_um_unico_h1_com_o_texto_atual_da_home(): void {

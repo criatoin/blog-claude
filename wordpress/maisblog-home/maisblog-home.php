@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       +blog Home
  * Description:       Cabeçalho, home e rodapé do +blog em shortcodes: [maisblog_cabecalho], [maisblog_home] e [maisblog_rodape].
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.3
  * Requires PHP:      8.1
  * Text Domain:       maisblog-home
@@ -10,7 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MAISBLOG_HOME_VERSAO', '1.0.0' );
+define( 'MAISBLOG_HOME_VERSAO', '1.1.0' );
 define( 'MAISBLOG_HOME_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MAISBLOG_HOME_URL', plugin_dir_url( __FILE__ ) );
 
