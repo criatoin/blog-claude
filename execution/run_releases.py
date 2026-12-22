@@ -57,6 +57,7 @@ TRAVA_CICLO = config.TMP / "run_releases"  # um ciclo por vez
 
 
 PROCESSED_LIMITE = 3000
+MAX_TENTATIVAS = 5  # ciclos com erro antes de desistir de um e-mail
 
 
 def _load_processed_lista() -> list:
@@ -534,7 +535,10 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         print(f"[run_releases]   Não relevante: {motivo}", file=sys.stderr)
         # Avaliação real → marca como processado (senão o SINCE do Gmail reavalia a cada hora).
         # Falha da avaliação (_erro) → não marca: tenta de novo no próximo ciclo.
-        return _descartar(email, "relevancia", motivo, dry_run, marcar=not avaliacao.get("_erro"))
+        resultado = _descartar(email, "relevancia", motivo, dry_run, marcar=not avaliacao.get("_erro"))
+        if avaliacao.get("_erro"):
+            resultado["falha_avaliacao"] = True
+        return resultado
 
     # 3. Hierarquia editorial — define foco antes de gerar arte e legenda
     print(f"[run_releases]   3/7 Definindo hierarquia editorial...", file=sys.stderr)
@@ -656,6 +660,44 @@ def main() -> None:
         _ciclo(args)
 
 
+def _contar_tentativa(email: dict, resultado: dict) -> None:
+    """
+    Conta os erros de cada e-mail em releases_tentativas.json. No MAX_TENTATIVAS marca como
+    processado e avisa, para um e-mail com defeito não gastar IA a cada hora nem travar a fila.
+    Sucesso ou descarte limpa o contador.
+    """
+    email_id = email.get("id")
+    if email_id is None:
+        return
+    erro = resultado.get("erro") or resultado.get("error") or resultado.get("falha_avaliacao")
+    arquivo = PROCESSED_FILE.with_name("releases_tentativas.json")
+    total = 0
+
+    def _mudar(tentativas: dict) -> None:
+        nonlocal total
+        if not erro:
+            tentativas.pop(email_id, None)
+            return
+        total = tentativas[email_id] = tentativas.get(email_id, 0) + 1
+
+    try:
+        estado.atualizar_json(arquivo, {}, _mudar)
+        if total < MAX_TENTATIVAS:
+            return
+        _mark_processed(email_id)
+        estado.atualizar_json(arquivo, {}, lambda tentativas: tentativas.pop(email_id, None))
+    except OSError as e:
+        print(f"[run_releases] Não consegui gravar o contador de tentativas: {e}", file=sys.stderr)
+        return
+    assunto = str(email.get("subject", ""))[:200]
+    _reg(False, "erro_pipeline", email_id=email_id, etapa="limite_tentativas", erro=str(erro)[:300])
+    _alertar(
+        f"email_desistido:{hashlib.sha1(email_id.encode('utf-8', 'replace')).hexdigest()[:16]}",
+        f"Desisti do e-mail \"{assunto}\" depois de {MAX_TENTATIVAS} tentativas com erro. "
+        f"Ele não será processado de novo: publicar à mão se for importante.",
+    )
+
+
 def _ciclo(args: argparse.Namespace) -> None:
     """Um ciclo completo (chamado com a trava de ciclo)."""
     # Checa se os modelos do OpenRouter ainda existem ANTES de tocar nos e-mails
@@ -688,6 +730,9 @@ def _ciclo(args: argparse.Namespace) -> None:
         print("[run_releases] Falha ao buscar emails. Encerrando.", file=sys.stderr)
         _reg(args.dry_run, "ciclo_releases", total=0, relevantes=0, descartados=0, rascunhos=0, erros=1,
              erro="gmail_falhou")
+        if not args.dry_run:
+            _alertar("gmail_falhou", "Não consegui buscar os e-mails de release. Nenhum foi processado; "
+                                     "conferir o acesso IMAP e o log do container.")
         sys.exit(1)
 
     emails = emails_result if isinstance(emails_result, list) else []
@@ -699,8 +744,10 @@ def _ciclo(args: argparse.Namespace) -> None:
         sys.exit(0)
 
     recentes = _buscar_recentes()   # uma vez por ciclo; cada rascunho novo é acrescentado à lista
+    import llm_call
     resultados = []
     for email in emails:
+        llm_call.falha_geral = None
         try:
             resultado = processar_email(email, dry_run=args.dry_run, recentes=recentes)
         except Exception as e:  # noqa: BLE001 — um e-mail com defeito não pode travar os demais
@@ -708,6 +755,14 @@ def _ciclo(args: argparse.Namespace) -> None:
             _reg(args.dry_run, "erro_pipeline", email_id=email.get("id", "?"), etapa="excecao", erro=str(e)[:300])
             resultado = {"email_id": email.get("id", "?"), "relevante": True, "erro": "excecao", "detalhe": str(e)[:200]}
         resultados.append(resultado)
+        falhou = resultado.get("erro") or resultado.get("error") or resultado.get("falha_avaliacao")
+        if args.dry_run:
+            continue
+        if falhou and llm_call.falha_geral:  # conta/chave recusada: não é culpa do e-mail, não conta
+            _alertar("llm_conta", f"O OpenRouter recusou a chamada ({llm_call.falha_geral}). "
+                                  f"Conferir chave e créditos; os e-mails serão tentados de novo.")
+            continue
+        _contar_tentativa(email, resultado)
 
     # Resumo
     relevantes = [r for r in resultados if r.get("relevante")]

@@ -32,6 +32,8 @@ DEFAULT_CREATIVE_MODEL = "deepseek/deepseek-v4-pro"
 TIMEOUT_SECS = 120  # V4 pro varia de 15s a 95s em textos longos
 MAX_RETRIES = 3
 ERROS_DEFINITIVOS = {400, 401, 402, 403, 404}  # repetir não adianta
+ERROS_DA_CONTA = {401, 402, 403}  # chave ou crédito: o problema não é o conteúdo enviado
+falha_geral: str | None = None  # o run_releases zera antes de cada e-mail e consulta depois
 
 
 def creative_model() -> str:
@@ -96,8 +98,10 @@ def llm_call(
     Raises:
         RuntimeError: Se todas as tentativas falharem
     """
+    global falha_geral
     api_key = os.getenv("OPENROUTER_API_KEY", "")
     if not api_key:
+        falha_geral = "OPENROUTER_API_KEY ausente"
         raise RuntimeError("OPENROUTER_API_KEY não configurado no .env")
 
     model_id = model or os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL)
@@ -158,6 +162,8 @@ def llm_call(
             # `is not None`: bool(Response) é falso justamente para 4xx/5xx
             status = e.response.status_code if e.response is not None else None
             print(f"[llm_call] HTTP {status} na tentativa {attempt}/{MAX_RETRIES}: {e}", file=sys.stderr)
+            if status in ERROS_DA_CONTA:
+                falha_geral = f"HTTP {status}"
             if status in ERROS_DEFINITIVOS:
                 raise RuntimeError(f"llm_call falhou: HTTP {status}: {e}") from e
             # Rate limit — aguarda mais antes de tentar novamente
