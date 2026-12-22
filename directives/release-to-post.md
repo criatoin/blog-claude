@@ -184,12 +184,15 @@ ganha o alerta "SEO não foi gravado no WordPress".
 
 ## Deduplicação (sem Google Sheets)
 
-Antes de criar o rascunho, o pipeline consulta
-`wp_publish.py find --slug <slug>`: se um post com o mesmo slug já existir no
-WordPress, o release é pulado (já foi processado). Não existe mais dedup via
-planilha — o próprio WordPress é a fonte de verdade sobre o que já foi
-publicado. IDs de emails processados continuam registrados localmente em
-`.tmp/processed_emails.json` como camada adicional de controle.
+Não existe mais dedup via planilha. Quem evita repetição são os IDs de e-mails processados em
+`.tmp/processed_emails.json` e a triagem de assunto repetido (ver "Triagem").
+
+**Link repetido não descarta o release** (desde 2026-12-22; links curtos coincidem mais). Antes de criar o
+rascunho o pipeline consulta `wp_publish.py find --slug <slug>`. Se outro post já usa o link, o rascunho é criado
+assim mesmo e o card (inclusive o de imagem pendente) avisa: "Já existe um post com este mesmo link (#ID,
+publicado/rascunho/agendado). Confira se não é repetido." Esse card fica fora da faixa verde, e os arquivos locais
+(capa, arte, pendência) ganham um sufixo derivado do ID do e-mail, para não sobrescrever os do outro post.
+Se a consulta falhar, o pipeline segue sem o aviso.
 
 ---
 
@@ -199,7 +202,7 @@ publicado. IDs de emails processados continuam registrados localmente em
 
 ### 1. Registro de decisões
 Log append-only em `.tmp/decisoes.jsonl` (JSON Lines, fuso America/Sao_Paulo; ancorado em `PROJECT_DIR`, não depende do cwd do cron). Nunca derruba o pipeline: falha ao gravar só imprime aviso. Não grava em `--dry-run`.
-- `email_descartado` — `etapa`: `relevancia` | `evento_passado` | `assunto_repetido` (com `parecido_com`: id, título, status) | `duplicado_wp`.
+- `email_descartado` — `etapa`: `relevancia` | `evento_passado` | `assunto_repetido` (com `parecido_com`: id, título, status) | `duplicado_wp` (só em registros antigos; não é mais gravado).
 - `rascunho_criado` — post_id, título, remetente (e-mail normalizado), cidade, status da checagem, `n_alertas`, `prioridade`, `faixa_verde`, `motivos_faixa`, `tem_capa`.
 - `erro_pipeline` — `etapa`: `conteudo` | `wp_criar` | `excecao`.
 - `ciclo_releases` — total/relevantes/descartados/rascunhos/erros, gravado a cada ciclo, inclusive com 0 e-mails (é o "batimento").
@@ -338,8 +341,11 @@ Várias atrações ou eventos num mesmo post (ex: programação semanal).
 - **Título:** máximo 65 caracteres. Deve conter o nome da cidade + tema principal.
   Exemplos: `"Festival de Jazz chega a Americana em abril"`,
   `"Prefeitura abre inscrições para curso gratuito de culinária em SBO"`
-- **Slug:** gerado a partir do título em lowercase, hífens, sem acentos, sem stop words.
-  Exemplo: `festival-jazz-americana-abril`
+- **Slug:** curto, 3 a 6 palavras, com o nome do evento/assunto + cidade; lowercase, hífens, sem acentos nem
+  stop words; sem data nem ano, salvo se forem necessários para diferenciar; nunca inventar informação.
+  Exemplo: `patrocinio-eventos-santa-barbara`. O código (`execution/slugs.py`) garante no máximo 6 palavras e 60
+  caracteres; se a sugestão não servir, deriva do título; se nada se aproveitar, o WordPress cria o link.
+  O link não muda quando a checagem de fatos muda o título.
 - **Primeira ocorrência do keyword:** deve estar no primeiro parágrafo.
 - **Meta description:** primeira frase do lead (será extraída automaticamente pelo WP).
 
@@ -402,7 +408,7 @@ Retorne um objeto JSON com os campos:
   "motivo_descarte": "",
   "categoria": "EVENTO FUTURO",
   "titulo": "Festival de Jazz chega a Americana em abril",
-  "slug": "festival-jazz-americana-abril",
+  "slug": "festival-jazz-americana",
   "wp_category_id": 23,
   "html": "<p>...</p><h2>Serviço</h2><ul>...</ul>",
   "tags": ["americana", "jazz", "musica", "festival"],
@@ -417,7 +423,7 @@ Se `relevante` for `false`, preencha `motivo_descarte` e retorne os demais campo
 
 ## Notas operacionais (aprendizados do sistema)
 
-- **Deduplicação:** por slug via `wp_publish.py find --slug` (ver seção acima), mais o registro local de emails processados em `.tmp/processed_emails.json` (máx 3.000). Emails já processados são ignorados automaticamente em runs subsequentes.
+- **Deduplicação:** triagem de assunto repetido (link repetido só gera alerta, ver seção acima), mais o registro local de emails processados em `.tmp/processed_emails.json` (máx 3.000). Emails já processados são ignorados automaticamente em runs subsequentes.
 - **Categoria inválida:** Se o LLM retornar um `wp_category_id` fora da lista acima, o sistema faz fallback automático para Eventos (12).
 - **Tags:** O pipeline cria tags no WordPress automaticamente se não existirem.
 - **Imagem IG:** Após o card de aprovação, a arte do Instagram é enviada como segunda foto no Telegram para visualização.

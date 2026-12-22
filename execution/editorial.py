@@ -383,6 +383,13 @@ ESTRUTURA DO POST
 - Feche com bloco Serviço (<h2>Serviço</h2> + <ul>) para eventos
 
 ══════════
+REGRAS PARA slug
+══════════
+- 3 a 6 palavras, sem acentos nem stop words, com o nome do evento/assunto + cidade
+- sem data nem ano, salvo se forem necessários para diferenciar; nunca invente informação
+- ex.: patrocinio-eventos-santa-barbara
+
+══════════
 CATEGORIAS WORDPRESS
 ══════════
 Música: 23 | Arte: 22 | Audiovisual: 533 | Literatura: 540

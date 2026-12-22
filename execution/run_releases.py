@@ -5,7 +5,7 @@ Fluxo:
   1. gmail_fetch.py → lista de emails não lidos
   2. Para cada email: llm_call() avalia relevância → não relevante: pula
   3. llm_call() reescreve post → JSON {titulo, slug, html, wp_category_id, credito_imagem}
-  4. Dedup por slug: wp_publish.py find --slug <slug> (já existe no WP? pula)
+  4. Link repetido: wp_publish.py find --slug <slug> (já existe no WP? segue, com alerta no card)
   5. Pipeline imagem: image_select.py (anexos do email) → image_process.py (sempre foto do email)
   6. legenda via llm_call() + checagem factual; só então a arte (instagram_image.py)
   7. wp_publish.py create --category-id <id>
@@ -39,6 +39,7 @@ import processos
 import registro
 import triagem
 from config import CATEGORY_NAMES, VALID_CATEGORY_IDS
+from slugs import slug_curto
 
 
 def _guard_horario() -> None:
@@ -122,7 +123,7 @@ def _reg(dry_run: bool, evento: str, **dados) -> None:
 
 
 def _descartar(email: dict, etapa: str, motivo: str, dry_run: bool, marcar: bool = True, **extra) -> dict:
-    """Descarte registrado de um e-mail (relevância, evento passado, assunto repetido, duplicado)."""
+    """Descarte registrado de um e-mail (relevância, evento passado, assunto repetido)."""
     email_id = email.get("id", "?")
     if not dry_run and marcar:
         _mark_processed(email_id)
@@ -398,7 +399,21 @@ def _html_com_creditos(html: str, sender: str, creditos: dict, foto_credit: str,
     return html + "\n" + veja_tambem + "\n" + creditos_html
 
 
-def _criar_rascunho(titulo: str, html: str, wp_category_id: int, cover_path: str, tags: list) -> dict | None:
+def _alerta_link_repetido(slug: str) -> str:
+    """Texto do alerta se outro post já usa este link; "" se não usa ou se a consulta falhou."""
+    if not slug:
+        return ""
+    existente = _run_json([str(SCRIPT_DIR / "wp_publish.py"), "find", "--slug", slug])
+    if not (existente and existente.get("exists")):
+        return ""
+    situacao = {"publish": "publicado", "future": "agendado"}.get(existente.get("status"), "rascunho")
+    print(f"[run_releases]   Link já usado no WP (#{existente['post_id']}) — sigo com alerta.", file=sys.stderr)
+    return (f"Já existe um post com este mesmo link (#{existente['post_id']}, {situacao}). "
+            "Confira se não é repetido.")
+
+
+def _criar_rascunho(titulo: str, html: str, wp_category_id: int, cover_path: str, tags: list,
+                    slug: str = "") -> dict | None:
     wp_args = [
         str(SCRIPT_DIR / "wp_publish.py"), "create",
         "--title", titulo,
@@ -409,6 +424,8 @@ def _criar_rascunho(titulo: str, html: str, wp_category_id: int, cover_path: str
         wp_args += ["--image-path", cover_path]
     if tags:
         wp_args += ["--tags", ",".join(tags)]
+    if slug:
+        wp_args += ["--slug", slug]
     return _run_json(wp_args)
 
 
@@ -432,7 +449,8 @@ def _gravar_seo(post: dict, fatos: dict, avaliacao: dict, post_id: int, card_met
 
 
 def _avaliar_faixa_verde(post: dict, checagem: dict, tem_capa: bool, cidade_post: str, body_text: str,
-                         fatos: dict, modo_agenda: bool, sender: str, seo_ok: bool) -> tuple[bool, list]:
+                         fatos: dict, modo_agenda: bool, sender: str, seo_ok: bool,
+                         link_repetido: bool = False) -> tuple[bool, list]:
     """Faixa verde em modo sombra: só informa no card e no registro, nunca publica."""
     try:
         verde, motivos_faixa = triagem.faixa_verde(
@@ -448,6 +466,9 @@ def _avaliar_faixa_verde(post: dict, checagem: dict, tem_capa: bool, cidade_post
     if post.get("_fallback"):
         verde = False
         motivos_faixa.append("conteúdo de fallback")
+    if link_repetido:
+        verde = False
+        motivos_faixa.insert(0, "link igual ao de outro post")   # o card mostra só os primeiros
     return verde, motivos_faixa
 
 
@@ -557,7 +578,8 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         return falha
 
     titulo = post.get("titulo_site") or subject[:65]
-    slug = post.get("slug") or "post-sem-slug"
+    slug = slug_curto(post.get("slug"), titulo)   # "" = o WordPress cria o link
+    nome_arquivo = slug or "post-sem-slug"        # só para os arquivos locais
     html = post.get("html", "")
     wp_category_id, tags = _categoria_e_tags(post, avaliacao, fatos)
     creditos = post.get("creditos_wordpress", {})
@@ -572,15 +594,13 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     if dry_run:
         return {"email_id": email_id, "relevante": True, "titulo": titulo, "slug": slug, "dry_run": True}
 
-    # Dedup persistente: já existe post com este slug no WP?
-    existente = _run_json([str(SCRIPT_DIR / "wp_publish.py"), "find", "--slug", slug])
-    if existente and existente.get("exists"):
-        print(f"[run_releases]   Post já existe no WP (#{existente['post_id']}), pulando.", file=sys.stderr)
-        _descartar(email, "duplicado_wp", "Duplicado no WP", dry_run, post_id=existente["post_id"])
-        return {"email_id": email_id, "relevante": True, "motivo": "Duplicado no WP"}
+    # Link repetido não descarta: avisa no card e não sobrescreve as imagens do outro post
+    alerta_link = _alerta_link_repetido(slug)
+    if alerta_link:
+        nome_arquivo += "-" + hashlib.sha1(str(email_id).encode()).hexdigest()[:6]
 
     # Pipeline de imagem (usa fatos para query — sem LLM extra)
-    img = _pipeline_imagem(email, slug, titulo, fatos=fatos)
+    img = _pipeline_imagem(email, nome_arquivo, titulo, fatos=fatos)
     cover_path = img["cover_path"]
 
     # Crédito de foto: release > gerada > Divulgação
@@ -598,16 +618,19 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     # factual no texto da arte, usa o título já checado do site em vez do texto da arte.
     arte_trocada = any(p.get("campo") == "arte"
                        for p in (checagem.get("bloqueantes") or []) + (checagem.get("alertas") or []))
-    ig_path = _arte_instagram(post, titulo, slug, wp_category_id, cover_path, arte_trocada)
+    ig_path = _arte_instagram(post, titulo, nome_arquivo, wp_category_id, cover_path, arte_trocada)
 
     # (2026-12-14) A arte IG NÃO sobe mais para a Biblioteca de Mídia do WP: o URL nunca foi usado
     # (o card do Telegram recebe o arquivo local) e cada post gerava um anexo a mais.
 
     card_meta = _montar_card(post, checagem, avaliacao, html, arte_trocada, modo_agenda)
+    if alerta_link:
+        card_meta["aviso_link"] = alerta_link                    # card de imagem pendente
+        card_meta.setdefault("alertas", []).insert(0, alerta_link)  # card completo mostra os 2 primeiros
 
     # Publica rascunho no WordPress
     html_final = _html_com_creditos(html, sender, creditos, foto_credit, wp_category_id, modo_agenda)
-    wp_result = _criar_rascunho(titulo, html_final, wp_category_id, cover_path, tags)
+    wp_result = _criar_rascunho(titulo, html_final, wp_category_id, cover_path, tags, slug)
     if not wp_result:
         print(f"[run_releases]   Erro ao criar rascunho no WP.", file=sys.stderr)
         _reg(dry_run, "erro_pipeline", email_id=email_id, etapa="wp_criar", erro="wp_publish create falhou")
@@ -623,7 +646,7 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
     cidade_post = avaliacao.get("cidade") or fatos.get("cidade", "")
     card_meta["prioridade"] = triagem.prioridade(avaliacao)
     verde, motivos_faixa = _avaliar_faixa_verde(post, checagem, bool(cover_path), cidade_post, body_text,
-                                                fatos, modo_agenda, sender, seo_ok)
+                                                fatos, modo_agenda, sender, seo_ok, bool(alerta_link))
     card_meta["faixa_verde"] = verde
     card_meta["faixa_motivos"] = motivos_faixa
     _reg(dry_run, "rascunho_criado", email_id=email_id, post_id=post_id, titulo=titulo,
@@ -634,7 +657,7 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         recentes.append({"id": post_id, "title": titulo, "status": "draft",
                          "date": datetime.now().isoformat(timespec="seconds"), "link": edit_url})
 
-    enviado = _notificar_telegram(post, post_id, titulo, slug, html, edit_url, wp_category_id, img, ig_path,
+    enviado = _notificar_telegram(post, post_id, titulo, nome_arquivo, html, edit_url, wp_category_id, img, ig_path,
                         legenda_curta, legenda_longa, card_meta)
 
     print(f"[run_releases]   Rascunho #{post_id} criado. "

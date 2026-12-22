@@ -130,7 +130,7 @@ def _get_or_create_tags(tag_names: list[str], wp_url: str, auth: tuple) -> list[
 
 
 def create_post(title: str, html: str, image_path: str = "", category_id: int = 0,
-                tag_names: list[str] | None = None) -> dict:
+                tag_names: list[str] | None = None, slug: str = "") -> dict:
     """Cria um rascunho no WordPress. Retorna dict com post_id, status, url, edit_url."""
     wp_url, auth = get_config()
 
@@ -144,6 +144,8 @@ def create_post(title: str, html: str, image_path: str = "", category_id: int = 
         "content": html,
         "status": "draft",
     }
+    if slug:
+        payload["slug"] = slug
     if media_id:
         payload["featured_media"] = media_id
     if category_id:
@@ -454,7 +456,7 @@ def _executar(args: argparse.Namespace):
         return set_seo(args.post_id, args.title, args.description, args.keyphrase)
     elif args.command == "create":
         tag_names = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
-        return create_post(args.title, args.html, args.image_path, args.category_id, tag_names)
+        return create_post(args.title, args.html, args.image_path, args.category_id, tag_names, args.slug)
     elif args.command == "publish":
         return publish_post(args.post_id)
     elif args.command == "trash":
@@ -480,6 +482,7 @@ def main() -> None:
     p_create.add_argument("--image-path", default="")
     p_create.add_argument("--category-id", type=int, default=0)
     p_create.add_argument("--tags", default="", help="Tags separadas por vírgula")
+    p_create.add_argument("--slug", default="", help="Link curto do post")
 
     # publish
     p_publish = subparsers.add_parser("publish", help="Publica um post")

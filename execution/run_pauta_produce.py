@@ -26,6 +26,7 @@ load_dotenv()
 
 import processos
 from config import CATEGORY_NAMES, TMP, VALID_CATEGORY_IDS
+from slugs import slug_curto
 
 SCRIPT_DIR = Path(__file__).parent
 OUTPUT_DIR = str(TMP)
@@ -147,7 +148,9 @@ NOTÍCIA/ANÚNCIO:
 SEO
 ════════════════════════════════
 Título: máx 65 chars, cidade + tema principal.
-Slug: lowercase, hífens, sem acentos, sem stop words.
+Slug: 3 a 6 palavras, lowercase com hífens, sem acentos nem stop words, com o nome do evento/assunto + cidade;
+sem data nem ano, salvo se forem necessários para diferenciar; nunca invente informação.
+Ex.: patrocinio-eventos-santa-barbara
 
 ════════════════════════════════
 CATEGORIAS WORDPRESS
@@ -287,7 +290,8 @@ def main() -> None:
         sys.exit(1)
 
     titulo = post.get("titulo", titulo_sugerido[:65])
-    slug = post.get("slug", titulo_sugerido.lower().replace(" ", "-")[:50])
+    slug = slug_curto(post.get("slug"), titulo or titulo_sugerido)   # "" = o WordPress cria o link
+    nome_arquivo = slug or "post-sem-slug"                           # só para os arquivos locais
     html = post.get("html", "")
     wp_category_id = post.get("wp_category_id", pauta.get("wp_category_id", 12))
     if wp_category_id not in VALID_CATEGORY_IDS:
@@ -303,7 +307,7 @@ def main() -> None:
     gen_result = _run_json([
         str(SCRIPT_DIR / "image_generate.py"),
         "--query", img_query,
-        "--slug", slug,
+        "--slug", nome_arquivo,
         "--titulo", titulo,
         "--output-dir", OUTPUT_DIR,
     ])
@@ -317,7 +321,7 @@ def main() -> None:
         ig_result = _run_json([
             str(SCRIPT_DIR / "instagram_image.py"),
             "--cover", cover_path,
-            "--slug", slug,
+            "--slug", nome_arquivo,
             "--title", titulo,
             "--category", category_name,
             "--output-dir", OUTPUT_DIR,
@@ -345,6 +349,8 @@ def main() -> None:
         wp_args += ["--image-path", cover_path]
     if tags:
         wp_args += ["--tags", ",".join(tags)]
+    if slug:
+        wp_args += ["--slug", slug]
 
     wp_result = _run_json(wp_args)
     if not wp_result:

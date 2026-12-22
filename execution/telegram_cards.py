@@ -362,6 +362,7 @@ def cmd_send_image_pending(data: dict) -> dict:
     edit_url = data.get("edit_url", "")
     suggestion_path = data.get("suggestion_path", "")
     suggestion_credit = data.get("suggestion_credit", "")
+    aviso_link = (data.get("card_meta") or {}).get("aviso_link", "")
 
     def _texto(n: int, credito: str = "") -> str:
         texto = (
@@ -371,6 +372,8 @@ def cmd_send_image_pending(data: dict) -> dict:
             f"Escolha uma opção abaixo ou edite direto no WP\\.\n\n"
             f"[Editar rascunho]({_escape(edit_url)})"
         )
+        if aviso_link:
+            texto += f"\n\n⚠️ {_escape(_cortar(aviso_link, n))}"
         if credito:
             texto += f"\n\n_Sugestão: {_escape(_cortar(credito, n))}_"
         return texto
