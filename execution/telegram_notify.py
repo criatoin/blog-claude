@@ -104,6 +104,9 @@ def main() -> None:
 
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"))
     sys.stdout.buffer.write(b"\n")
+    # quem chamou precisa saber que o card não saiu
+    if args.command in ("send-release", "send-image-pending") and not result.get("ok"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

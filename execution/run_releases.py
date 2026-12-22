@@ -454,8 +454,8 @@ def _avaliar_faixa_verde(post: dict, checagem: dict, tem_capa: bool, cidade_post
 
 def _notificar_telegram(post: dict, post_id: int, titulo: str, slug: str, html: str, edit_url: str,
                         wp_category_id: int, img: dict, ig_path: str, legenda_curta: str,
-                        legenda_longa: str, card_meta: dict) -> None:
-    """Card de aprovação completo ou, sem capa, card de imagem pendente."""
+                        legenda_longa: str, card_meta: dict) -> bool:
+    """Card de aprovação completo ou, sem capa, card de imagem pendente. False (com alerta) se não saiu."""
     cover_path = img["cover_path"]
     if cover_path:
         # Fluxo normal: card completo de aprovação
@@ -494,6 +494,10 @@ def _notificar_telegram(post: dict, post_id: int, titulo: str, slug: str, html: 
         ])
     if notify_result.returncode != 0:
         print(f"[run_releases]   Aviso: telegram_notify falhou ({notify_result.returncode}):\n{notify_result.stderr[:300]}", file=sys.stderr)
+        _alertar(f"card_falhou:{post_id}",
+                 f"O card do rascunho #{post_id} não chegou ao Telegram: \"{titulo[:200]}\". Revisar direto: {edit_url}")
+        return False
+    return True
 
 
 def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | None = None) -> dict:
@@ -631,10 +635,11 @@ def processar_email(email: dict, dry_run: bool = False, recentes: list[dict] | N
         recentes.append({"id": post_id, "title": titulo, "status": "draft",
                          "date": datetime.now().isoformat(timespec="seconds"), "link": edit_url})
 
-    _notificar_telegram(post, post_id, titulo, slug, html, edit_url, wp_category_id, img, ig_path,
+    enviado = _notificar_telegram(post, post_id, titulo, slug, html, edit_url, wp_category_id, img, ig_path,
                         legenda_curta, legenda_longa, card_meta)
 
-    print(f"[run_releases]   Rascunho #{post_id} criado. Card enviado ao Telegram.", file=sys.stderr)
+    print(f"[run_releases]   Rascunho #{post_id} criado. "
+          f"{'Card enviado ao Telegram.' if enviado else 'O card NÃO foi enviado.'}", file=sys.stderr)
 
     return {
         "email_id": email_id,

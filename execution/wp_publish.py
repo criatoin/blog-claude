@@ -183,11 +183,26 @@ def publish_post(post_id: int) -> dict:
     }
 
 
+def _ja_removido(resp: requests.Response) -> bool:
+    """410 = já na lixeira. 404 só conta se for o post: rota ou URL errada também dão 404."""
+    if resp.status_code == 410:
+        return True
+    if resp.status_code != 404:
+        return False
+    try:
+        return resp.json().get("code") == "rest_post_invalid_id"
+    except Exception:
+        return False
+
+
 def trash_post(post_id: int) -> dict:
     """Move um post para a lixeira."""
     wp_url, auth = get_config()
 
     resp = requests.delete(f"{wp_url}/wp-json/wp/v2/posts/{post_id}", auth=auth, timeout=TIMEOUT)
+    if _ja_removido(resp):  # o resultado que se queria já está feito: o card não pode ficar preso
+        return {"post_id": post_id, "status": "trash", "url": "",
+                "edit_url": f"{wp_url}/wp-admin/post.php?post={post_id}&action=edit"}
     data = _check_response(resp)
 
     return {

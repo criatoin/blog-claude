@@ -1,5 +1,6 @@
 """Monta e envia as mensagens e os cards do Telegram."""
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -48,12 +49,68 @@ def _build_remaining_buttons(entry: dict) -> list[list[dict]]:
 _escape = telegram_api.escapar
 
 
+# ─── Texto que cabe no Telegram ───────────────────────────────────────────────
+
+# Link [rótulo](url), caractere escapado ou marca de negrito/itálico do MarkdownV2
+_MARCAS = re.compile(r"\[((?:\\.|[^\]\\])*)\]\(((?:\\.|[^)\\])*)\)|\\(.)|[*_]", re.S)
+
+
+def _cortar(texto, n: int) -> str:
+    """Corta texto PURO (antes de escapar) em até n caracteres."""
+    texto = str(texto)
+    if len(texto) <= n:
+        return texto
+    return texto[:n - 1].rstrip() + "…" if n > 0 else ""
+
+
+def _ajustar(montar, limite: int = 1024) -> str:
+    """
+    montar(n) devolve a mensagem já escapada com os trechos limitados a n caracteres.
+    Encolhe n até caber: cortar depois de escapar partiria um escape, o negrito ou o link.
+    """
+    n = limite
+    mensagem = montar(n)
+    while len(mensagem) > limite and n > 0:
+        n = int(n * 0.85)
+        mensagem = montar(n)
+    return mensagem
+
+
+def _texto_simples(texto: str) -> str:
+    """Desfaz o MarkdownV2; o link vira "rótulo: url"."""
+    def _trocar(m: re.Match) -> str:
+        if m.group(2) is not None:
+            url = re.sub(r"\\(.)", r"\1", m.group(2))
+            return f"{_texto_simples(m.group(1))}: {url}"
+        return m.group(3) or ""
+    return _MARCAS.sub(_trocar, texto)
+
+
+def _enviar_formatado(metodo: str, corpo: dict, foto=None) -> dict:
+    """Envia em MarkdownV2; se o Telegram recusar (400), reenvia em texto simples com os mesmos botões."""
+    def _enviar(c: dict) -> dict:
+        if foto is None:
+            return _api(metodo, json=c)
+        foto.seek(0)
+        return _api(metodo, data=c, files={"photo": foto})
+
+    resultado = _enviar(corpo)
+    if not resultado.get("ok") and resultado.get("error_code") == 400 and "parse_mode" in corpo:
+        simples = {k: v for k, v in corpo.items() if k != "parse_mode"}
+        chave = "caption" if "caption" in simples else "text"
+        if chave in simples:
+            simples[chave] = _texto_simples(simples[chave])
+        print(f"[telegram_cards] {metodo} recusado; reenviando em texto simples.", file=sys.stderr)
+        resultado = _enviar(simples)
+    return resultado
+
+
 # ─── Envios ──────────
 
 _ROTULO_PRIORIDADE = {"alta": "alta", "media": "média", "baixa": "baixa"}
 
 
-def _linhas_triagem(card_meta: dict) -> str:
+def _linhas_triagem(card_meta: dict, n: int = 1024) -> str:
     """Prioridade + faixa verde (modo sombra) já escapadas para MarkdownV2. Vazio se o card não traz os campos."""
     linhas = []
     prio = card_meta.get("prioridade")
@@ -64,7 +121,7 @@ def _linhas_triagem(card_meta: dict) -> str:
             linhas.append(_escape("🟢 Faixa verde: eu publicaria"))
         else:
             motivos = "; ".join(str(m) for m in (card_meta.get("faixa_motivos") or [])[:3])
-            linhas.append(_escape("⚪ Fora da faixa verde" + (f": {motivos}" if motivos else "")))
+            linhas.append(_escape("⚪ Fora da faixa verde" + (f": {_cortar(motivos, n)}" if motivos else "")))
     return "\n".join(linhas)
 
 
@@ -73,9 +130,14 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
                      ig_image_path: str = "", ig_caption: str = "",
                      card_meta: dict | None = None) -> dict:
     """Envia card de aprovação com imagem, resumo e botões Site/Instagram/Descartar."""
-    if card_meta:
-        cidade = card_meta.get("cidade", "")
-        categoria = card_meta.get("categoria", "")
+    link = f"[Editar rascunho]({edit_url})"
+
+    def _simples(n: int) -> str:
+        return f"📰 *{_escape(_cortar(title, max(n, 100)))}*\n\n{_escape(_cortar(summary, n))}\n\n{link}"
+
+    def _completo(n: int) -> str:
+        cidade = _cortar(card_meta.get("cidade", ""), n)
+        categoria = _cortar(card_meta.get("categoria", ""), n)
         por_que = card_meta.get("por_que_importa", summary)
         site_score = card_meta.get("potencial_site", "")
         ig_score = card_meta.get("potencial_instagram", "")
@@ -96,19 +158,19 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
             urg_line = f"⏰ Urgência: {urg_n}/10" if urgencia else ""
         except (ValueError, TypeError):
             urg_line = ""
-        acao_line = f"💡 {_escape(acao)}" if acao else ""
-        checagem_line = _escape(card_meta.get("checagem", ""))
-        triagem_line = _linhas_triagem(card_meta)
+        acao_line = f"💡 {_escape(_cortar(acao, n))}" if acao else ""
+        checagem_line = _escape(_cortar(card_meta.get("checagem", ""), n))
+        triagem_line = _linhas_triagem(card_meta, n)
         alerta_line = (
-            f"⚠️ Revisar: {_escape('; '.join(str(a) for a in alertas[:2]))}"
+            f"⚠️ Revisar: {_escape(_cortar('; '.join(str(a) for a in alertas[:2]), n))}"
             if alertas else ""
         )
 
         partes = [
-            f"📰 *{_escape(title)}*",
+            f"📰 *{_escape(_cortar(title, max(n, 100)))}*",
             loc_cat,
             "",
-            _escape(por_que[:200]),
+            _escape(_cortar(por_que[:200], n)),
             "",
             scores,
             urg_line,
@@ -117,20 +179,12 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
             triagem_line,
             alerta_line,
             "",
-            f"[Editar rascunho]({edit_url})",
+            link,
         ]
-        import re as _re
-        caption = _re.sub(r"\n{3,}", "\n\n", "\n".join(p for p in partes if p is not None)).strip()
-    else:
-        caption = (
-            f"📰 *{_escape(title)}*\n\n"
-            f"{_escape(summary)}\n\n"
-            f"[Editar rascunho]({edit_url})"
-        )
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(p for p in partes if p is not None)).strip()
 
-    # Cap de 1024 caracteres (limite do Telegram para sendPhoto caption)
-    if len(caption) > 1024:
-        caption = caption[:1021] + "…"
+    # 1024 = limite do Telegram para legenda de foto
+    caption = _ajustar(_completo if card_meta else _simples)
 
     # Monta botões: Site sempre presente; IG só se tiver imagem
     row = [{"text": "✅ Site", "callback_data": f"publish:{post_id}:{sheets_row_id}"}]
@@ -139,29 +193,16 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
     row.append({"text": "🗑 Descartar", "callback_data": f"discard:{post_id}:{sheets_row_id}"})
     keyboard = {"inline_keyboard": [row]}
 
+    corpo = {"chat_id": _chat_id(), "parse_mode": "MarkdownV2"}
     cover_path = Path(cover)
-    if cover_path.exists():
+    if cover_path.is_file():
         with cover_path.open("rb") as f:
-            result = _api(
-                "sendPhoto",
-                data={
-                    "chat_id": _chat_id(),
-                    "caption": caption,
-                    "parse_mode": "MarkdownV2",
-                    "reply_markup": json.dumps(keyboard),
-                },
-                files={"photo": f},
-            )
+            result = _enviar_formatado(
+                "sendPhoto", {**corpo, "caption": caption, "reply_markup": json.dumps(keyboard)}, f)
     else:
-        result = _api(
+        result = _enviar_formatado(
             "sendMessage",
-            json={
-                "chat_id": _chat_id(),
-                "text": caption,
-                "parse_mode": "MarkdownV2",
-                "reply_markup": keyboard,
-                "disable_web_page_preview": False,
-            },
+            {**corpo, "text": caption, "reply_markup": keyboard, "disable_web_page_preview": False},
         )
 
     if result.get("ok"):
@@ -184,19 +225,14 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
         if ig_image_path and ig_path.exists():
             # Telegram limita caption de foto a 1024 chars — truncar antes de escapar
             caption_preview = (ig_caption[:500] + "…") if len(ig_caption) > 500 else ig_caption
-            ig_caption_text = f"📸 *Arte Instagram — Post \\#{post_id}*\n\n{_escape(caption_preview)}"
-            if len(ig_caption_text) > 1024:
-                ig_caption_text = ig_caption_text[:1021] + "…"
+            ig_caption_text = _ajustar(
+                lambda n: f"📸 *Arte Instagram — Post \\#{post_id}*\n\n{_escape(_cortar(caption_preview, n))}")
             try:
                 with ig_path.open("rb") as f:
-                    result_ig = _api(
+                    result_ig = _enviar_formatado(
                         "sendPhoto",
-                        data={
-                            "chat_id": _chat_id(),
-                            "caption": ig_caption_text,
-                            "parse_mode": "MarkdownV2",
-                        },
-                        files={"photo": f},
+                        {"chat_id": _chat_id(), "caption": ig_caption_text, "parse_mode": "MarkdownV2"},
+                        f,
                     )
                 if result_ig.get("ok"):
                     print(f"Imagem IG enviada ao Telegram.", file=sys.stderr)
@@ -327,13 +363,17 @@ def cmd_send_image_pending(data: dict) -> dict:
     suggestion_path = data.get("suggestion_path", "")
     suggestion_credit = data.get("suggestion_credit", "")
 
-    texto = (
-        f"⚠️ *Sem imagem adequada*\n\n"
-        f"📰 {_escape(titulo)}\n\n"
-        f"O rascunho foi criado sem imagem destacada\\. "
-        f"Escolha uma opção abaixo ou edite direto no WP\\.\n\n"
-        f"[Editar rascunho]({_escape(edit_url)})"
-    )
+    def _texto(n: int, credito: str = "") -> str:
+        texto = (
+            f"⚠️ *Sem imagem adequada*\n\n"
+            f"📰 {_escape(_cortar(titulo, max(n, 100)))}\n\n"
+            f"O rascunho foi criado sem imagem destacada\\. "
+            f"Escolha uma opção abaixo ou edite direto no WP\\.\n\n"
+            f"[Editar rascunho]({_escape(edit_url)})"
+        )
+        if credito:
+            texto += f"\n\n_Sugestão: {_escape(_cortar(credito, n))}_"
+        return texto
 
     row = []
     if suggestion_path and Path(suggestion_path).exists():
@@ -341,23 +381,15 @@ def cmd_send_image_pending(data: dict) -> dict:
     row.append({"text": "📷 Vou enviar foto", "callback_data": f"sendphoto:{post_id}"})
     keyboard = {"inline_keyboard": [row]}
 
+    corpo = {"chat_id": _chat_id(), "parse_mode": "MarkdownV2"}
     if suggestion_path and Path(suggestion_path).exists():
-        caption = texto
-        if suggestion_credit:
-            caption += f"\n\n_Sugestão: {_escape(suggestion_credit)}_"
-        if len(caption) > 1024:
-            caption = caption[:1021] + "…"
+        caption = _ajustar(lambda n: _texto(n, suggestion_credit))
         with Path(suggestion_path).open("rb") as f:
-            result = _api("sendPhoto", data={
-                "chat_id": _chat_id(), "caption": caption,
-                "parse_mode": "MarkdownV2",
-                "reply_markup": json.dumps(keyboard),
-            }, files={"photo": f})
+            result = _enviar_formatado(
+                "sendPhoto", {**corpo, "caption": caption, "reply_markup": json.dumps(keyboard)}, f)
     else:
-        result = _api("sendMessage", json={
-            "chat_id": _chat_id(), "text": texto,
-            "parse_mode": "MarkdownV2", "reply_markup": keyboard,
-        })
+        result = _enviar_formatado(
+            "sendMessage", {**corpo, "text": _ajustar(_texto, 4096), "reply_markup": keyboard})
 
     if result.get("ok"):
         msg_id = str(result["result"]["message_id"])
@@ -405,9 +437,20 @@ def teclado_agenda(evento_id: int) -> dict:
     ]]}
 
 
+def _cortar_dados(dados: dict, n: int) -> dict:
+    """Mesmo card com os textos limitados a n caracteres (links intactos)."""
+    curto = dict(dados)
+    for chave in ("quando", "onde", "cidade_nome", "categoria_nome", "assunto_release"):
+        if curto.get(chave):
+            curto[chave] = _cortar(curto[chave], n)
+    curto["titulo"] = _cortar(curto.get("titulo", ""), max(n, 100))
+    curto["alertas"] = [_cortar(a, n) for a in curto.get("alertas") or []]
+    return curto
+
+
 def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
     """Envia o card do evento da agenda e registra o estado por message_id."""
-    texto = texto_card_agenda(dados)
+    texto = _ajustar(lambda n: texto_card_agenda(_cortar_dados(dados, n)), 4096)
     keyboard = teclado_agenda(int(dados["evento_id"]))
     msg_payload = {
         "chat_id": _chat_id(), "text": texto,
@@ -423,17 +466,17 @@ def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
         data = {"chat_id": _chat_id()}
         if longo:
             # Legenda so com o titulo em negrito; card completo vai em sendMessage.
-            data["caption"] = f"*{_escape(dados.get('titulo', ''))}*"[:1024]
+            data["caption"] = f"*{_escape(_cortar(dados.get('titulo', ''), 400))}*"
             data["parse_mode"] = "MarkdownV2"
         else:
             data["caption"] = texto
             data["parse_mode"] = "MarkdownV2"
             data["reply_markup"] = json.dumps(keyboard)
         with Path(foto).open("rb") as f:
-            foto_res = _api("sendPhoto", data=data, files={"photo": f})
+            foto_res = _enviar_formatado("sendPhoto", data, f)
         if foto_res.get("ok"):
             if longo:
-                result = _api("sendMessage", json=msg_payload)
+                result = _enviar_formatado("sendMessage", msg_payload)
             else:
                 result = foto_res
         else:
@@ -441,7 +484,7 @@ def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
                   file=sys.stderr)
 
     if result is None:
-        result = _api("sendMessage", json=msg_payload)
+        result = _enviar_formatado("sendMessage", msg_payload)
 
     if result.get("ok"):
         msg_id = str(result["result"]["message_id"])
