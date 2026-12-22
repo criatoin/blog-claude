@@ -1,0 +1,67 @@
+/* Tela "Revisar evento" (wp-admin). Cores próprias: as variáveis do agenda.css não carregam no painel. */
+.agenda-revisar { --rv-rosa: #FF66C4; --rv-lima: #DCDF00; --rv-roxo: #5F1EB2; --rv-linha: #E4DDEE; --rv-suave: #F6F2FB; --rv-texto: #2B2B2B; --rv-mudo: #5E5E5E; --rv-verde: #1E7F4F; --rv-vermelho: #B3261E; max-width: 1180px; color: var(--rv-texto); font-size: 14px; }
+.agenda-revisar h1 { font-weight: 700; }
+.agenda-revisar__colunas { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; margin-top: 16px; }
+.agenda-revisar__previa { min-width: 0; padding: 24px; background: #fff; border: 1px solid var(--rv-linha); border-radius: 16px; }
+.agenda-revisar__capa { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--rv-suave); }
+.agenda-revisar__capa img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.agenda-revisar__capa--vazia { display: flex; align-items: center; justify-content: center; color: var(--rv-mudo); border: 2px dashed var(--rv-linha); }
+.agenda-revisar__titulo { margin: 20px 0 12px; padding: 0; font-size: 28px; line-height: 1.15; font-weight: 700; color: #232323; overflow-wrap: anywhere; }
+.agenda-revisar__subtitulo { margin: 24px 0 8px; padding: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: var(--rv-roxo); }
+.agenda-revisar__data { display: flex; gap: 16px; align-items: flex-start; padding: 14px 16px; background: var(--rv-suave); border-radius: 12px; }
+.agenda-revisar__bloco-data { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 0 0 64px; height: 72px; margin: 0; border-radius: 12px; background: var(--rv-roxo); color: #fff; line-height: 1; }
+.agenda-revisar__bloco-data small { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.agenda-revisar__bloco-data strong { font-size: 28px; font-weight: 700; }
+.agenda-revisar__horario { margin: 4px 0 6px; font-size: 16px; font-weight: 700; }
+.agenda-revisar__datas { margin: 0; padding: 0; list-style: none; columns: 1; }
+.agenda-revisar__datas li { margin: 0 0 2px; }
+.agenda-revisar__mais { color: var(--rv-mudo); font-style: italic; }
+.agenda-revisar__local { margin: 0 0 2px; font-size: 16px; }
+.agenda-revisar__endereco { margin: 0; color: var(--rv-mudo); }
+.agenda-revisar__selo { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: middle; }
+.agenda-revisar__selo--novo { background: var(--rv-lima); color: #1A1A1A; }
+.agenda-revisar__ficha { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin: 24px 0 0; padding: 16px 0 0; border-top: 1px solid var(--rv-linha); }
+.agenda-revisar__ficha dt, .agenda-revisar__enviado dt { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: var(--rv-mudo); }
+.agenda-revisar__ficha dd, .agenda-revisar__enviado dd { margin: 2px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+.agenda-revisar__links { margin: 0; padding: 0; list-style: none; }
+.agenda-revisar__links li { margin: 0 0 6px; overflow-wrap: anywhere; }
+.agenda-revisar__invalido { color: var(--rv-vermelho); }
+.agenda-revisar__descricao { font-size: 15px; line-height: 1.6; max-width: 70ch; }
+.agenda-revisar__descricao p { margin: 0 0 12px; font-size: inherit; }
+.agenda-revisar__vazio { margin: 0; color: var(--rv-mudo); font-style: italic; }
+.agenda-revisar__galeria { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.agenda-revisar__galeria li { margin: 0; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--rv-suave); }
+.agenda-revisar__galeria img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.agenda-revisar__lateral { display: flex; flex-direction: column; gap: 16px; }
+.agenda-revisar__caixa { padding: 16px 18px; background: #fff; border: 1px solid var(--rv-linha); border-radius: 16px; }
+.agenda-revisar__caixa h3 { margin: 0 0 10px; padding: 0; font-size: 15px; font-weight: 700; color: var(--rv-roxo); }
+.agenda-revisar__enviado { display: grid; gap: 8px; margin: 0; }
+.agenda-revisar__enviado > div { min-width: 0; }
+.agenda-revisar__alerta { padding: 12px 16px; border-radius: 12px; background: #FFF4C2; border: 1px solid #E0C200; color: #3D3300; line-height: 1.45; }
+.agenda-revisar__conferir { margin: 0; padding: 0; list-style: none; }
+.agenda-revisar__conferir li { position: relative; margin: 0 0 8px; padding-left: 26px; line-height: 1.4; }
+.agenda-revisar__conferir li::before { content: ""; position: absolute; left: 0; top: 2px; width: 14px; height: 14px; border: 2px solid var(--rv-roxo); border-radius: 4px; }
+.agenda-revisar__botoes { display: flex; flex-direction: column; gap: 10px; }
+.agenda-revisar .agenda-revisar__botao { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 54px; padding: 10px 16px; border-radius: 12px; border: 2px solid transparent; font-size: 17px; font-weight: 700; text-align: center; text-decoration: none; }
+.agenda-revisar .agenda-revisar__botao--aprovar { background: var(--rv-verde); color: #fff; }
+.agenda-revisar .agenda-revisar__botao--aprovar:hover { background: #17633C; color: #fff; }
+.agenda-revisar .agenda-revisar__botao--liberar { background: #fff; color: var(--rv-verde); border-color: var(--rv-verde); font-size: 15px; min-height: 46px; }
+.agenda-revisar .agenda-revisar__botao--liberar:hover { background: #EAF6EF; }
+.agenda-revisar .agenda-revisar__botao--recusar { background: #fff; color: var(--rv-vermelho); border-color: var(--rv-vermelho); }
+.agenda-revisar .agenda-revisar__botao--recusar:hover { background: #FDECEA; }
+.agenda-revisar .agenda-revisar__botao:focus-visible { outline: 3px solid var(--rv-roxo); outline-offset: 2px; }
+.agenda-revisar__editar, .agenda-revisar__voltar { display: block; text-align: center; padding: 4px 0; }
+.agenda-revisar__decidido { padding: 14px 18px; background: #fff; border-left: 4px solid var(--rv-roxo); font-size: 15px; }
+
+@media (min-width: 960px) {
+	.agenda-revisar__colunas { grid-template-columns: minmax(0, 1fr) 340px; }
+	.agenda-revisar__lateral { position: sticky; top: 48px; }
+	.agenda-revisar__datas { columns: 1; }
+}
+@media (max-width: 600px) {
+	.agenda-revisar__previa { padding: 14px; }
+	.agenda-revisar__titulo { font-size: 23px; }
+	.agenda-revisar__ficha { grid-template-columns: 1fr; }
+	.agenda-revisar__galeria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
