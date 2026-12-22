@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "execution"))
 
 import run_relatorio_seo as rr
-import telegram_notify
+import telegram_cards
 
 SEG = date(2026, 12, 14)
 
@@ -78,8 +78,8 @@ def ambiente(monkeypatch):
                  "GSC_SITE_URL": "https://x.com/", "GA4_PROPERTY_ID": "123"}.items():
         monkeypatch.setenv(k, v)
     reg = {"textos": [], "alertas": []}
-    monkeypatch.setattr(telegram_notify, "cmd_send_text", lambda t: reg["textos"].append(t) or {"ok": True})
-    monkeypatch.setattr(telegram_notify, "cmd_send_alert", lambda c, m: reg["alertas"].append((c, m)) or {"enviado": True})
+    monkeypatch.setattr(telegram_cards, "cmd_send_text", lambda t: reg["textos"].append(t) or {"ok": True})
+    monkeypatch.setattr(telegram_cards, "cmd_send_alert", lambda c, m: reg["alertas"].append((c, m)) or {"enviado": True})
     return reg
 
 

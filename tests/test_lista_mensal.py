@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "execution"))
 
 import run_lista_mensal as rl
-import telegram_notify
+import telegram_cards
 import wp_publish
 
 HOJE = date(2026, 12, 25)
@@ -51,8 +51,8 @@ def mundo(monkeypatch, tmp_path):
 
     monkeypatch.setattr(wp_publish, "create_post", criar)
     monkeypatch.setattr(wp_publish, "set_seo", lambda *a, **k: reg["seo"].append(a) or {"seo_gravado": True})
-    monkeypatch.setattr(telegram_notify, "cmd_send_text", lambda t: reg["textos"].append(t) or {"ok": True})
-    monkeypatch.setattr(telegram_notify, "cmd_send_alert", lambda c, m: reg["alertas"].append((c, m)) or {"enviado": True})
+    monkeypatch.setattr(telegram_cards, "cmd_send_text", lambda t: reg["textos"].append(t) or {"ok": True})
+    monkeypatch.setattr(telegram_cards, "cmd_send_alert", lambda c, m: reg["alertas"].append((c, m)) or {"enviado": True})
     return reg
 
 

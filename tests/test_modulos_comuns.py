@@ -112,3 +112,14 @@ def test_credenciais_sem_variaveis_sai(monkeypatch, tmp_path):
         monkeypatch.delenv(v, raising=False)
     with pytest.raises(SystemExit):
         google_oauth.obter_credenciais(["e"], str(tmp_path / "nao.json"), "S", "e")
+
+
+def test_linha_de_comando_do_telegram_nao_exige_sheets_row_id(monkeypatch, capsys):
+    import telegram_cards
+    import telegram_notify
+    vistos = []
+    monkeypatch.setattr(telegram_cards, "cmd_send_release", lambda *a, **k: vistos.append(a) or {"ok": True})
+    monkeypatch.setattr(sys, "argv", ["telegram_notify.py", "send-release", "--post-id", "1", "--title", "t",
+                                      "--summary", "s", "--edit-url", "u", "--cover", "c"])
+    telegram_notify.main()
+    assert vistos == [(1, "t", "s", "u", "c", "0")]

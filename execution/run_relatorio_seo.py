@@ -31,7 +31,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 load_dotenv(PROJECT_DIR / ".env")
 
-import telegram_notify  # noqa: E402
+import telegram_cards  # noqa: E402
 from config import FUSO  # noqa: E402
 
 
@@ -263,7 +263,7 @@ def _alertar(erro: ErroRelatorio, dry_run: bool) -> None:
         print(f"[ALERTA] {erro}")
         return
     try:
-        telegram_notify.cmd_send_alert(f"relatorio-seo-{erro.chave}", str(erro))
+        telegram_cards.cmd_send_alert(f"relatorio-seo-{erro.chave}", str(erro))
     except Exception as e:  # noqa: BLE001
         _log(f"alerta não enviado: {e}")
 
@@ -310,7 +310,7 @@ def gerar(hoje: date, dry_run: bool = False) -> int:
     if dry_run:
         print(texto)
     else:
-        res = telegram_notify.cmd_send_text(texto)
+        res = telegram_cards.cmd_send_text(texto)
         if not res.get("ok"):
             _log(f"envio ao Telegram falhou: {res}")
             return 1

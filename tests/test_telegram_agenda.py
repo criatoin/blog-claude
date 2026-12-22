@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "execution"))
 
 import telegram_bot as tb
-import telegram_notify as tn
+import telegram_cards as tc
+import telegram_pendencias as tp
 import wp_publish
 
 DADOS = {
@@ -20,11 +21,11 @@ DADOS = {
 def _env(monkeypatch, tmp_path):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
-    monkeypatch.setattr(tn, "PENDING_AGENDA_FILE", tmp_path / "pending_agenda.json")
+    monkeypatch.setattr(tp, "PENDING_AGENDA_FILE", tmp_path / "pending_agenda.json")
 
 
 def test_texto_card_tem_alertas_e_links():
-    t = tn.texto_card_agenda(DADOS)
+    t = tc.texto_card_agenda(DADOS)
     assert t.count("⚠️") == 2
     assert "Horário não confirmado" in t
     assert "Ver prévia" in t and "Editar no painel" in t
@@ -33,12 +34,12 @@ def test_texto_card_tem_alertas_e_links():
 
 
 def test_texto_card_escapa_markdown():
-    t = tn.texto_card_agenda(DADOS)
+    t = tc.texto_card_agenda(DADOS)
     assert "*Show \\(gratuito\\) \\- Praça\\.*" in t
 
 
 def test_teclado_callbacks():
-    kb = tn.teclado_agenda(7)
+    kb = tc.teclado_agenda(7)
     assert kb == {"inline_keyboard": [[
         {"text": "✅ Publicar na agenda", "callback_data": "agpub:7"},
         {"text": "🗑️ Descartar", "callback_data": "agdesc:7"},
@@ -48,9 +49,9 @@ def test_teclado_callbacks():
 def test_send_agenda_grava_estado(monkeypatch, tmp_path):
     _env(monkeypatch, tmp_path)
     chamadas = []
-    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **k: (
+    monkeypatch.setattr(tc, "_api", lambda m, poll_timeout=0, **k: (
         chamadas.append(m) or {"ok": True, "result": {"message_id": 55}}))
-    r = tn.cmd_send_agenda(DADOS)
+    r = tc.cmd_send_agenda(DADOS)
     assert r["ok"] and chamadas == ["sendMessage"]
     st = json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
     assert st["55"] == {"evento_id": 7, "titulo": DADOS["titulo"]}
@@ -135,16 +136,16 @@ def test_card_longo_foto_sem_truncar_e_teclado_na_mensagem(monkeypatch, tmp_path
         chamadas.append((m, k))
         return {"ok": True, "result": {"message_id": 10 if m == "sendPhoto" else 11}}
 
-    monkeypatch.setattr(tn, "_api", fake)
+    monkeypatch.setattr(tc, "_api", fake)
     d = _longo()
-    texto = tn.texto_card_agenda(d)
+    texto = tc.texto_card_agenda(d)
     assert len(texto) > 1024
-    r = tn.cmd_send_agenda(d, foto=_foto(tmp_path))
+    r = tc.cmd_send_agenda(d, foto=_foto(tmp_path))
     assert [c[0] for c in chamadas] == ["sendPhoto", "sendMessage"]
     assert "reply_markup" not in chamadas[0][1]["data"]
     assert "…" not in chamadas[0][1]["data"]["caption"]
     assert chamadas[1][1]["json"]["text"] == texto
-    assert chamadas[1][1]["json"]["reply_markup"] == tn.teclado_agenda(7)
+    assert chamadas[1][1]["json"]["reply_markup"] == tc.teclado_agenda(7)
     assert r["message_id"] == 11
     st = json.loads((tmp_path / "pending_agenda.json").read_text(encoding="utf-8"))
     assert list(st) == ["11"]
@@ -160,17 +161,17 @@ def test_foto_falha_cai_para_texto(monkeypatch, tmp_path):
             return {"ok": False}
         return {"ok": True, "result": {"message_id": 5}}
 
-    monkeypatch.setattr(tn, "_api", fake)
-    r = tn.cmd_send_agenda(DADOS, foto=_foto(tmp_path))
+    monkeypatch.setattr(tc, "_api", fake)
+    r = tc.cmd_send_agenda(DADOS, foto=_foto(tmp_path))
     assert chamadas == ["sendPhoto", "sendMessage"] and r["message_id"] == 5
 
 
 def test_foto_inexistente_loga_e_envia_texto(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     chamadas = []
-    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **k: (
+    monkeypatch.setattr(tc, "_api", lambda m, poll_timeout=0, **k: (
         chamadas.append(m) or {"ok": True, "result": {"message_id": 5}}))
-    tn.cmd_send_agenda(DADOS, foto=str(tmp_path / "nao.jpg"))
+    tc.cmd_send_agenda(DADOS, foto=str(tmp_path / "nao.jpg"))
     assert chamadas == ["sendMessage"]
     assert "nao encontrada" in capsys.readouterr().err
 
@@ -179,7 +180,7 @@ def test_barra_invertida_e_url_com_parenteses():
     d = dict(DADOS)
     d["titulo"] = "A\\B"
     d["preview_url"] = "https://x.com/a-b_(1)/p.html"
-    t = tn.texto_card_agenda(d)
+    t = tc.texto_card_agenda(d)
     assert "*A\\\\B*" in t
     assert "(https://x.com/a-b_(1\\)/p.html)" in t
 
@@ -212,16 +213,16 @@ def test_callback_excecao_responde_e_mantem_estado(monkeypatch, tmp_path):
 def test_estado_nao_depende_do_cwd(monkeypatch, tmp_path):
     raiz = Path(__file__).resolve().parent.parent
     # a constante real e absoluta e ancorada na raiz do projeto (nao no cwd do cron)
-    assert tn.PENDING_AGENDA_FILE == raiz / ".tmp" / "pending_agenda.json"
+    assert tp.PENDING_AGENDA_FILE == raiz / ".tmp" / "pending_agenda.json"
     alvo = tmp_path / "projeto" / ".tmp" / "pending_agenda.json"
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
-    monkeypatch.setattr(tn, "PENDING_AGENDA_FILE", alvo)
+    monkeypatch.setattr(tp, "PENDING_AGENDA_FILE", alvo)
     cwd = tmp_path / "home_do_cron"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
-    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **k: {"ok": True, "result": {"message_id": 9}})
-    assert tn.cmd_send_agenda(DADOS)["ok"]
+    monkeypatch.setattr(tc, "_api", lambda m, poll_timeout=0, **k: {"ok": True, "result": {"message_id": 9}})
+    assert tc.cmd_send_agenda(DADOS)["ok"]
     assert alvo.exists() and not (cwd / ".tmp").exists()
     assert not list(alvo.parent.glob("*.tmp"))  # escrita atomica nao deixa resto
 

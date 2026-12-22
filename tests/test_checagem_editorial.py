@@ -99,20 +99,21 @@ def test_resumo_telegram_leva_linha_e_problemas_da_checagem():
 
 
 def test_card_do_telegram_mostra_linha_de_checagem(monkeypatch):
-    import telegram_notify as tn
+    import telegram_cards as tc
+    import telegram_pendencias as tp
 
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
-    monkeypatch.setattr(tn, "_load_pending", lambda: {})
-    monkeypatch.setattr(tn, "_atualizar_pending", lambda funcao: {})
+    monkeypatch.setattr(tp, "_load_pending", lambda: {})
+    monkeypatch.setattr(tp, "_atualizar_pending", lambda funcao: {})
     captured = {}
 
     def fake_api(method, poll_timeout=0, **kwargs):
         captured["text"] = kwargs["json"]["text"]
         return {"ok": True, "result": {"message_id": 1}}
 
-    monkeypatch.setattr(tn, "_api", fake_api)
-    tn.cmd_send_release(1, "Título", "resumo", "https://x/edit", "nao-existe.jpg", "0",
+    monkeypatch.setattr(tc, "_api", fake_api)
+    tc.cmd_send_release(1, "Título", "resumo", "https://x/edit", "nao-existe.jpg", "0",
                         card_meta={"checagem": "✅ Checagem: 12 frases conferidas com o release"})
     assert "✅ Checagem: 12 frases conferidas com o release" in captured["text"]
 

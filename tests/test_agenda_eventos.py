@@ -278,9 +278,9 @@ class Fakes:
         monkeypatch.setattr(ae, "extrair_eventos", _ext)
         monkeypatch.setattr(ae.wp_publish, "agenda_importar", _imp)
         monkeypatch.setattr(ae.wp_publish, "upload_image", _up)
-        monkeypatch.setattr(ae.telegram_notify, "cmd_send_agenda",
+        monkeypatch.setattr(ae.telegram_cards, "cmd_send_agenda",
                             lambda d, foto="": self.cards.append((d, foto)) or {"ok": True})
-        monkeypatch.setattr(ae.telegram_notify, "cmd_send_text",
+        monkeypatch.setattr(ae.telegram_cards, "cmd_send_text",
                             lambda m: self.textos.append(m) or {"ok": True})
         monkeypatch.setattr(ae, "PROCESSADOS_FILE", tmp_path / "agenda_processados.json")
         monkeypatch.setattr(ae, "TENTATIVAS_FILE", tmp_path / "agenda_tentativas.json")
@@ -312,7 +312,7 @@ def test_processar_cria_e_manda_card(monkeypatch, tmp_path):
 def test_card_so_quando_novo(monkeypatch, tmp_path):
     f = Fakes(monkeypatch, tmp_path, [ev()],
               importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "draft"})
-    monkeypatch.setattr(ae.telegram_notify, "_load_pending_agenda",
+    monkeypatch.setattr(ae.telegram_pendencias, "_load_pending_agenda",
                         lambda: {"55": {"evento_id": 7, "titulo": "x"}})
     r = rodar(f)
     assert r["aceitos"] == 1 and r["cards"] == 0 and f.cards == []
@@ -425,7 +425,8 @@ def test_quando_formatos():
 def test_run_releases_segue_se_agenda_explode(monkeypatch):
     src = Path(__file__).parent.parent / "execution" / "run_releases.py"
     tree = ast.parse(src.read_text(encoding="utf-8"))
-    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "processar_email")
+    # processar_email e as etapas que ele chama
+    fns = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
     chamadas = []
     ed = types.ModuleType("editorial")
     ed.extrair_fatos = lambda t: {"k": 1}
@@ -448,12 +449,14 @@ def test_run_releases_segue_se_agenda_explode(monkeypatch):
         raise RuntimeError("agenda quebrou")
     monkeypatch.setattr(ae, "processar_release", explode)
     import triagem
-    ns = {"sys": sys, "json": _json, "_load_processed": lambda: set(), "_pipeline_imagem": lambda *a, **k: {"cover_path": ""},
+    stubs_ns = {"sys": sys, "json": _json, "argparse": __import__("argparse"), "_load_processed": lambda: set(), "_pipeline_imagem": lambda *a, **k: {"cover_path": ""},
           # funções auxiliares do run_releases usadas por processar_email (triagem de 2026-12-14)
           "triagem": triagem, "_hoje_sp": lambda: __import__("datetime").date(2026, 12, 14),
           "_descartar": lambda email, etapa, motivo, dry_run, marcar=True, **ex: {
               "email_id": email.get("id"), "relevante": False, "motivo": motivo, "etapa": etapa}}
-    exec(compile(ast.Module([fn], []), str(src), "exec"), ns)
+    ns = dict(stubs_ns)
+    exec(compile(ast.Module(fns, []), str(src), "exec"), ns)
+    ns.update(stubs_ns)  # os substitutos valem sobre as funções reais
     r = ns["processar_email"]({"id": "z", "subject": "s", "body_text": "t"}, dry_run=True)
     assert chamadas == ["relevancia"] and r["relevante"] is False
 
@@ -461,7 +464,7 @@ def test_run_releases_segue_se_agenda_explode(monkeypatch):
 def test_rascunho_sem_card_reenvia_card(monkeypatch, tmp_path):
     f = Fakes(monkeypatch, tmp_path, [ev()],
               importar=lambda p: {"ok": True, "id": 7, "novo": False, "status": "draft"})
-    monkeypatch.setattr(ae.telegram_notify, "_load_pending_agenda", lambda: {})
+    monkeypatch.setattr(ae.telegram_pendencias, "_load_pending_agenda", lambda: {})
     r = rodar(f)
     assert r["cards"] == 1 and f.cards[0][0]["evento_id"] == 7
     # publicado (nao rascunho) nunca ganha card
@@ -485,7 +488,7 @@ def test_systemexit_no_card_vira_erro(monkeypatch, tmp_path):
 
     def sai(d, foto=""):
         raise SystemExit(1)
-    monkeypatch.setattr(ae.telegram_notify, "cmd_send_agenda", sai)
+    monkeypatch.setattr(ae.telegram_cards, "cmd_send_agenda", sai)
     r = rodar(f)
     assert len(r["erros"]) == 1 and r["cards"] == 0
     assert not (tmp_path / "agenda_processados.json").exists()

@@ -35,7 +35,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 load_dotenv(PROJECT_DIR / ".env")
 
 import fact_check  # noqa: E402
-import telegram_notify  # noqa: E402
+import telegram_cards  # noqa: E402
 from config import FUSO  # noqa: E402
 import triagem  # noqa: E402
 import wp_publish  # noqa: E402
@@ -473,7 +473,7 @@ def _alertar(chave: str, mensagem: str, dry_run: bool) -> None:
         print(f"[ALERTA] {mensagem}")
         return
     try:
-        telegram_notify.cmd_send_alert(chave, mensagem)
+        telegram_cards.cmd_send_alert(chave, mensagem)
     except Exception as e:  # noqa: BLE001
         _log(f"alerta não enviado: {e}")
 
@@ -499,7 +499,7 @@ def gerar(ano: int, mes: int, hoje: date, dry_run: bool = False) -> int:
         if dry_run:
             print(texto)
         else:
-            telegram_notify.cmd_send_text(texto)
+            telegram_cards.cmd_send_text(texto)
         return 0
 
     ag = coletar_agenda(ano, mes)
@@ -518,7 +518,7 @@ def gerar(ano: int, mes: int, hoje: date, dry_run: bool = False) -> int:
 
     if total == 0:
         card = montar_card(mes, 0, 0, 0, faltam, "", 0, ag["cortado"]).replace("pronta", "NÃO criada (nada encontrado)")
-        print(card) if dry_run else telegram_notify.cmd_send_text(card)
+        print(card) if dry_run else telegram_cards.cmd_send_text(card)
         return 0
 
     itens.sort(key=lambda x: (x.datas[0], x.hora, x.titulo.casefold()))
@@ -547,7 +547,7 @@ def gerar(ano: int, mes: int, hoje: date, dry_run: bool = False) -> int:
     else:
         faltam_seo = ""
     card = montar_card(mes, agenda_n, materias_n, res["fundidas"], faltam, criado["edit_url"], total, ag["cortado"])
-    telegram_notify.cmd_send_text(card + faltam_seo)
+    telegram_cards.cmd_send_text(card + faltam_seo)
     return 0
 
 

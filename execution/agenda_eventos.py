@@ -9,7 +9,6 @@ O formato de `regra` espelha wordpress/agenda-maisblog/includes/Recorrencia.php
 import calendar
 import hashlib
 import json
-import os
 import re
 import unicodedata
 from datetime import date, datetime
@@ -17,7 +16,8 @@ from html import escape as _html
 from pathlib import Path
 
 import estado
-import telegram_notify
+import telegram_cards
+import telegram_pendencias
 import wp_publish
 from llm_call import llm_call_json
 
@@ -399,7 +399,7 @@ def _card_pendente(r: dict) -> bool:
     if r.get("status") != "draft" or r.get("id") is None:
         return False
     try:
-        pend = telegram_notify._load_pending_agenda()
+        pend = telegram_pendencias._load_pending_agenda()
         return not any(isinstance(v, dict) and v.get("evento_id") == int(r["id"]) for v in pend.values())
     except (Exception, SystemExit):
         return False
@@ -448,7 +448,7 @@ def _finalizar(email_id: str, assunto: str, out: dict) -> dict:
     _marcar_processado(email_id)
     motivo = "; ".join(out["erros"])[:300]
     try:
-        telegram_notify.cmd_send_text(
+        telegram_cards.cmd_send_text(
             f"⚠️ Agenda: desisti do release {_html(assunto)} depois de "
             f"{MAX_TENTATIVAS} tentativas ({_html(motivo)})")
     except (Exception, SystemExit) as e:
@@ -508,7 +508,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
             titulo = ev_.get("titulo", "")
             if not foto:
                 try:
-                    telegram_notify.cmd_send_text(
+                    telegram_cards.cmd_send_text(
                         f"📷 Evento para a agenda sem foto: {_html(titulo)} "
                         f"(release: {_html(assunto)}). Para entrar, cadastre pelo painel.")
                 except (Exception, SystemExit) as e:
@@ -530,7 +530,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
                 out["recusados"].append({"titulo": titulo, "motivo_recusa": motivo})
                 out["aceitos"] -= 1
                 try:
-                    telegram_notify.cmd_send_text(
+                    telegram_cards.cmd_send_text(
                         f"⚠️ Evento do release não entrou na agenda: {_html(titulo)} ({_html(motivo)})")
                 except (Exception, SystemExit) as e:
                     out["erros"].append(f"aviso de recusa falhou ({titulo}): {e}")
@@ -544,7 +544,7 @@ def processar_release(email: dict, texto: str, fatos: dict, hoje: date,
             if r.get("local_novo"):
                 alertas.append("local novo cadastrado")
             try:
-                c = telegram_notify.cmd_send_agenda({
+                c = telegram_cards.cmd_send_agenda({
                     "evento_id": r["id"], "titulo": titulo, "quando": _quando(ev_["regra"]),
                     "onde": _onde(ev_), "cidade_nome": CIDADE_NOME.get(ev_["cidade"], ev_["cidade"]),
                     "categoria_nome": _categoria_nome(ev_["categoria"]),

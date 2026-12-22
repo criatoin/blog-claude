@@ -17,7 +17,6 @@ Deve rodar continuamente (daemon). Configure no Task Scheduler ou Docker.
 
 import html
 import json
-import os
 import subprocess
 import sys
 import time
@@ -29,13 +28,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import estado
+import processos
+import telegram_acoes
 import telegram_api
+import telegram_cards
+import telegram_pendencias
 
 SCRIPT_DIR = Path(__file__).parent
 PROJECT_DIR = SCRIPT_DIR.parent
 
-PENDING_FILE = PROJECT_DIR / ".tmp" / "pending_approvals.json"
-PENDING_PAUTAS_FILE = PROJECT_DIR / ".tmp" / "pending_pautas.json"
+PENDING_FILE = telegram_pendencias.PENDING_FILE
 OFFSET_FILE = PROJECT_DIR / ".tmp" / "telegram_offset.json"
 
 CARROSSEL_TRAVA = PROJECT_DIR / ".tmp" / "carrossel.lock"
@@ -83,12 +85,10 @@ def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
                     ig_image_path: str = "", ig_caption: str = "") -> dict:
     """
     Executa Publicar (site), Publicar IG ou Descartar.
-    Delega para _execute_action de telegram_notify.
+    Delega para telegram_acoes.
     """
-    sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _execute_action as _notify_execute
-    return _notify_execute(action, post_id, sheets_row_id, user,
-                           ig_image_path=ig_image_path, ig_caption=ig_caption)
+    return telegram_acoes._execute_action(action, post_id, sheets_row_id, user,
+                                          ig_image_path=ig_image_path, ig_caption=ig_caption)
 
 
 def _data_regen(data_str: str) -> str | None:
@@ -154,7 +154,7 @@ def _handle_produce(pauta_id: str, cb_id: str, msg_id: str) -> None:
 
     # Lança produção em background (não bloqueia o loop)
     subprocess.Popen(
-        ["python3", str(SCRIPT_DIR / "run_pauta_produce.py"), "--pauta-id", pauta_id],
+        [sys.executable, str(SCRIPT_DIR / "run_pauta_produce.py"), "--pauta-id", pauta_id],
         cwd=str(PROJECT_DIR),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -211,9 +211,7 @@ def _handle_approval(action: str, post_id: int, sheets_row_id: str,
                 dados[msg_id]["published_site"] = True
             elif action == "publish_ig":
                 dados[msg_id]["published_ig"] = True
-            sys.path.insert(0, str(SCRIPT_DIR))
-            from telegram_notify import _build_remaining_buttons
-            atual["botoes"] = _build_remaining_buttons(dados[msg_id])
+            atual["botoes"] = telegram_cards._build_remaining_buttons(dados[msg_id])
             if not atual["botoes"]:
                 dados.pop(msg_id)
 
@@ -231,21 +229,12 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
     Fecha uma pendência de imagem: processa a foto, define destacada no WP,
     gera arte IG e envia o card de aprovação completo.
     """
-    sys.path.insert(0, str(SCRIPT_DIR))
     slug = entry["slug"]
     post_id = entry["post_id"]
     output_dir = str(PROJECT_DIR / ".tmp")
 
     def _run_json_local(args: list[str]) -> dict | None:
-        result = subprocess.run(["python3"] + args, capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", cwd=str(PROJECT_DIR))
-        if result.returncode != 0:
-            print(f"[bot] Erro em {Path(args[0]).name}: {result.stderr[:300]}", file=sys.stderr)
-            return None
-        try:
-            return json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return None
+        return processos.rodar_json(args, "bot")
 
     # 1. Processa para capa 1920x1080 WebP
     proc = _run_json_local([str(SCRIPT_DIR / "image_process.py"),
@@ -283,22 +272,18 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
                    "--title", entry.get("titulo", ""),
                    "--summary", entry.get("summary", ""),
                    "--edit-url", entry.get("edit_url", ""),
-                   "--cover", cover_path,
-                   "--sheets-row-id", "0"]
+                   "--cover", cover_path]
     if entry.get("card_meta"):
         notify_args += ["--card-meta", json.dumps(entry["card_meta"], ensure_ascii=False)]
     if ig_path:
         notify_args += ["--ig-image", ig_path, "--ig-caption", entry.get("legenda_curta", "")]
-    subprocess.run(["python3"] + notify_args, cwd=str(PROJECT_DIR))
+    processos.rodar(notify_args, capture=False)
     print(f"[bot] Pendência de imagem do post #{post_id} resolvida.", file=sys.stderr)
 
 
 def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: str) -> None:
     """Callbacks usethis:<post_id> e sendphoto:<post_id>."""
-    sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _load_pending_images, _atualizar_pending_images
-
-    state = _load_pending_images()
+    state = telegram_pendencias._load_pending_images()
     entry = state["cards"].get(msg_id)
     if not entry or str(entry.get("post_id")) != post_id_str:
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
@@ -311,14 +296,14 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
         _api("editMessageReplyMarkup", json={
             "chat_id": _chat_id(), "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []})})
-        _atualizar_pending_images(lambda d: d["cards"].pop(msg_id, None))
+        telegram_pendencias._atualizar_pending_images(lambda d: d["cards"].pop(msg_id, None))
         _completar_com_imagem(entry, entry.get("suggestion_path", ""))
 
     elif action == "sendphoto":
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
                                           "text": "📷 Manda a foto aqui no chat."})
         aguardando = {"post_id": entry["post_id"], "msg_id": msg_id}
-        _atualizar_pending_images(lambda d: d.__setitem__("awaiting", aguardando))
+        telegram_pendencias._atualizar_pending_images(lambda d: d.__setitem__("awaiting", aguardando))
         _send_text(f"📷 Aguardando foto para o post #{entry['post_id']} — envie como imagem aqui no chat.")
 
 
@@ -330,11 +315,9 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
                                           "text": "Não autorizado"})
         return
     try:
-        sys.path.insert(0, str(SCRIPT_DIR))
-        from telegram_notify import _load_pending_agenda, _atualizar_pending_agenda
         import wp_publish
 
-        state = _load_pending_agenda()
+        state = telegram_pendencias._load_pending_agenda()
         entry = state.get(msg_id)
         if not entry or entry.get("evento_id") != evento_id:
             _api("answerCallbackQuery", json={"callback_query_id": cb_id,
@@ -357,7 +340,7 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
         _api("editMessageReplyMarkup", json={
             "chat_id": _chat_id(), "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []})})
-        _atualizar_pending_agenda(lambda d: d.pop(msg_id, None))
+        telegram_pendencias._atualizar_pending_agenda(lambda d: d.pop(msg_id, None))
         if publicar:
             _send_text(f"✅ Publicado na agenda: {html.escape(str(res.get('url', '')))}")
         else:
@@ -370,10 +353,7 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
 
 def _handle_photo_message(message: dict) -> None:
     """Foto recebida no chat: se há pendência aguardando, resolve com ela."""
-    sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _load_pending_images, _atualizar_pending_images
-
-    state = _load_pending_images()
+    state = telegram_pendencias._load_pending_images()
     awaiting = state.get("awaiting")
     if not awaiting:
         return  # foto sem pendência ativa — ignora
@@ -402,7 +382,7 @@ def _handle_photo_message(message: dict) -> None:
     msg_id = awaiting["msg_id"]
     entry = state["cards"].get(msg_id)
     if not entry:
-        _atualizar_pending_images(lambda d: d.__setitem__("awaiting", None))
+        telegram_pendencias._atualizar_pending_images(lambda d: d.__setitem__("awaiting", None))
         return
 
     raw_path = PROJECT_DIR / ".tmp" / f"{entry['slug']}_telegram.jpg"
@@ -414,7 +394,7 @@ def _handle_photo_message(message: dict) -> None:
         dados["cards"].pop(msg_id, None)
         dados["awaiting"] = None
 
-    _atualizar_pending_images(_limpar)
+    telegram_pendencias._atualizar_pending_images(_limpar)
     _api("editMessageReplyMarkup", json={
         "chat_id": _chat_id(), "message_id": int(msg_id),
         "reply_markup": json.dumps({"inline_keyboard": []})})

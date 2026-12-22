@@ -12,7 +12,9 @@ import config
 import estado
 import registro
 import telegram_bot as tb
-import telegram_notify as tn
+import telegram_acoes as ta
+import telegram_cards as tc
+import telegram_pendencias as tp
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -29,8 +31,8 @@ def _env(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(tb, "_api", lambda m, **k: calls.append((m, k)) or {"ok": True})
     textos = []
-    monkeypatch.setattr(tn, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
-    monkeypatch.setattr(tn, "_revisoes_do_post", lambda p: 1)
+    monkeypatch.setattr(tc, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
+    monkeypatch.setattr(ta, "_revisoes_do_post", lambda p: 1)
     return calls, textos
 
 
@@ -48,7 +50,7 @@ FALHAS = [lambda *a, **k: P(1, ""), lambda *a, **k: P(0, "isto nao e json"), _ex
 def test_falha_no_wp_nao_vira_sucesso(monkeypatch, tmp_path, acao, verbo, falha):
     _, textos = _env(monkeypatch, tmp_path)
     monkeypatch.setattr(subprocess, "run", falha)
-    r = tn._execute_action(acao, 7, "0", "M")
+    r = ta._execute_action(acao, 7, "0", "M")
     assert r["ok"] is False
     assert textos == [f"❌ Não consegui {verbo} o post #7. Tente de novo."]
     assert registro.ler() == []
@@ -71,7 +73,7 @@ def test_falha_mantem_pendencia_e_botoes(monkeypatch, tmp_path, acao):
 def test_card_gravado_durante_o_download_nao_se_perde(monkeypatch, tmp_path):
     _env(monkeypatch, tmp_path)
     arq = tmp_path / "pending_images.json"
-    monkeypatch.setattr(tn, "PENDING_IMAGES_FILE", arq)
+    monkeypatch.setattr(tp, "PENDING_IMAGES_FILE", arq)
     monkeypatch.setattr(tb, "PROJECT_DIR", tmp_path)
     estado.salvar_json(arq, {"cards": {"5": {"post_id": 1, "slug": "s"}},
                              "awaiting": {"post_id": 1, "msg_id": "5"}})
@@ -141,7 +143,7 @@ def _sem_rede(*a, **k):
 def test_download_com_falha_mantem_pendencia(monkeypatch, tmp_path, capsys, get):
     _env(monkeypatch, tmp_path)
     arq = tmp_path / "pending_images.json"
-    monkeypatch.setattr(tn, "PENDING_IMAGES_FILE", arq)
+    monkeypatch.setattr(tp, "PENDING_IMAGES_FILE", arq)
     monkeypatch.setattr(tb, "PROJECT_DIR", tmp_path)
     antes = {"cards": {"5": {"post_id": 1, "slug": "s"}}, "awaiting": {"post_id": 1, "msg_id": "5"}}
     estado.salvar_json(arq, antes)
@@ -177,4 +179,4 @@ def test_estado_do_telegram_ancorado_na_raiz():
     for nome, arquivo in [("PENDING_FILE", "pending_approvals.json"), ("ALERTAS_FILE", "alertas_enviados.json"),
                           ("PENDING_PAUTAS_FILE", "pending_pautas.json"),
                           ("PENDING_IMAGES_FILE", "pending_images.json")]:
-        assert getattr(tn, nome) == config.TMP / arquivo
+        assert getattr(tp, nome) == config.TMP / arquivo

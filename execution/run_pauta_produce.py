@@ -363,7 +363,6 @@ def main() -> None:
         "--summary", html[:300].replace("<", "").replace(">", "")[:200],
         "--edit-url", edit_url,
         "--cover", cover_path or "",
-        "--sheets-row-id", "0",
     ]
     if ig_path:
         telegram_args += ["--ig-image", ig_path, "--ig-caption", legenda]

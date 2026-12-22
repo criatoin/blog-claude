@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "execution"))
 
 import run_carrossel_semanal as run
-import telegram_notify as tn
+import telegram_cards as tc
 import wp_publish
 
 FIXTURE = Path(__file__).parent / "fixtures" / "semana_2026-12-17.json"
@@ -27,9 +27,9 @@ def envio(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "PASTA_BASE", tmp_path / "carrossel")
     monkeypatch.setattr(run, "TRAVA", tmp_path / "carrossel.lock")
     textos, carrosseis = [], []
-    monkeypatch.setattr(tn, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
+    monkeypatch.setattr(tc, "cmd_send_text", lambda m: textos.append(m) or {"ok": True})
     monkeypatch.setattr(
-        tn, "cmd_send_carrossel",
+        tc, "cmd_send_carrossel",
         lambda arquivos, legenda, periodo, de=None: carrosseis.append((arquivos, legenda, periodo)) or {"ok": True},
     )
     return textos, carrosseis
@@ -81,14 +81,14 @@ def test_cmd_send_carrossel_album_legenda_e_botao(monkeypatch, tmp_path):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
     chamadas = []
-    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **kw: chamadas.append((m, kw)) or {"ok": True})
+    monkeypatch.setattr(tc, "_api", lambda m, poll_timeout=0, **kw: chamadas.append((m, kw)) or {"ok": True})
     arqs = []
     for i in range(4):
         p = tmp_path / f"s{i}.png"
         p.write_bytes(b"x")
         arqs.append(p)
     legenda = "a <b> & " + "linha\n" * 1500
-    r = tn.cmd_send_carrossel(arqs, legenda, "17 a 23/12")
+    r = tc.cmd_send_carrossel(arqs, legenda, "17 a 23/12")
     assert r["ok"]
     m0, kw0 = chamadas[0]
     assert m0 == "sendMediaGroup" and len(kw0["files"]) == 4
@@ -99,7 +99,7 @@ def test_cmd_send_carrossel_album_legenda_e_botao(monkeypatch, tmp_path):
     assert "reply_markup" not in msgs[0]
     assert msgs[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "agsem:regen"
     chamadas.clear()
-    tn.cmd_send_carrossel(arqs, "x", "17 a 23/12", date(2026, 12, 17))
+    tc.cmd_send_carrossel(arqs, "x", "17 a 23/12", date(2026, 12, 17))
     assert chamadas[-1][1]["json"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "agsem:regen:2026-12-17"
 
 
@@ -151,7 +151,7 @@ def test_aviso_que_falha_nao_levanta(monkeypatch, envio):
     def boom(m):
         raise RuntimeError("telegram fora")
 
-    monkeypatch.setattr(tn, "cmd_send_text", boom)
+    monkeypatch.setattr(tc, "cmd_send_text", boom)
     assert run.main(date(2026, 12, 14)) == 1
 
 
@@ -159,10 +159,10 @@ def test_cmd_send_carrossel_um_arquivo_usa_senddocument(monkeypatch, tmp_path):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
     chamadas = []
-    monkeypatch.setattr(tn, "_api", lambda m, poll_timeout=0, **kw: chamadas.append(m) or {"ok": True})
+    monkeypatch.setattr(tc, "_api", lambda m, poll_timeout=0, **kw: chamadas.append(m) or {"ok": True})
     p = tmp_path / "a.png"
     p.write_bytes(b"x")
-    assert tn.cmd_send_carrossel([p], "leg", "p")["ok"]
+    assert tc.cmd_send_carrossel([p], "leg", "p")["ok"]
     assert chamadas[0] == "sendDocument"
 
 
@@ -171,7 +171,7 @@ def test_cmd_send_carrossel_quantidade_invalida(monkeypatch, tmp_path, n):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
     with pytest.raises(ValueError):
-        tn.cmd_send_carrossel([tmp_path / f"{i}.png" for i in range(n)], "l", "p")
+        tc.cmd_send_carrossel([tmp_path / f"{i}.png" for i in range(n)], "l", "p")
 
 
 def test_trava_recente_nao_gera(monkeypatch, envio):
@@ -200,7 +200,7 @@ def test_falha_no_envio_avisa_e_retorna_1(monkeypatch, envio, capsys):
     textos, _ = envio
     monkeypatch.setattr(wp_publish, "agenda_semana", lambda de, ate: _dados_fixture())
     monkeypatch.setattr(run, "desenhar", lambda c, pasta: [pasta / "a.jpg"])
-    monkeypatch.setattr(tn, "cmd_send_carrossel", lambda *a, **k: {"ok": False})
+    monkeypatch.setattr(tc, "cmd_send_carrossel", lambda *a, **k: {"ok": False})
     assert run.main(date(2026, 12, 14)) == 1
     assert any("envio ao Telegram falhou" in t for t in textos)
     err = capsys.readouterr().err

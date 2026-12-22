@@ -11,9 +11,8 @@ registrar() NUNCA levanta exceção: registro é observabilidade, não pode derr
 import json
 import sys
 from datetime import datetime
-from pathlib import Path
 
-from config import FUSO, RAIZ as PROJECT_DIR, TMP
+from config import FUSO, TMP
 
 ARQUIVO = TMP / "decisoes.jsonl"
 

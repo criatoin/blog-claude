@@ -25,7 +25,7 @@ sys.path.insert(0, str(RAIZ / "execution"))
 
 load_dotenv()
 
-import telegram_notify  # noqa: E402
+import telegram_cards  # noqa: E402
 import wp_publish  # noqa: E402
 from execution.carrossel_agenda import legenda, organizar  # noqa: E402
 from execution.carrossel_desenho import desenhar  # noqa: E402
@@ -48,7 +48,7 @@ def janela(hoje: date) -> tuple[date, date]:
 def _avisar(texto: str) -> None:
     """Aviso best-effort no Telegram: nunca levanta."""
     try:
-        telegram_notify.cmd_send_text(texto)
+        telegram_cards.cmd_send_text(texto)
     except Exception as e:  # noqa: BLE001
         _log(f"não foi possível avisar no Telegram: {e}")
 
@@ -95,7 +95,7 @@ def _gerar(hoje: date | None = None, de: date | None = None) -> int:
         c = organizar(dados)
         if not c.slides:
             _log("semana vazia")
-            telegram_notify.cmd_send_text(
+            telegram_cards.cmd_send_text(
                 f"Agenda de {de:%d/%m} a {ate:%d/%m} vazia: nenhum evento para o carrossel."
             )
             return 0
@@ -106,7 +106,7 @@ def _gerar(hoje: date | None = None, de: date | None = None) -> int:
         pasta.mkdir(parents=True)
 
         arquivos = desenhar(c, pasta)
-        res = telegram_notify.cmd_send_carrossel(arquivos, legenda(c), c.periodo, de)
+        res = telegram_cards.cmd_send_carrossel(arquivos, legenda(c), c.periodo, de)
     except Exception as e:  # noqa: BLE001 — qualquer falha vira aviso, nunca traceback mudo
         _log(f"falha: {e!r}")
         _avisar(f"⚠️ Carrossel da agenda: falha ao gerar ou enviar ({html.escape(str(e)[:300])}).")
