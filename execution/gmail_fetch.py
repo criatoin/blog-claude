@@ -39,6 +39,7 @@ import estado
 
 # Janela de busca: cobre de sexta à noite até segunda (o cron só roda em horário comercial)
 JANELA_HORAS = 96
+JANELA_SEM_HISTORICO_HORAS = 3  # sem processed_emails.json não dá para saber o que já virou rascunho
 # Mesmo arquivo que o run_releases grava: e-mail já processado nem é baixado
 PROCESSADOS_FILE = config.TMP / "processed_emails.json"
 NOME_MAXIMO = 120
@@ -249,6 +250,37 @@ def _montar_email(msg, numero: str, output_dir: Path) -> dict:
     }
 
 
+def _historico() -> tuple[set, datetime]:
+    """
+    E-mails já processados e a data a partir da qual buscar. Se o processed_emails.json sumiu ou está
+    corrompido (volume novo ou perdido), usa a janela curta e grava o marco em gmail_marco_zero.json:
+    o arquivo volta a existir no primeiro rascunho, e a busca não pode recuar para antes da perda.
+    """
+    agora = datetime.now(timezone.utc)
+    marco = PROCESSADOS_FILE.with_name("gmail_marco_zero.json")
+    try:
+        dados = estado.ler_json(PROCESSADOS_FILE, None)
+    except OSError:
+        dados = None
+
+    if not isinstance(dados, list):
+        inicio = agora - timedelta(hours=JANELA_SEM_HISTORICO_HORAS)
+        print(f"[gmail_fetch] AVISO: {PROCESSADOS_FILE.name} ausente ou corrompido; buscando só as últimas "
+              f"{JANELA_SEM_HISTORICO_HORAS} h para não duplicar rascunhos.", file=sys.stderr)
+        try:
+            estado.salvar_json(marco, {"desde": inicio.isoformat()})
+        except OSError as e:
+            print(f"[gmail_fetch] Não consegui gravar {marco.name}: {e}", file=sys.stderr)
+        return set(), inicio
+
+    desde = agora - timedelta(hours=JANELA_HORAS)
+    try:
+        desde = max(desde, datetime.fromisoformat(estado.ler_json(marco, {})["desde"]))
+    except (OSError, KeyError, ValueError, TypeError):
+        pass  # sem marco: janela cheia
+    return set(dados), desde
+
+
 def fetch_emails(max_results: int, output_dir: Path) -> list[dict]:
     host = os.getenv("IMAP_HOST", "imap.hostinger.com")
     user = os.getenv("IMAP_USER", "")
@@ -271,7 +303,8 @@ def fetch_emails(max_results: int, output_dir: Path) -> list[dict]:
 
     # SINCE pega lidos e não lidos (clientes de e-mail podem marcar como lido antes do pipeline).
     # Nada é marcado aqui (BODY.PEEK): quem evita repetir é o processed_emails.json.
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=JANELA_HORAS)).strftime("%d-%b-%Y")
+    processados, desde = _historico()
+    cutoff = desde.strftime("%d-%b-%Y")
     try:
         status, data = conn.search(None, f'SINCE "{cutoff}"')
     except Exception as e:
@@ -280,11 +313,6 @@ def fetch_emails(max_results: int, output_dir: Path) -> list[dict]:
     if status != "OK":
         print(f"[gmail_fetch] Busca IMAP recusada: {status}", file=sys.stderr)
         sys.exit(1)
-
-    try:
-        processados = set(estado.ler_json(PROCESSADOS_FILE, []))
-    except OSError:
-        processados = set()
 
     caiu = False
 

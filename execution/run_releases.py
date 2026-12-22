@@ -131,13 +131,12 @@ def _descartar(email: dict, etapa: str, motivo: str, dry_run: bool, marcar: bool
     return {"email_id": email_id, "relevante": False, "motivo": motivo, "etapa": etapa, **extra}
 
 
-def _buscar_recentes() -> list[dict]:
-    """Posts dos últimos 60 dias (draft/publish/future) para a triagem de assunto repetido. Falha → []."""
+def _buscar_recentes() -> list[dict] | None:
+    """Posts dos últimos 60 dias (draft/publish/future) para a triagem de assunto repetido. None = falhou."""
     r = _run_json([str(SCRIPT_DIR / "wp_publish.py"), "recent", "--days", str(JANELA_RECENTES_DIAS)])
     if not isinstance(r, list):
-        print("[run_releases] Aviso: não consegui listar posts recentes — triagem de assunto repetido desligada neste ciclo.",
-              file=sys.stderr)
-        return []
+        print("[run_releases] Aviso: não consegui listar posts recentes no WordPress.", file=sys.stderr)
+        return None
     print(f"[run_releases] {len(r)} post(s) recente(s) carregado(s) para triagem de assunto.", file=sys.stderr)
     return r
 
@@ -749,6 +748,17 @@ def _ciclo(args: argparse.Namespace) -> None:
         sys.exit(0)
 
     recentes = _buscar_recentes()   # uma vez por ciclo; cada rascunho novo é acrescentado à lista
+    if recentes is None:
+        # WordPress fora: não dá para criar rascunho, então não gasta IA nem conta tentativa
+        if not args.dry_run:
+            _reg(args.dry_run, "ciclo_releases", total=0, relevantes=0, descartados=0, rascunhos=0, erros=1,
+                 erro="wordpress_fora")
+            _alertar("wordpress_fora", "O WordPress não respondeu. Nenhum e-mail foi processado; "
+                                       "eles serão tentados no próximo ciclo.")
+            print(json.dumps({"resultados": [], "resumo": {"total": 0, "erros": 1}, "erro": "wordpress_fora"},
+                             ensure_ascii=False, indent=2))
+            sys.exit(1)
+        recentes = []   # dry-run segue sem a triagem de assunto repetido
     import llm_call
     resultados = []
     for email in emails:

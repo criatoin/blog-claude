@@ -66,6 +66,7 @@ def buscar(monkeypatch, tmp_path):
     monkeypatch.setenv("IMAP_PASSWORD", "p")
     processados = tmp_path / "processed_emails.json"
     monkeypatch.setattr(gmail_fetch, "PROCESSADOS_FILE", processados)
+    processados.write_text("[]", encoding="utf-8")   # instalação já em uso: janela cheia
 
     def _buscar(caixa, maximo=10, agora=None):
         monkeypatch.setattr(gmail_fetch.imaplib, "IMAP4_SSL", lambda *a, **k: caixa)

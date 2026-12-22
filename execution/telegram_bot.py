@@ -224,7 +224,25 @@ def _handle_approval(action: str, post_id: int, sheets_row_id: str,
             })
 
 
-def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
+def _devolver_pendencia(entry: dict, msg_id: str) -> None:
+    """A foto não serviu: a pendência volta, já aguardando outra, e o card recupera os botões."""
+    post_id = entry["post_id"]
+
+    def _voltar(dados: dict) -> None:
+        dados["cards"][msg_id] = entry
+        dados["awaiting"] = {"post_id": post_id, "msg_id": msg_id}
+
+    telegram_pendencias._atualizar_pending_images(_voltar)
+    botoes = []
+    if entry.get("suggestion_path") and Path(entry["suggestion_path"]).exists():
+        botoes.append({"text": "✔️ Usar sugestão", "callback_data": f"usethis:{post_id}"})
+    botoes.append({"text": "📷 Vou enviar foto", "callback_data": f"sendphoto:{post_id}"})
+    _api("editMessageReplyMarkup", json={
+        "chat_id": _chat_id(), "message_id": int(msg_id),
+        "reply_markup": json.dumps({"inline_keyboard": [botoes]})})
+
+
+def _completar_com_imagem(entry: dict, raw_image_path: str, msg_id: str) -> None:
     """
     Fecha uma pendência de imagem: processa a foto, define destacada no WP,
     gera arte IG e envia o card de aprovação completo.
@@ -241,6 +259,7 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
                             "--input", raw_image_path, "--slug", slug,
                             "--output-dir", output_dir])
     if not proc or not proc.get("path"):
+        _devolver_pendencia(entry, msg_id)
         _send_text(f"❌ Falha ao processar a imagem do post #{post_id}. Tente outra foto.")
         return
     cover_path = proc["path"]
@@ -277,7 +296,10 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
         notify_args += ["--card-meta", json.dumps(entry["card_meta"], ensure_ascii=False)]
     if ig_path:
         notify_args += ["--ig-image", ig_path, "--ig-caption", entry.get("legenda_curta", "")]
-    processos.rodar(notify_args, capture=False)
+    if processos.rodar(notify_args, capture=False).returncode != 0:
+        _send_text(f"⚠️ O card do post #{post_id} não saiu: {html.escape(str(entry.get('titulo', ''))[:200])}\n"
+                   f"Revisar direto: {html.escape(str(entry.get('edit_url', '')))}")
+        return
     print(f"[bot] Pendência de imagem do post #{post_id} resolvida.", file=sys.stderr)
 
 
@@ -297,7 +319,7 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
             "chat_id": _chat_id(), "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []})})
         telegram_pendencias._atualizar_pending_images(lambda d: d["cards"].pop(msg_id, None))
-        _completar_com_imagem(entry, entry.get("suggestion_path", ""))
+        _completar_com_imagem(entry, entry.get("suggestion_path", ""), msg_id)
 
     elif action == "sendphoto":
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
@@ -400,7 +422,7 @@ def _handle_photo_message(message: dict) -> None:
         "reply_markup": json.dumps({"inline_keyboard": []})})
 
     _send_text(f"✅ Foto recebida! Processando o post #{entry['post_id']}...")
-    _completar_com_imagem(entry, str(raw_path))
+    _completar_com_imagem(entry, str(raw_path), msg_id)
 
 
 # ─── Roteamento ────────────────────────────────────────────────────────────────

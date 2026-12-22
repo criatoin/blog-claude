@@ -54,6 +54,11 @@ com mais naturalidade e evita clichês de assessoria de imprensa.
 Antes (só o dia corrente) o que chegava depois do ciclo das 17h e no fim de semana nunca era lido. O IMAP
 filtra por dia (`SINCE`), então a janela real é um pouco maior.
 
+**Sem `processed_emails.json`** (ausente ou corrompido: volume novo ou perdido) a busca usa a janela curta, de 3 h
+(na prática, o dia de hoje), com aviso no log, para não duplicar rascunhos. O momento da perda fica em
+`.tmp/gmail_marco_zero.json` e a busca não recua para antes dele nos 4 dias seguintes. Uma lista vazia (`[]`)
+conta como arquivo existente: em instalação nova, criar o arquivo com `[]` libera as 96 h.
+
 **Fila:** primeiro lê só o `Message-ID` de cada mensagem, tira as que estão em `.tmp/processed_emails.json` e baixa
 os `--max` (10) **mais antigos**; o resto sai nos ciclos seguintes. Tudo com `BODY.PEEK` (nada é marcado como lido;
 `RFC822` marcaria). O identificador é o `Message-ID` ou, sem ele, o número da mensagem na caixa: não mudar a forma
@@ -62,9 +67,11 @@ de calcular, senão e-mails antigos voltam como rascunhos duplicados.
 **Limite de tentativas:** erro de conteúdo, do WordPress, exceção ou falha na avaliação de relevância soma 1 em
 `.tmp/releases_tentativas.json`. No **5º** erro o e-mail é marcado como processado e o Telegram recebe o assunto
 (publicar à mão se for importante). Sucesso ou descarte zera. Não conta em `--dry-run`, com modelo fora do
-catálogo, com falha na busca de e-mails nem quando o OpenRouter recusa a conta (HTTP 401/402/403 ou chave ausente).
+catálogo, com falha na busca de e-mails, com o WordPress fora nem quando o OpenRouter recusa a conta (HTTP 401/402/403 ou chave ausente).
 Para reprocessar um e-mail, tirar o id dele de `processed_emails.json` (ele precisa estar na janela).
-Atenção: uma queda do WordPress ou do OpenRouter (5xx) que dure 5 ciclos faz desistir dos e-mails da fila, com um
+**WordPress fora:** se a listagem de posts recentes falhar (vir vazia é normal), o ciclo encerra antes de processar
+qualquer e-mail (`erro="wordpress_fora"`), sem gastar IA nem contar tentativa. Em `--dry-run` segue sem a triagem.
+Atenção: uma falha só na criação do post, ou uma queda do OpenRouter (5xx) que dure 5 ciclos faz desistir dos e-mails da fila, com um
 alerta por assunto.
 
 **Alertas no Telegram** (repetidos só depois de 6 h por chave):
@@ -72,12 +79,14 @@ alerta por assunto.
 | Chave | Quando |
 |---|---|
 | `gmail_falhou` | não conseguiu buscar os e-mails |
+| `wordpress_fora` | o WordPress não respondeu no começo do ciclo |
 | `llm_conta` | o OpenRouter recusou chave ou crédito |
 | `email_desistido:<hash>` | 5 erros no mesmo e-mail |
 | `card_falhou:<post_id>` | rascunho criado, mas o card não saiu (vai com título e link de edição) |
 
 **Cards:** textos longos são encurtados **antes** do escape do MarkdownV2. Se o Telegram recusar a formatação
-(400), o card é reenviado em texto simples, com os mesmos botões. `telegram_notify.py send-release` e
+(400), o card é reenviado em texto simples, com os mesmos botões. No bot, se o card final depois da foto não sair,
+o chat recebe título, número e link; se a foto não puder ser processada, a pendência volta (botões e espera de foto). `telegram_notify.py send-release` e
 `send-image-pending` saem com código 1 quando o card não sai. Descartar um post que já está na lixeira (410) ou
 não existe mais (404 `rest_post_invalid_id`) conta como sucesso.
 
