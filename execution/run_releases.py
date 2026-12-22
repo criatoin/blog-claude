@@ -24,7 +24,6 @@ import argparse
 import hashlib
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -33,30 +32,26 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
+import config
+import processos
 import registro
 import triagem
+from config import CATEGORY_NAMES, VALID_CATEGORY_IDS
 
 
 def _guard_horario() -> None:
     """Roda apenas em dias úteis (seg-sex) entre 8h e 18h (horário de Brasília explícito)."""
-    agora = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    agora = datetime.now(config.FUSO)
     if agora.weekday() >= 5 or not (8 <= agora.hour < 18):
         print(f"[releases] Fora do horário operacional ({agora.strftime('%a %H:%M')}). Encerrando.")
         sys.exit(0)
 
 
 SCRIPT_DIR = Path(__file__).parent
-PROJECT_DIR = SCRIPT_DIR.parent
-OUTPUT_DIR = str(PROJECT_DIR / ".tmp")
-PROCESSED_FILE = PROJECT_DIR / ".tmp" / "processed_emails.json"
-VALID_CATEGORY_IDS = {10, 11, 12, 13, 19, 22, 23, 384, 533, 540, 561}
-CATEGORY_NAMES = {
-    23: "Música", 22: "Arte", 533: "Audiovisual", 540: "Literatura",
-    384: "Educação", 11: "Diversão", 561: "Carnaval", 13: "Cultura",
-    19: "Rolês", 10: "Comida", 12: "Eventos",
-}
+PROJECT_DIR = config.RAIZ
+OUTPUT_DIR = str(config.TMP)
+PROCESSED_FILE = config.TMP / "processed_emails.json"
 
 
 PROCESSED_LIMITE = 3000
@@ -87,29 +82,12 @@ def _mark_processed(email_id: str) -> None:
     PROCESSED_FILE.write_text(json.dumps(lista, ensure_ascii=False), encoding="utf-8")
 
 
-def _run(args: list[str], capture: bool = True) -> subprocess.CompletedProcess:
-    """Executa um script Python e retorna o CompletedProcess."""
-    return subprocess.run(
-        ["python"] + args,
-        capture_output=capture,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        cwd=str(PROJECT_DIR),
-    )
+_run = processos.rodar
 
 
 def _run_json(args: list[str]) -> dict | list | None:
     """Executa script e parseia stdout como JSON. Retorna None em caso de erro."""
-    result = _run(args)
-    if result.returncode != 0:
-        print(f"[run_releases] Erro em {args[0]}:\n{result.stderr}", file=sys.stderr)
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as e:
-        print(f"[run_releases] JSON inválido de {args[0]}: {e}\nSaída: {result.stdout[:500]}", file=sys.stderr)
-        return None
+    return processos.rodar_json(args, "run_releases", executor=_run)
 
 
 def _alertar(chave: str, mensagem: str) -> None:
@@ -134,7 +112,7 @@ JANELA_RECENTES_DIAS = 60
 
 
 def _hoje_sp():
-    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    return datetime.now(config.FUSO).date()
 
 
 def _reg(dry_run: bool, evento: str, **dados) -> None:

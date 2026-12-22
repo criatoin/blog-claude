@@ -39,10 +39,11 @@ import sys
 import time
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 
 load_dotenv()
+
+import telegram_api
 
 PENDING_FILE = Path(".tmp/pending_approvals.json")
 PENDING_PAUTAS_FILE = Path(".tmp/pending_pautas.json")
@@ -50,34 +51,9 @@ ALERTAS_FILE = Path(".tmp/alertas_enviados.json")
 ALERTA_JANELA_SECS = 6 * 3600  # mesma chave não é reenviada antes disso
 
 
-def _token() -> str:
-    t = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    if not t:
-        print("Erro: TELEGRAM_BOT_TOKEN não configurado", file=sys.stderr)
-        sys.exit(1)
-    return t
-
-
-def _chat_id() -> str:
-    c = os.getenv("TELEGRAM_CHAT_ID", "")
-    if not c:
-        print("Erro: TELEGRAM_CHAT_ID não configurado", file=sys.stderr)
-        sys.exit(1)
-    return c
-
-
-def _api(method: str, poll_timeout: int = 0, **kwargs) -> dict:
-    """Chama a Bot API do Telegram.
-    poll_timeout: tempo de long polling do getUpdates (o requests timeout deve ser maior).
-    """
-    url = f"https://api.telegram.org/bot{_token()}/{method}"
-    # Garante que o timeout HTTP seja 10s maior que o poll do Telegram
-    http_timeout = max(30, poll_timeout + 10)
-    resp = requests.post(url, timeout=http_timeout, **kwargs)
-    data = resp.json()
-    if not data.get("ok"):
-        print(f"Telegram API erro em {method}: {data}", file=sys.stderr)
-    return data
+_token = telegram_api.token
+_chat_id = telegram_api.chat_id
+_api = telegram_api.chamar
 
 
 # ─── Pending approvals (estado persistido em .tmp/) ──────────
@@ -118,6 +94,9 @@ def _build_remaining_buttons(entry: dict) -> list[list[dict]]:
         row.append({"text": "🗑 Descartar", "callback_data": f"discard:{post_id}:{row_id}"})
 
     return [row] if row else []
+
+
+_escape = telegram_api.escapar
 
 
 # ─── Comandos ──────────
@@ -820,14 +799,6 @@ def _get_offset() -> int:
 def _save_offset(offset: int) -> None:
     OFFSET_FILE.parent.mkdir(parents=True, exist_ok=True)
     OFFSET_FILE.write_text(json.dumps({"offset": offset}))
-
-
-# ─── Markdown V2 escape ──────────
-
-def _escape(text: str) -> str:
-    """Escapa caracteres especiais do MarkdownV2 do Telegram."""
-    special = "\\_*[]()~`>#+-=|{}.!"
-    return "".join(f"\\{c}" if c in special else c for c in text)
 
 
 # ─── Main ──────────

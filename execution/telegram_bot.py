@@ -28,6 +28,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import estado
+import telegram_api
+
 SCRIPT_DIR = Path(__file__).parent
 PROJECT_DIR = SCRIPT_DIR.parent
 
@@ -43,53 +46,18 @@ POLL_TIMEOUT = 30  # segundos de long polling
 
 # ─── Telegram API ─────────────────────────────────────────────────────────────
 
-def _token() -> str:
-    t = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    if not t:
-        print("Erro: TELEGRAM_BOT_TOKEN não configurado", file=sys.stderr)
-        sys.exit(1)
-    return t
-
-
-def _chat_id() -> str:
-    c = os.getenv("TELEGRAM_CHAT_ID", "")
-    if not c:
-        print("Erro: TELEGRAM_CHAT_ID não configurado", file=sys.stderr)
-        sys.exit(1)
-    return c
+_token = telegram_api.token
+_chat_id = telegram_api.chat_id
 
 
 def _api(method: str, **kwargs) -> dict:
-    url = f"https://api.telegram.org/bot{_token()}/{method}"
-    http_timeout = POLL_TIMEOUT + 15
-    try:
-        resp = requests.post(url, timeout=http_timeout, **kwargs)
-        data = resp.json()
-        if not data.get("ok"):
-            print(f"[bot] Telegram API erro em {method}: {data}", file=sys.stderr)
-        return data
-    except requests.exceptions.Timeout:
-        print(f"[bot] Timeout em {method}", file=sys.stderr)
-        return {"ok": False}
-    except Exception as e:
-        print(f"[bot] Erro em {method}: {e}", file=sys.stderr)
-        return {"ok": False}
+    return telegram_api.chamar_seguro(method, http_timeout=POLL_TIMEOUT + 15, **kwargs)
 
 
 # ─── Persistência ─────────────────────────────────────────────────────────────
 
 def _load_json(path: Path) -> dict:
-    if path.exists():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-    return {}
-
-
-def _save_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return estado.ler_json(path, {})
 
 
 def _get_offset() -> int:
@@ -97,7 +65,7 @@ def _get_offset() -> int:
 
 
 def _save_offset(offset: int) -> None:
-    _save_json(OFFSET_FILE, {"offset": offset})
+    estado.salvar_json(OFFSET_FILE, {"offset": offset})
 
 
 # ─── Ações ────────────────────────────────────────────────────────────────────

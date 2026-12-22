@@ -12,11 +12,10 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-ARQUIVO = PROJECT_DIR / ".tmp" / "decisoes.jsonl"
-FUSO = ZoneInfo("America/Sao_Paulo")
+from config import FUSO, RAIZ as PROJECT_DIR, TMP
+
+ARQUIVO = TMP / "decisoes.jsonl"
 
 
 def registrar(evento: str, **dados) -> None:

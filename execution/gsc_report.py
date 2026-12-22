@@ -23,8 +23,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
-from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
+
+from google_oauth import obter_credenciais
 from googleapiclient.discovery import build
 
 load_dotenv()
@@ -35,56 +36,7 @@ TOKEN_FILE = "token_gsc.json"
 
 def get_credentials() -> Credentials:
     """Obtém credenciais OAuth2 para o Search Console."""
-    creds = None
-
-    if os.path.exists(TOKEN_FILE):
-        creds = Credentials.from_authorized_user_file(TOKEN_FILE)
-
-    if creds and creds.valid:
-        return creds
-
-    if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-        _save_token(creds)
-        return creds
-
-    client_id = os.getenv("GOOGLE_CLIENT_ID")
-    client_secret = os.getenv("GOOGLE_CLIENT_SECRET")
-    refresh_token = os.getenv("GOOGLE_REFRESH_TOKEN")
-
-    if not all([client_id, client_secret, refresh_token]):
-        print(
-            "Erro: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e GOOGLE_REFRESH_TOKEN "
-            "devem estar no .env",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    creds = Credentials(
-        token=None,
-        refresh_token=refresh_token,
-        token_uri="https://oauth2.googleapis.com/token",
-        client_id=client_id,
-        client_secret=client_secret,
-        scopes=SCOPES,
-    )
-    try:
-        creds.refresh(Request())
-    except Exception as e:
-        print(
-            f"Erro ao autenticar Google Search Console: {e}\n"
-            "Verifique se o GOOGLE_REFRESH_TOKEN tem escopo 'webmasters.readonly'.\n"
-            "Se não tiver, gere um novo token com o escopo correto.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    _save_token(creds)
-    return creds
-
-
-def _save_token(creds: Credentials) -> None:
-    with open(TOKEN_FILE, "w") as f:
-        f.write(creds.to_json())
+    return obter_credenciais(SCOPES, TOKEN_FILE, "Google Search Console", "webmasters.readonly")
 
 
 def fetch_gsc_queries(

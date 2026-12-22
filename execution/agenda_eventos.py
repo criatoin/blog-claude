@@ -16,6 +16,7 @@ from datetime import date, datetime
 from html import escape as _html
 from pathlib import Path
 
+import estado
 import telegram_notify
 import wp_publish
 from llm_call import llm_call_json
@@ -414,10 +415,7 @@ def _ler_processados() -> list[str]:
 
 def _marcar_processado(email_id: str) -> None:
     ids = [i for i in _ler_processados() if i != email_id] + [email_id]
-    PROCESSADOS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PROCESSADOS_FILE.with_name(PROCESSADOS_FILE.name + ".tmp")
-    tmp.write_text(json.dumps(ids[-500:], ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, PROCESSADOS_FILE)
+    estado.salvar_json(PROCESSADOS_FILE, ids[-500:], indent=None)
 
 
 def _ler_tentativas() -> dict[str, int]:
@@ -429,10 +427,7 @@ def _ler_tentativas() -> dict[str, int]:
 
 
 def _gravar_tentativas(d: dict[str, int]) -> None:
-    TENTATIVAS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = TENTATIVAS_FILE.with_name(TENTATIVAS_FILE.name + ".tmp")
-    tmp.write_text(json.dumps(dict(list(d.items())[-500:]), ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, TENTATIVAS_FILE)
+    estado.salvar_json(TENTATIVAS_FILE, dict(list(d.items())[-500:]), indent=None)
 
 
 def _finalizar(email_id: str, assunto: str, out: dict) -> dict:

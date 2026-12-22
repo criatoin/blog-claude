@@ -13,7 +13,6 @@ Uso:
 """
 
 import json
-import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -22,9 +21,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import estado
+import processos
+from config import TMP
+
 SCRIPT_DIR = Path(__file__).parent
-PROJECT_DIR = SCRIPT_DIR.parent
-PAUTAS_FILE = PROJECT_DIR / ".tmp" / "pautas_semana.json"
+PAUTAS_FILE = TMP / "pautas_semana.json"
 
 # Queries fixas — cobertura das 4 cidades + agenda regional
 QUERIES = [
@@ -42,17 +44,7 @@ QUERIES = [
 
 
 def _run_json(args: list[str]) -> dict | list | None:
-    result = subprocess.run(
-        ["python"] + args, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", cwd=str(PROJECT_DIR),
-    )
-    if result.returncode != 0:
-        print(f"[pauta_gen] Aviso em {Path(args[0]).name}:\n{result.stderr[:500]}", file=sys.stderr)
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return None
+    return processos.rodar_json(args, "pauta_gen")
 
 
 def coletar_achados() -> list[dict]:
@@ -157,10 +149,10 @@ def main() -> None:
     # 1. Coleta real
     achados = coletar_achados()
     if not achados:
-        subprocess.run(["python", str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
+        processos.rodar([str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
                         "--message", "⚠️ Pautas da semana: nenhuma fonte encontrada na web. "
                                      "Sem pautas confiáveis para sugerir."],
-                       cwd=str(PROJECT_DIR))
+                       capture=False)
         sys.exit(0)
 
     # 2. Priorização (opcional)
@@ -189,10 +181,10 @@ def main() -> None:
     pautas = validar_pautas(curar_pautas(achados, gsc_ctx, ga_ctx), urls_validas)
 
     if not pautas:
-        subprocess.run(["python", str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
+        processos.rodar([str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
                         "--message", "⚠️ Pautas da semana: nenhuma pauta com fonte "
                                      "confirmada. Nada foi inventado."],
-                       cwd=str(PROJECT_DIR))
+                       capture=False)
         sys.exit(0)
 
     # 4. Salva estado semanal com fontes completas
@@ -218,13 +210,12 @@ def main() -> None:
             "pauta_id": pauta_id, "numero": i,
             "titulo": f"{p.get('titulo', '')} · fonte: {primeira_fonte}",
         })
-    PAUTAS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PAUTAS_FILE.write_text(json.dumps(registro, ensure_ascii=False, indent=2), encoding="utf-8")
+    estado.salvar_json(PAUTAS_FILE, registro)
 
     # 5. Telegram
-    subprocess.run(["python", str(SCRIPT_DIR / "telegram_notify.py"), "send-pauta-list",
+    processos.rodar([str(SCRIPT_DIR / "telegram_notify.py"), "send-pauta-list",
                     "--data", json.dumps(lista_telegram, ensure_ascii=False)],
-                   cwd=str(PROJECT_DIR))
+                   capture=False)
 
     print(f"[pauta_gen] ✅ {len(registro)} pauta(s) com fonte enviadas ao Telegram.", file=sys.stderr)
     print(json.dumps({"pautas": lista_telegram}, ensure_ascii=False, indent=2))

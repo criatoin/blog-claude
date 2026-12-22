@@ -25,7 +25,6 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -37,11 +36,11 @@ load_dotenv(PROJECT_DIR / ".env")
 
 import fact_check  # noqa: E402
 import telegram_notify  # noqa: E402
+from config import FUSO  # noqa: E402
 import triagem  # noqa: E402
 import wp_publish  # noqa: E402
 from carrossel_agenda import DIA_NOME, MES_NOME, _data, _hora  # noqa: E402
 
-FUSO = ZoneInfo("America/Sao_Paulo")
 CATEGORIA_EVENTOS = 12
 JANELA_MATERIAS_DIAS = 75     # matérias dos últimos 75 dias
 JANELA_POSTS_DIAS = 120       # busca de posts (também usada na checagem de idempotência)

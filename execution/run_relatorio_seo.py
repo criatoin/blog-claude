@@ -20,7 +20,6 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlparse
-from zoneinfo import ZoneInfo
 from datetime import datetime
 
 import requests
@@ -33,10 +32,10 @@ sys.path.insert(0, str(SCRIPT_DIR))
 load_dotenv(PROJECT_DIR / ".env")
 
 import telegram_notify  # noqa: E402
+from config import FUSO  # noqa: E402
 
 telegram_notify.ALERTAS_FILE = PROJECT_DIR / ".tmp" / "alertas_enviados.json"
 
-FUSO = ZoneInfo("America/Sao_Paulo")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 GSC_URL = "https://www.googleapis.com/webmasters/v3/sites/{site}/searchAnalytics/query"
 GA4_URL = "https://analyticsdata.googleapis.com/v1beta/properties/{prop}:runReport"

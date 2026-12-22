@@ -17,7 +17,6 @@ Uso:
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,36 +24,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import processos
+from config import CATEGORY_NAMES, TMP, VALID_CATEGORY_IDS
+
 SCRIPT_DIR = Path(__file__).parent
-PROJECT_DIR = SCRIPT_DIR.parent
-OUTPUT_DIR = str(PROJECT_DIR / ".tmp")
-VALID_CATEGORY_IDS = {10, 11, 12, 13, 19, 22, 23, 384, 533, 540, 561}
-CATEGORY_NAMES = {
-    23: "Música", 22: "Arte", 533: "Audiovisual", 540: "Literatura",
-    384: "Educação", 11: "Diversão", 561: "Carnaval", 13: "Cultura",
-    19: "Rolês", 10: "Comida", 12: "Eventos",
-}
-
-
-def _run(args: list[str], capture: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["python"] + args,
-        capture_output=capture, text=True,
-        encoding="utf-8", errors="replace",
-        cwd=str(PROJECT_DIR),
-    )
+OUTPUT_DIR = str(TMP)
 
 
 def _run_json(args: list[str]) -> dict | list | None:
-    result = _run(args)
-    if result.returncode != 0:
-        print(f"[run_pauta_produce] Erro em {Path(args[0]).name}:\n{result.stderr[:500]}", file=sys.stderr)
-        return None
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as e:
-        print(f"[run_pauta_produce] JSON inválido de {Path(args[0]).name}: {e}", file=sys.stderr)
-        return None
+    return processos.rodar_json(args, "run_pauta_produce")
 
 
 def _gerar_query_imagem(titulo: str, resumo: str = "") -> str:
@@ -269,7 +247,7 @@ def main() -> None:
     print(f"[run_pauta_produce] Produzindo pauta #{pauta_id}...", file=sys.stderr)
 
     # 1. Lê dados da pauta salva por run_pauta_generate.py
-    PAUTAS_FILE = PROJECT_DIR / ".tmp" / "pautas_semana.json"
+    PAUTAS_FILE = TMP / "pautas_semana.json"
     if not PAUTAS_FILE.exists():
         print(f"[run_pauta_produce] {PAUTAS_FILE} não existe — rode run_pauta_generate antes.", file=sys.stderr)
         sys.exit(1)
@@ -295,9 +273,9 @@ def main() -> None:
 
     if not fontes:
         print("[run_pauta_produce] Pauta sem fontes — não deveria acontecer (validada na geração).", file=sys.stderr)
-        subprocess.run(["python", str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
-                        "--message", f"⚠️ Pauta #{pauta_id} sem fontes. Produção cancelada."],
-                       cwd=str(PROJECT_DIR))
+        processos.rodar([str(SCRIPT_DIR / "telegram_notify.py"), "send-text",
+                         "--message", f"⚠️ Pauta #{pauta_id} sem fontes. Produção cancelada."],
+                        capture=False)
         sys.exit(0)
     print(f"[run_pauta_produce] {len(fontes)} fonte(s).", file=sys.stderr)
 
@@ -379,7 +357,6 @@ def main() -> None:
     # 9. Notifica Telegram (SEM --listen — bot daemon cuida)
     # Legenda IG vai direto no card, não é mais salva no Sheets.
     telegram_args = [
-        "python",
         str(SCRIPT_DIR / "telegram_notify.py"), "send-release",
         "--post-id", str(post_id),
         "--title", titulo,
@@ -390,7 +367,7 @@ def main() -> None:
     ]
     if ig_path:
         telegram_args += ["--ig-image", ig_path, "--ig-caption", legenda]
-    subprocess.run(telegram_args, cwd=str(PROJECT_DIR))
+    processos.rodar(telegram_args, capture=False)
 
     print(f"[run_pauta_produce] ✅ Rascunho #{post_id} criado. Card enviado ao Telegram.", file=sys.stderr)
     print(json.dumps({
