@@ -26,7 +26,7 @@ Rota do plugin WP `agenda-maisblog` (versão **0.3.18 ou superior**):
 |---|---|
 | `carrossel_agenda.py` | `organizar()` agrupa eventos em slides (capa, listas por dia, "Em cartaz", chamada final) e `legenda()` monta o texto e as hashtags. Lógica pura, sem rede. |
 | `carrossel_desenho.py` | `desenhar()` renderiza cada slide em JPEG (até 1 MB) com Pillow (fotos, logo, cores da marca). |
-| `run_carrossel_semanal.py` | Orquestra: janela, rota, organizar, desenhar, enviar o álbum e a legenda ao Telegram (`telegram_notify.cmd_send_carrossel`). |
+| `run_carrossel_semanal.py` | Orquestra: janela, rota, organizar, desenhar, enviar o álbum e a legenda ao Telegram (`telegram_cards.cmd_send_carrossel`). |
 | `telegram_bot.py` | Trata o botão `agsem:regen` (ver abaixo). |
 
 Os JPEGs ficam em `.tmp/carrossel/<data da quinta>/` (regenerável, nunca commitar).

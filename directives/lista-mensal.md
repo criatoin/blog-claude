@@ -38,7 +38,7 @@ matéria errado engana o leitor.
   link do rascunho. Menos de 5 itens: aviso de "lista fraca" no topo. Zero itens: não cria rascunho.
 - Idempotência: se já existe post/rascunho com o título-base do mês (qualquer N), não cria outro; o card
   só avisa e dá o link.
-- Falha (agenda fora do ar, WP recusou): alerta curto deduplicado (`telegram_notify.cmd_send_alert`).
+- Falha (agenda fora do ar, WP recusou): alerta curto deduplicado (`telegram_cards.cmd_send_alert`).
 
 ## Como completar o rascunho (humano)
 1. Abrir o link do card. Conferir o "Faltam publicar": publicar os rascunhos bons e, se quiser, rodar

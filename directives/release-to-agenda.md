@@ -43,7 +43,7 @@ Tipos de repetição: `unico`, `semanal`, `mensal`, `avulsas`. O formato da `reg
 4. `filtrar` separa aceitos e recusados (com `motivo_recusa`, listado no log).
 5. Para aceitos: gera a capa (a foto do release, via `capa()`, no máximo 1 vez) e sobe na mídia do WP.
 6. `wp_publish.agenda_importar` cria o rascunho (idempotente pela `chave` = email + título + primeira data).
-7. `telegram_notify.cmd_send_agenda` manda o card com foto, quando, onde, cidade, categoria, alertas
+7. `telegram_cards.cmd_send_agenda` manda o card com foto, quando, onde, cidade, categoria, alertas
    e links de editar/prévia. O texto do "quando" é montado por código.
 8. Clique no Telegram: `agpub:<id>` publica, `agdesc:<id>` descarta (`telegram_bot.py`).
 9. **Erros e tentativas.** O site responder 4xx (exceto 401, 403, 408 e 429) em `agenda_importar` não é erro:

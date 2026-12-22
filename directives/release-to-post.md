@@ -158,7 +158,7 @@ Log append-only em `.tmp/decisoes.jsonl` (JSON Lines, fuso America/Sao_Paulo; an
 - `rascunho_criado` — post_id, título, remetente (e-mail normalizado), cidade, status da checagem, `n_alertas`, `prioridade`, `faixa_verde`, `motivos_faixa`, `tem_capa`.
 - `erro_pipeline` — `etapa`: `conteudo` | `wp_criar` | `excecao`.
 - `ciclo_releases` — total/relevantes/descartados/rascunhos/erros, gravado a cada ciclo, inclusive com 0 e-mails (é o "batimento").
-- `decisao_humana` — gravado por `telegram_notify._execute_action` (ponto único do bot): `acao` = `publish` | `publish_ig` | `discard`, `user` e, no publish, `revisoes` (nº de revisões do post no WP lido ANTES de publicar; `revisoes > 1` = o humano editou; `null` se a consulta falhou). Linha de base verificada: rascunho intocado = 1 revisão.
+- `decisao_humana` — gravado por `telegram_acoes._execute_action` (ponto único do bot): `acao` = `publish` | `publish_ig` | `discard`, `user` e, no publish, `revisoes` (nº de revisões do post no WP lido ANTES de publicar; `revisoes > 1` = o humano editou; `null` se a consulta falhou). Linha de base verificada: rascunho intocado = 1 revisão.
 
 ### 2. Triagem antes de criar rascunho
 Roda logo depois de `extrair_fatos` e da etapa de agenda, antes de `avaliar_relevancia` (poupa LLM). Qualquer falha da triagem só a desliga naquele e-mail.

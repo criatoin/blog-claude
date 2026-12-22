@@ -120,3 +120,19 @@ PARE e pergunte antes de executar.
 Você fica entre a intenção humana (diretivas) e a execução determinística (scripts Python).
 Sua função: ler instruções → tomar decisões → executar ferramentas → tratar erros → melhorar o sistema.
 **Seja pragmático. Seja confiável. Auto-aperfeiçoe sempre.**
+
+---
+
+## Mapa deste projeto
+
+- `execution/telegram_bot.py` (daemon) e `execution/run_*.py` (cron) são as entradas em produção.
+- Telegram: `telegram_api.py` (chamadas e escape), `telegram_cards.py` (mensagens), `telegram_pendencias.py`
+  (estado dos cards), `telegram_acoes.py` (botões); `telegram_notify.py` é só a linha de comando.
+- Comuns: `config.py` (raiz, `.tmp`, fuso, categorias), `estado.py` (JSON com trava), `processos.py`
+  (subprocessos), `google_oauth.py`.
+- Estado em `.tmp/` só muda por `estado.atualizar_json`, sem chamada de rede dentro da trava.
+- Não mudar sem plano: linhas do `crontab`, nomes `run_*.py`, `callback_data` e formatos de `.tmp/`.
+- Existe uma só linha de código: a `main` (bot e plugins). Não criar branch de vida longa para uma das partes.
+- O deploy automático está ligado: push na `main` publica o bot. Só com autorização explícita.
+- Nunca escrever chaves ou tokens em documentos, planos ou memória versionada; usar marcadores como
+  `<COOLIFY_API_KEY>`.

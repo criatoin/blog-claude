@@ -1,11 +1,12 @@
 # requirements.txt — +blog autonomo
 # Dependências extraídas dos imports de todos os scripts em execution/
+# Limite superior por versão principal: um redeploy não traz mudança incompatível sozinho.
 
-python-dotenv>=1.0.0
-requests>=2.31.0
-Pillow>=10.0.0
-google-auth>=2.27.0
-google-auth-oauthlib>=1.2.0
-google-auth-httplib2>=0.2.0
-google-api-python-client>=2.119.0
-google-genai>=1.0.0
+python-dotenv>=1.0.0,<2
+requests>=2.31.0,<3
+Pillow>=10.0.0,<14
+google-auth>=2.27.0,<3
+google-auth-oauthlib>=1.2.0,<2
+google-auth-httplib2>=0.2.0,<1
+google-api-python-client>=2.119.0,<3
+google-genai>=1.0.0,<3

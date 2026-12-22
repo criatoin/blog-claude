@@ -42,7 +42,7 @@ A mensagem dele já autoriza publicar no site (plugin + edição da home 229). N
 - Enviar por Novamira (execute-php + base64 + sha1 conferido), como nas versões anteriores. Purgar LiteSpeed.
 
 ### 4. Home (Elementor, post 229)
-- Backup de `_elementor_data` da 229 (post_meta inteiro em JSON) em `docs/backup-home-229-2026-12-15.json` e no servidor junto ao backup do plugin.
+- Backup de `_elementor_data` da 229 (post_meta inteiro em JSON) em `docs/backups/backup-home-229-2026-12-15.json` e no servidor junto ao backup do plugin.
 - Em `_elementor_data`, logo ANTES do divider `e9c98a4` ("Mais Recentes"), no mesmo container pai, inserir:
   1. um widget **divider** cópia do `e9c98a4` (mesmas settings, ids novos de 7 caracteres hex) com o texto **"Agenda"**;
   2. um widget **shortcode** com `[agenda_proximos formato="carrossel" quantidade="10" titulo="" botao="Ver mais eventos"]`.

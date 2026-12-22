@@ -16,7 +16,7 @@
 - Testes PHPUnit (wp-env, como no plugin da agenda): shortcode imprime o grupo certo, exclui a campanha da página atual, formatos inválidos caem em largo, links TOIN com UTM + rel sponsored, CSS só enfileira quando usado.
 
 ## 2. Onde entra (Elementor) — com backup antes
-Backup do `_elementor_data` de cada post alterado em `docs/backup-elementor-<id>-2026-12-15.json` e no servidor em `/home/u670065603/backups-banners/<timestamp>/`.
+Backup do `_elementor_data` de cada post alterado em `docs/backups/backup-elementor-<id>-2026-12-15.json` e no servidor em `/home/u670065603/backups-banners/<timestamp>/`.
 - **Home (229)**: slides `3ea0b99` (topo) → `[maisblog_banner slot="home-topo" grupo="blog" formato="largo"]`; slides `5b69ca7` (antes da Agenda) → grupo `toin`, largo; slides `1a16851` e `8735800` (perto do fim) → manter só UM slot (substituir o `1a16851` por grupo `blog` largo e remover o `8735800`); imagem lateral `03f4a86` ("sua empresa aqui", link WhatsApp) → grupo `toin`, lateral.
 - **Modelo de post (51)** e **arquivo/categoria (222)**: localizar os widgets com `Banner-TOIN-970-×-250-px-2.gif` e `Copia-de-sua-empresa-aqui-370-×-245-px.gif` → faixa larga = grupo `toin` largo; lateral = grupo `blog` lateral.
 - Buscar no banco (read-only, `postmeta` `_elementor_data` e `post_content`) outros usos dessas duas GIFs e da `sua-empresa-aqui-370-×-245-px-970-×-250-px-2.gif`; listar no relatório e trocar só se forem templates globais (header/footer/single/archive). Não apagar as mídias da biblioteca.

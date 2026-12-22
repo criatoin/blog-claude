@@ -8,3 +8,11 @@ __pycache__
 venv
 token.json
 token_sheets.json
+docs
+tests
+wordpress
+ferramentas
+.githooks
+.env.*
+tokens.txt
+.pytest_cache
