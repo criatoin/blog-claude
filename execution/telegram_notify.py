@@ -1,6 +1,6 @@
 """
 telegram_notify.py — Envia notificações para o Telegram com botões inline
-e processa as respostas ([✅ Site] / [📸 Instagram] / [🗑 Descartar]).
+([✅ Site] / [📸 Instagram] / [🗑 Descartar]); as respostas chegam ao telegram_bot.py.
 
 Botão Instagram: apenas notifica o usuário — ele copia a arte/legenda enviadas
 no card e posta manualmente (sem API do Instagram, sem Sheets).
@@ -25,9 +25,7 @@ Uso:
     # Alerta de falha da automação (deduplicado por chave, 6 h)
     python execution/telegram_notify.py send-alert --chave K --mensagem "O que falhou"
 
-    # Escuta callbacks e executa ações (Publicar/Descartar)
-    # Roda por até --timeout segundos esperando respostas pendentes
-    python execution/telegram_notify.py listen [--timeout 1800]
+Os callbacks dos botões são processados pelo telegram_bot.py.
 
 Aprovações pendentes ficam em .tmp/pending_approvals.json
 """
@@ -43,11 +41,14 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import estado
+import processos
 import telegram_api
+from config import TMP
 
-PENDING_FILE = Path(".tmp/pending_approvals.json")
-PENDING_PAUTAS_FILE = Path(".tmp/pending_pautas.json")
-ALERTAS_FILE = Path(".tmp/alertas_enviados.json")
+PENDING_FILE = TMP / "pending_approvals.json"
+PENDING_PAUTAS_FILE = TMP / "pending_pautas.json"
+ALERTAS_FILE = TMP / "alertas_enviados.json"
 ALERTA_JANELA_SECS = 6 * 3600  # mesma chave não é reenviada antes disso
 
 
@@ -59,14 +60,11 @@ _api = telegram_api.chamar
 # ─── Pending approvals (estado persistido em .tmp/) ──────────
 
 def _load_pending() -> dict:
-    if PENDING_FILE.exists():
-        return json.loads(PENDING_FILE.read_text(encoding="utf-8"))
-    return {}
+    return estado.ler_json(PENDING_FILE, {})
 
 
-def _save_pending(data: dict) -> None:
-    PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PENDING_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+def _atualizar_pending(funcao) -> dict:
+    return estado.atualizar_json(PENDING_FILE, {}, funcao)
 
 
 # ─── Helper de botões restantes ──────────
@@ -218,8 +216,7 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
     if result.get("ok"):
         msg_id = result["result"]["message_id"]
         # Registra aprovação pendente com schema estendido
-        pending = _load_pending()
-        pending[str(msg_id)] = {
+        entrada = {
             "post_id": post_id,
             "sheets_row_id": sheets_row_id,
             "title": title,
@@ -228,7 +225,7 @@ def cmd_send_release(post_id: int, title: str, summary: str, edit_url: str,
             "published_site": False,
             "published_ig": False,
         }
-        _save_pending(pending)
+        _atualizar_pending(lambda d: d.__setitem__(str(msg_id), entrada))
         print(f"Card enviado. message_id={msg_id}", file=sys.stderr)
 
         # Envia a imagem IG como segunda mensagem para visualização
@@ -347,10 +344,7 @@ def cmd_send_alert(chave: str, mensagem: str) -> dict:
     `mensagem` é texto simples (será escapado para HTML).
     """
     import html as _html
-    try:
-        enviados = json.loads(ALERTAS_FILE.read_text(encoding="utf-8")) if ALERTAS_FILE.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        enviados = {}
+    enviados = estado.ler_json(ALERTAS_FILE, {})
     agora = time.time()
     ultimo = enviados.get(chave)
     if ultimo is not None and agora - float(ultimo) < ALERTA_JANELA_SECS:
@@ -361,42 +355,40 @@ def cmd_send_alert(chave: str, mensagem: str) -> dict:
     if not res.get("ok"):
         return {"enviado": False, "motivo": "telegram_falhou"}
 
-    enviados[chave] = agora
-    # descarta chaves antigas para o arquivo não crescer
-    enviados = {k: v for k, v in enviados.items() if agora - float(v) < 7 * 24 * 3600}
-    ALERTAS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ALERTAS_FILE.write_text(json.dumps(enviados, ensure_ascii=False), encoding="utf-8")
+    def _registrar(dados: dict) -> None:
+        dados[chave] = agora
+        # descarta chaves antigas para o arquivo não crescer
+        for k in [k for k, v in dados.items() if agora - float(v) >= 7 * 24 * 3600]:
+            del dados[k]
+
+    estado.atualizar_json(ALERTAS_FILE, {}, _registrar, indent=None)
     return {"enviado": True, "message_id": res.get("message_id")}
 
 
 def _load_pending_pautas() -> dict:
-    if PENDING_PAUTAS_FILE.exists():
-        return json.loads(PENDING_PAUTAS_FILE.read_text(encoding="utf-8"))
-    return {}
+    return estado.ler_json(PENDING_PAUTAS_FILE, {})
 
 
-def _save_pending_pautas(data: dict) -> None:
-    PENDING_PAUTAS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PENDING_PAUTAS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+def _atualizar_pending_pautas(funcao) -> dict:
+    return estado.atualizar_json(PENDING_PAUTAS_FILE, {}, funcao)
 
 
-PENDING_IMAGES_FILE = Path(".tmp/pending_images.json")
+PENDING_IMAGES_FILE = TMP / "pending_images.json"
 
 
-def _load_pending_images() -> dict:
-    if PENDING_IMAGES_FILE.exists():
-        data = json.loads(PENDING_IMAGES_FILE.read_text(encoding="utf-8"))
-    else:
-        data = {}
+def _completar_estado_imagens(data: dict) -> dict:
     data.setdefault("cards", {})
     data.setdefault("awaiting", None)
     return data
 
 
-def _save_pending_images(data: dict) -> None:
-    PENDING_IMAGES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PENDING_IMAGES_FILE.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+def _load_pending_images() -> dict:
+    return _completar_estado_imagens(estado.ler_json(PENDING_IMAGES_FILE, {}))
+
+
+def _atualizar_pending_images(funcao) -> dict:
+    return estado.atualizar_json(PENDING_IMAGES_FILE, {},
+                                 lambda d: funcao(_completar_estado_imagens(d)))
 
 
 def cmd_send_image_pending(data: dict) -> dict:
@@ -444,32 +436,22 @@ def cmd_send_image_pending(data: dict) -> dict:
 
     if result.get("ok"):
         msg_id = str(result["result"]["message_id"])
-        state = _load_pending_images()
-        state["cards"][msg_id] = data
-        _save_pending_images(state)
+        _atualizar_pending_images(lambda d: d["cards"].__setitem__(msg_id, data))
         print(f"Card de imagem pendente enviado. message_id={msg_id}", file=sys.stderr)
         return {"ok": True, "message_id": int(msg_id)}
     return {"ok": False, "error": result}
 
 
 # Ancorado na raiz do projeto: o cron roda de outro diretorio e o bot em /app.
-PENDING_AGENDA_FILE = Path(__file__).resolve().parent.parent / ".tmp" / "pending_agenda.json"
+PENDING_AGENDA_FILE = TMP / "pending_agenda.json"
 
 
 def _load_pending_agenda() -> dict:
-    if PENDING_AGENDA_FILE.exists():
-        try:
-            return json.loads(PENDING_AGENDA_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-    return {}
+    return estado.ler_json(PENDING_AGENDA_FILE, {})
 
 
-def _save_pending_agenda(data: dict) -> None:
-    PENDING_AGENDA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PENDING_AGENDA_FILE.with_name(PENDING_AGENDA_FILE.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, PENDING_AGENDA_FILE)
+def _atualizar_pending_agenda(funcao) -> dict:
+    return estado.atualizar_json(PENDING_AGENDA_FILE, {}, funcao)
 
 
 def texto_card_agenda(dados: dict) -> str:
@@ -550,10 +532,8 @@ def cmd_send_agenda(dados: dict, foto: str = "") -> dict:
 
     if result.get("ok"):
         msg_id = str(result["result"]["message_id"])
-        state = _load_pending_agenda()
-        state[msg_id] = {"evento_id": int(dados["evento_id"]),
-                         "titulo": dados.get("titulo", "")}
-        _save_pending_agenda(state)
+        entrada = {"evento_id": int(dados["evento_id"]), "titulo": dados.get("titulo", "")}
+        _atualizar_pending_agenda(lambda d: d.__setitem__(msg_id, entrada))
         print(f"Card da agenda enviado. message_id={msg_id}", file=sys.stderr)
         return {"ok": True, "message_id": int(msg_id)}
     return {"ok": False, "error": result}
@@ -596,136 +576,15 @@ def cmd_send_pauta_list(pautas: list[dict]) -> dict:
     if result.get("ok"):
         msg_id = result["result"]["message_id"]
         # Registra mapeamento msg_id → lista de pautas
-        pending = _load_pending_pautas()
-        pending[str(msg_id)] = [
+        lista = [
             {"pauta_id": p["pauta_id"], "numero": p.get("numero", i+1), "titulo": p.get("titulo", "")}
             for i, p in enumerate(pautas)
         ]
-        _save_pending_pautas(pending)
+        _atualizar_pending_pautas(lambda d: d.__setitem__(str(msg_id), lista))
         print(f"Lista de pautas enviada. message_id={msg_id}", file=sys.stderr)
         return {"ok": True, "message_id": msg_id}
     else:
         return {"ok": False, "error": result}
-
-
-def cmd_listen(timeout_secs: int = 1800) -> dict:
-    """
-    Polling de callbacks por até `timeout_secs` segundos.
-    Só processa callbacks cujo message_id esteja em pending_approvals.json —
-    isso evita processar cliques velhos de cards anteriores sem descartar cliques novos.
-    """
-    deadline = time.time() + timeout_secs
-    offset = _get_offset()
-    processed = []
-    seen_update_ids: set[int] = set()  # deduplicação
-
-    print(f"Aguardando aprovações por até {timeout_secs}s...", file=sys.stderr)
-
-    while time.time() < deadline:
-        remaining = int(deadline - time.time())
-        poll_timeout = min(30, remaining)
-        if poll_timeout <= 0:
-            break
-
-        result = _api(
-            "getUpdates",
-            poll_timeout=poll_timeout,
-            json={"offset": offset, "timeout": poll_timeout, "allowed_updates": ["callback_query"]},
-        )
-
-        if not result.get("ok"):
-            time.sleep(5)
-            continue
-
-        updates = result.get("result", [])
-        for update in updates:
-            update_id = update["update_id"]
-            offset = update_id + 1
-            _save_offset(offset)
-
-            # Deduplicação — ignora se já processamos este update
-            if update_id in seen_update_ids:
-                continue
-            seen_update_ids.add(update_id)
-
-            cb = update.get("callback_query")
-            if not cb:
-                continue
-
-            data = cb.get("data", "")
-            parts = data.split(":")
-            if len(parts) != 3:
-                continue
-
-            action, post_id, sheets_row_id = parts[0], int(parts[1]), parts[2]
-            cb_id = cb["id"]
-            msg_id = str(cb["message"]["message_id"])
-            user = cb["from"].get("first_name", "alguém")
-
-            # Só processa se este card está na lista de pendentes
-            pending = _load_pending()
-            if msg_id not in pending:
-                print(f"Callback ignorado: msg_id={msg_id} não está nos pendentes.", file=sys.stderr)
-                continue
-
-            entry = pending[msg_id]
-
-            # Responde o Telegram ANTES de executar a ação (janela de 60s)
-            feedback_map = {
-                "publish": "✅ Publicando no site...",
-                "publish_ig": "📸 Postando no Instagram...",
-                "discard": "🗑 Descartando...",
-            }
-            feedback_text = feedback_map.get(action, "Processando...")
-            try:
-                _api("answerCallbackQuery", json={"callback_query_id": cb_id,
-                                                   "text": feedback_text})
-            except Exception:
-                pass
-
-            result_action = _execute_action(
-                action, post_id, sheets_row_id, user,
-                ig_image_path=entry.get("ig_image_path", ""),
-                ig_caption=entry.get("ig_caption", ""),
-            )
-            processed.append(result_action)
-
-            if action == "discard":
-                # Remove todos os botões e o pending
-                _api("editMessageReplyMarkup", json={
-                    "chat_id": _chat_id(),
-                    "message_id": int(msg_id),
-                    "reply_markup": json.dumps({"inline_keyboard": []}),
-                })
-                pending = _load_pending()
-                pending.pop(msg_id, None)
-                _save_pending(pending)
-            else:
-                # Atualiza flag e reconstrói teclado sem o botão clicado
-                pending = _load_pending()
-                if msg_id in pending:
-                    if action == "publish":
-                        pending[msg_id]["published_site"] = True
-                    elif action == "publish_ig":
-                        pending[msg_id]["published_ig"] = True
-
-                    remaining_buttons = _build_remaining_buttons(pending[msg_id])
-                    _api("editMessageReplyMarkup", json={
-                        "chat_id": _chat_id(),
-                        "message_id": int(msg_id),
-                        "reply_markup": json.dumps({"inline_keyboard": remaining_buttons}),
-                    })
-
-                    if not remaining_buttons:
-                        pending.pop(msg_id, None)
-                    _save_pending(pending)
-
-        # Se não há mais pendentes, encerra
-        if not _load_pending():
-            print("Sem aprovações pendentes. Encerrando.", file=sys.stderr)
-            break
-
-    return {"processed": processed}
 
 
 def _revisoes_do_post(post_id: int):
@@ -746,22 +605,37 @@ def _registrar_decisao(acao: str, post_id: int, user: str, **extra) -> None:
         print(f"[telegram_notify] Aviso: decisão não registrada: {e}", file=sys.stderr)
 
 
+def _wp(subcomando: str, post_id: int) -> dict | None:
+    """Roda wp_publish publish/trash. None se falhar (saída, JSON inválido ou exceção)."""
+    try:
+        r = processos.rodar([str(Path(__file__).parent / "wp_publish.py"), subcomando,
+                             "--post-id", str(post_id)])
+        if r.returncode != 0:
+            print(f"[telegram_notify] wp_publish {subcomando} falhou: {r.stderr[:300]}", file=sys.stderr)
+            return None
+        dados = json.loads(r.stdout)
+        return dados if isinstance(dados, dict) else None
+    except Exception as e:  # noqa: BLE001
+        print(f"[telegram_notify] wp_publish {subcomando} falhou: {e}", file=sys.stderr)
+        return None
+
+
 def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
                     ig_image_path: str = "", ig_caption: str = "") -> dict:
-    """Executa Publicar (site), Aprovar IG ou Descartar. (sheets_row_id: legado, ignorado)"""
-    import subprocess
-    script_dir = Path(__file__).parent
+    """
+    Executa Publicar (site), Aprovar IG ou Descartar. (sheets_row_id: legado, ignorado)
+    "ok": False quando o WordPress não confirmou: nada é registrado.
+    """
+    falhou = {"ok": False, "post_id": post_id, "action": action, "status": "Falhou"}
 
     if action == "publish":
         # Conta as revisões ANTES de publicar: revisoes > 1 = o humano editou o rascunho (alimenta o resumo diário)
         revisoes = _revisoes_do_post(post_id)
-        wp_result = subprocess.run(
-            ["python3", str(script_dir / "wp_publish.py"), "publish", "--post-id", str(post_id)],
-            capture_output=True, text=True,
-        )
-        wp_data = json.loads(wp_result.stdout) if wp_result.returncode == 0 else {}
-        if wp_result.returncode == 0:
-            _registrar_decisao("publish", post_id, user, revisoes=revisoes)
+        wp_data = _wp("publish", post_id)
+        if wp_data is None:
+            cmd_send_text(f"❌ Não consegui publicar o post #{post_id}. Tente de novo.")
+            return falhou
+        _registrar_decisao("publish", post_id, user, revisoes=revisoes)
         new_status = "Publicado"
         url = wp_data.get("url", "")
         cmd_send_text(f"✅ <b>Publicado!</b>\n{url}" if url else f"✅ Post #{post_id} publicado.")
@@ -775,30 +649,14 @@ def _execute_action(action: str, post_id: int, sheets_row_id: str, user: str,
         )
 
     else:  # discard
-        trash = subprocess.run(
-            ["python3", str(script_dir / "wp_publish.py"), "trash", "--post-id", str(post_id)],
-            capture_output=True, text=True,
-        )
-        if trash.returncode == 0:
-            _registrar_decisao("discard", post_id, user)
+        if _wp("trash", post_id) is None:
+            cmd_send_text(f"❌ Não consegui descartar o post #{post_id}. Tente de novo.")
+            return falhou
+        _registrar_decisao("discard", post_id, user)
         new_status = "Descartado"
         cmd_send_text(f"🗑 Post #{post_id} descartado por {user}.")
 
-    return {"post_id": post_id, "action": action, "status": new_status}
-
-
-# ─── Offset helper (persiste o offset do getUpdates) ──────────
-
-OFFSET_FILE = Path(".tmp/telegram_offset.json")
-
-def _get_offset() -> int:
-    if OFFSET_FILE.exists():
-        return json.loads(OFFSET_FILE.read_text()).get("offset", 0)
-    return 0
-
-def _save_offset(offset: int) -> None:
-    OFFSET_FILE.parent.mkdir(parents=True, exist_ok=True)
-    OFFSET_FILE.write_text(json.dumps({"offset": offset}))
+    return {"ok": True, "post_id": post_id, "action": action, "status": new_status}
 
 
 # ─── Main ──────────
@@ -817,10 +675,6 @@ def main() -> None:
     p_sr.add_argument("--ig-image", default="", help="Caminho da imagem IG (opcional)")
     p_sr.add_argument("--ig-caption", default="", help="Legenda IG (opcional)")
     p_sr.add_argument("--card-meta", default="", help="JSON string com campos de resumo_telegram")
-    p_sr.add_argument("--listen", action="store_true",
-                       help="Inicia listener imediatamente após enviar (recomendado)")
-    p_sr.add_argument("--listen-timeout", type=int, default=1800,
-                       help="Tempo de escuta em segundos quando --listen ativado (padrão: 1800)")
 
     p_spl = subparsers.add_parser("send-pauta-list", help="Envia lista de pautas com botões Produzir")
     p_spl.add_argument("--data", required=True,
@@ -839,10 +693,6 @@ def main() -> None:
     p_sa = subparsers.add_parser("send-alert", help="Alerta de falha (deduplicado por 6h)")
     p_sa.add_argument("--chave", required=True)
     p_sa.add_argument("--mensagem", required=True)
-
-    p_ls = subparsers.add_parser("listen", help="Processa callbacks pendentes")
-    p_ls.add_argument("--timeout", type=int, default=1800,
-                       help="Tempo máximo de espera em segundos (padrão: 1800 = 30min)")
 
     args = parser.parse_args()
 
@@ -866,17 +716,10 @@ def main() -> None:
             ig_caption=args.ig_caption,
             card_meta=card_meta_parsed,
         )
-        # Inicia listener imediatamente no mesmo processo se --listen passado
-        if args.listen and result.get("ok"):
-            sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"))
-            sys.stdout.buffer.write(b"\n")
-            result = cmd_listen(args.listen_timeout)
     elif args.command == "send-text":
         result = cmd_send_text(args.message)
     elif args.command == "send-alert":
         result = cmd_send_alert(args.chave, args.mensagem)
-    elif args.command == "listen":
-        result = cmd_listen(args.timeout)
 
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"))
     sys.stdout.buffer.write(b"\n")

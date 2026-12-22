@@ -49,7 +49,6 @@ LIMITE_CARD = 3900
 LIMITE_DESCRICAO_SEO = 155
 LIMITE_TITULO_SEO = 60
 
-telegram_notify.ALERTAS_FILE = PROJECT_DIR / ".tmp" / "alertas_enviados.json"
 
 NOME_CIDADE = {
     "americana": "Americana",

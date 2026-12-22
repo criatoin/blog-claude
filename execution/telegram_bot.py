@@ -186,9 +186,11 @@ def _handle_approval(action: str, post_id: int, sheets_row_id: str,
     _api("answerCallbackQuery", json={"callback_query_id": cb_id, "text": feedback})
 
     # Executa ação
-    _execute_action(action, post_id, sheets_row_id, user,
-                    ig_image_path=entry.get("ig_image_path", ""),
-                    ig_caption=entry.get("ig_caption", ""))
+    resultado = _execute_action(action, post_id, sheets_row_id, user,
+                                ig_image_path=entry.get("ig_image_path", ""),
+                                ig_caption=entry.get("ig_caption", ""))
+    if not resultado.get("ok"):
+        return  # falhou: pendência e botões continuam para tentar de novo
 
     if action == "discard":
         # Remove todos os botões e o pending
@@ -197,31 +199,31 @@ def _handle_approval(action: str, post_id: int, sheets_row_id: str,
             "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []}),
         })
-        pending = _load_json(PENDING_FILE)
-        pending.pop(msg_id, None)
-        _save_json(PENDING_FILE, pending)
+        estado.atualizar_json(PENDING_FILE, {}, lambda d: d.pop(msg_id, None))
     else:
-        # Atualiza flag e reconstrói teclado sem o botão clicado
-        pending = _load_json(PENDING_FILE)
-        if msg_id in pending:
-            if action == "publish":
-                pending[msg_id]["published_site"] = True
-            elif action == "publish_ig":
-                pending[msg_id]["published_ig"] = True
+        # Atualiza a flag dentro da trava; o teclado é refeito depois (rede fora da trava)
+        atual: dict = {}
 
+        def _marcar(dados: dict) -> None:
+            if msg_id not in dados:
+                return
+            if action == "publish":
+                dados[msg_id]["published_site"] = True
+            elif action == "publish_ig":
+                dados[msg_id]["published_ig"] = True
             sys.path.insert(0, str(SCRIPT_DIR))
             from telegram_notify import _build_remaining_buttons
-            remaining = _build_remaining_buttons(pending[msg_id])
+            atual["botoes"] = _build_remaining_buttons(dados[msg_id])
+            if not atual["botoes"]:
+                dados.pop(msg_id)
 
+        estado.atualizar_json(PENDING_FILE, {}, _marcar)
+        if "botoes" in atual:
             _api("editMessageReplyMarkup", json={
                 "chat_id": _chat_id(),
                 "message_id": int(msg_id),
-                "reply_markup": json.dumps({"inline_keyboard": remaining}),
+                "reply_markup": json.dumps({"inline_keyboard": atual["botoes"]}),
             })
-
-            if not remaining:
-                pending.pop(msg_id, None)
-            _save_json(PENDING_FILE, pending)
 
 
 def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
@@ -294,7 +296,7 @@ def _completar_com_imagem(entry: dict, raw_image_path: str) -> None:
 def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: str) -> None:
     """Callbacks usethis:<post_id> e sendphoto:<post_id>."""
     sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _load_pending_images, _save_pending_images
+    from telegram_notify import _load_pending_images, _atualizar_pending_images
 
     state = _load_pending_images()
     entry = state["cards"].get(msg_id)
@@ -309,15 +311,14 @@ def _handle_image_callback(action: str, post_id_str: str, cb_id: str, msg_id: st
         _api("editMessageReplyMarkup", json={
             "chat_id": _chat_id(), "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []})})
-        state["cards"].pop(msg_id, None)
-        _save_pending_images(state)
+        _atualizar_pending_images(lambda d: d["cards"].pop(msg_id, None))
         _completar_com_imagem(entry, entry.get("suggestion_path", ""))
 
     elif action == "sendphoto":
         _api("answerCallbackQuery", json={"callback_query_id": cb_id,
                                           "text": "📷 Manda a foto aqui no chat."})
-        state["awaiting"] = {"post_id": entry["post_id"], "msg_id": msg_id}
-        _save_pending_images(state)
+        aguardando = {"post_id": entry["post_id"], "msg_id": msg_id}
+        _atualizar_pending_images(lambda d: d.__setitem__("awaiting", aguardando))
         _send_text(f"📷 Aguardando foto para o post #{entry['post_id']} — envie como imagem aqui no chat.")
 
 
@@ -330,7 +331,7 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
         return
     try:
         sys.path.insert(0, str(SCRIPT_DIR))
-        from telegram_notify import _load_pending_agenda, _save_pending_agenda
+        from telegram_notify import _load_pending_agenda, _atualizar_pending_agenda
         import wp_publish
 
         state = _load_pending_agenda()
@@ -356,8 +357,7 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
         _api("editMessageReplyMarkup", json={
             "chat_id": _chat_id(), "message_id": int(msg_id),
             "reply_markup": json.dumps({"inline_keyboard": []})})
-        state.pop(msg_id, None)
-        _save_pending_agenda(state)
+        _atualizar_pending_agenda(lambda d: d.pop(msg_id, None))
         if publicar:
             _send_text(f"✅ Publicado na agenda: {html.escape(str(res.get('url', '')))}")
         else:
@@ -371,7 +371,7 @@ def _handle_agenda_callback(action: str, evento_id: int, cb_id: str,
 def _handle_photo_message(message: dict) -> None:
     """Foto recebida no chat: se há pendência aguardando, resolve com ela."""
     sys.path.insert(0, str(SCRIPT_DIR))
-    from telegram_notify import _load_pending_images, _save_pending_images
+    from telegram_notify import _load_pending_images, _atualizar_pending_images
 
     state = _load_pending_images()
     awaiting = state.get("awaiting")
@@ -390,13 +390,19 @@ def _handle_photo_message(message: dict) -> None:
         _send_text("❌ Não consegui baixar a foto. Tente novamente.")
         return
     url = f"https://api.telegram.org/file/bot{_token()}/{file_path}"
-    resp = requests.get(url, timeout=60)
+    try:
+        resp = requests.get(url, timeout=60)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        # só o tipo do erro: a mensagem traz a URL com o token
+        print(f"[bot] Falha ao baixar a foto: {type(e).__name__}", file=sys.stderr)
+        _send_text("❌ Não consegui baixar a foto. Tente novamente.")
+        return
 
     msg_id = awaiting["msg_id"]
     entry = state["cards"].get(msg_id)
     if not entry:
-        state["awaiting"] = None
-        _save_pending_images(state)
+        _atualizar_pending_images(lambda d: d.__setitem__("awaiting", None))
         return
 
     raw_path = PROJECT_DIR / ".tmp" / f"{entry['slug']}_telegram.jpg"
@@ -404,15 +410,91 @@ def _handle_photo_message(message: dict) -> None:
     raw_path.write_bytes(resp.content)
 
     # Limpa a pendência antes de completar (evita reuso duplo)
-    state["cards"].pop(msg_id, None)
-    state["awaiting"] = None
-    _save_pending_images(state)
+    def _limpar(dados: dict) -> None:
+        dados["cards"].pop(msg_id, None)
+        dados["awaiting"] = None
+
+    _atualizar_pending_images(_limpar)
     _api("editMessageReplyMarkup", json={
         "chat_id": _chat_id(), "message_id": int(msg_id),
         "reply_markup": json.dumps({"inline_keyboard": []})})
 
     _send_text(f"✅ Foto recebida! Processando o post #{entry['post_id']}...")
     _completar_com_imagem(entry, str(raw_path))
+
+
+# ─── Roteamento ────────────────────────────────────────────────────────────────
+
+def _autorizado(chat_id) -> bool:
+    return str(chat_id).strip() == str(_chat_id()).strip()
+
+
+def _tratar_update(update: dict) -> None:
+    """Encaminha um update do getUpdates. Só o chat configurado é atendido."""
+    msg = update.get("message")
+    if msg and msg.get("photo"):
+        if not _autorizado(msg.get("chat", {}).get("id", "")):
+            print("[bot] Foto ignorada: chat não autorizado.", file=sys.stderr)
+            return
+        _handle_photo_message(msg)
+        return
+
+    cb = update.get("callback_query")
+    if not cb:
+        return
+
+    data_str = cb.get("data", "")
+    cb_id = cb["id"]
+    msg_id = str(cb.get("message", {}).get("message_id", ""))
+    user = cb.get("from", {}).get("first_name", "alguém")
+
+    print(f"[bot] Callback: {data_str} (msg={msg_id}, user={user})", file=sys.stderr)
+
+    if not _autorizado(cb.get("message", {}).get("chat", {}).get("id", "")):
+        _api("answerCallbackQuery", json={"callback_query_id": cb_id, "text": "Não autorizado"})
+        return
+
+    if data_str.startswith("produce:"):
+        # Callback de produção de pauta
+        pauta_id = data_str.split(":", 1)[1]
+        _handle_produce(pauta_id, cb_id, msg_id)
+
+    elif data_str.startswith("agsem:"):
+        if data_str == "agsem:regen" or data_str.startswith("agsem:regen:"):
+            _handle_carrossel_regen(cb_id, _data_regen(data_str))
+        else:
+            _api("answerCallbackQuery", json={"callback_query_id": cb_id})
+
+    elif data_str.startswith(("usethis:", "sendphoto:")):
+        action, pid = data_str.split(":", 1)
+        _handle_image_callback(action, pid, cb_id, msg_id)
+
+    elif data_str.startswith(("agpub:", "agdesc:")):
+        action, eid = data_str.split(":", 1)
+        try:
+            evento_id = int(eid)
+        except ValueError:
+            _api("answerCallbackQuery", json={"callback_query_id": cb_id})
+            return
+        chat_id = cb.get("message", {}).get("chat", {}).get("id", "")
+        _handle_agenda_callback(action, evento_id, cb_id, msg_id, user,
+                                chat_id=chat_id)
+
+    else:
+        # Callback de aprovação: publish:id:row ou discard:id:row
+        parts = data_str.split(":")
+        if len(parts) == 3:
+            action, post_id_str, sheets_row_id = parts
+            try:
+                post_id = int(post_id_str)
+            except ValueError:
+                print(f"[bot] post_id inválido: {post_id_str}", file=sys.stderr)
+                return
+            _handle_approval(action, post_id, sheets_row_id,
+                             cb_id, msg_id, user)
+        else:
+            print(f"[bot] callback_data desconhecido: {data_str}", file=sys.stderr)
+            _api("answerCallbackQuery", json={"callback_query_id": cb_id})
 
 
 # ─── Loop principal ────────────────────────────────────────────────────────────
@@ -461,63 +543,7 @@ def run_bot() -> None:
                     seen_update_ids.clear()
                     seen_update_ids.add(update_id)
 
-                msg = update.get("message")
-                if msg and msg.get("photo"):
-                    _handle_photo_message(msg)
-                    continue
-
-                cb = update.get("callback_query")
-                if not cb:
-                    continue
-
-                data_str = cb.get("data", "")
-                cb_id = cb["id"]
-                msg_id = str(cb.get("message", {}).get("message_id", ""))
-                user = cb.get("from", {}).get("first_name", "alguém")
-
-                print(f"[bot] Callback: {data_str} (msg={msg_id}, user={user})", file=sys.stderr)
-
-                if data_str.startswith("produce:"):
-                    # Callback de produção de pauta
-                    pauta_id = data_str.split(":", 1)[1]
-                    _handle_produce(pauta_id, cb_id, msg_id)
-
-                elif data_str.startswith("agsem:"):
-                    if data_str == "agsem:regen" or data_str.startswith("agsem:regen:"):
-                        _handle_carrossel_regen(cb_id, _data_regen(data_str))
-                    else:
-                        _api("answerCallbackQuery", json={"callback_query_id": cb_id})
-
-                elif data_str.startswith(("usethis:", "sendphoto:")):
-                    action, pid = data_str.split(":", 1)
-                    _handle_image_callback(action, pid, cb_id, msg_id)
-
-                elif data_str.startswith(("agpub:", "agdesc:")):
-                    action, eid = data_str.split(":", 1)
-                    try:
-                        evento_id = int(eid)
-                    except ValueError:
-                        _api("answerCallbackQuery", json={"callback_query_id": cb_id})
-                        continue
-                    chat_id = cb.get("message", {}).get("chat", {}).get("id", "")
-                    _handle_agenda_callback(action, evento_id, cb_id, msg_id, user,
-                                            chat_id=chat_id)
-
-                else:
-                    # Callback de aprovação: publish:id:row ou discard:id:row
-                    parts = data_str.split(":")
-                    if len(parts) == 3:
-                        action, post_id_str, sheets_row_id = parts
-                        try:
-                            post_id = int(post_id_str)
-                        except ValueError:
-                            print(f"[bot] post_id inválido: {post_id_str}", file=sys.stderr)
-                            continue
-                        _handle_approval(action, post_id, sheets_row_id,
-                                         cb_id, msg_id, user)
-                    else:
-                        print(f"[bot] callback_data desconhecido: {data_str}", file=sys.stderr)
-                        _api("answerCallbackQuery", json={"callback_query_id": cb_id})
+                _tratar_update(update)
 
         except KeyboardInterrupt:
             print("\n[bot] Encerrando por interrupção do usuário.", file=sys.stderr)

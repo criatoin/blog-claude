@@ -34,6 +34,7 @@ load_dotenv()
 from datetime import datetime
 
 import config
+import estado
 import processos
 import registro
 import triagem
@@ -52,6 +53,7 @@ SCRIPT_DIR = Path(__file__).parent
 PROJECT_DIR = config.RAIZ
 OUTPUT_DIR = str(config.TMP)
 PROCESSED_FILE = config.TMP / "processed_emails.json"
+TRAVA_CICLO = config.TMP / "run_releases"  # um ciclo por vez
 
 
 PROCESSED_LIMITE = 3000
@@ -59,13 +61,9 @@ PROCESSED_LIMITE = 3000
 
 def _load_processed_lista() -> list:
     """IDs já processados, em ordem de inserção (mais antigo primeiro), sem duplicatas."""
-    if not PROCESSED_FILE.exists():
-        return []
     try:
-        dados = json.loads(PROCESSED_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(dados, list):
+        dados = estado.ler_json(PROCESSED_FILE, [])
+    except OSError:
         return []
     return list(dict.fromkeys(dados))
 
@@ -75,11 +73,12 @@ def _load_processed() -> set:
 
 
 def _mark_processed(email_id: str) -> None:
-    lista = [i for i in _load_processed_lista() if i != email_id]
-    lista.append(email_id)  # reinsere no fim: o corte preserva sempre os mais recentes
-    lista = lista[-PROCESSED_LIMITE:]
-    PROCESSED_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PROCESSED_FILE.write_text(json.dumps(lista, ensure_ascii=False), encoding="utf-8")
+    def _marcar(lista: list) -> None:
+        nova = [i for i in dict.fromkeys(lista) if i != email_id]
+        nova.append(email_id)  # reinsere no fim: o corte preserva sempre os mais recentes
+        lista[:] = nova[-PROCESSED_LIMITE:]
+
+    estado.atualizar_json(PROCESSED_FILE, [], _marcar, indent=None)
 
 
 _run = processos.rodar
@@ -561,6 +560,15 @@ def main() -> None:
 
     _guard_horario()
 
+    with estado.trava(TRAVA_CICLO, esperar=False) as livre:
+        if not livre:
+            print("[run_releases] Outro ciclo ainda está rodando. Encerrando.", file=sys.stderr)
+            sys.exit(0)
+        _ciclo(args)
+
+
+def _ciclo(args: argparse.Namespace) -> None:
+    """Um ciclo completo (chamado com a trava de ciclo)."""
     # Checa se os modelos do OpenRouter ainda existem ANTES de tocar nos e-mails
     from llm_call import modelos_em_uso, modelos_indisponiveis
     faltando = modelos_indisponiveis(modelos_em_uso())

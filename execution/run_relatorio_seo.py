@@ -34,7 +34,6 @@ load_dotenv(PROJECT_DIR / ".env")
 import telegram_notify  # noqa: E402
 from config import FUSO  # noqa: E402
 
-telegram_notify.ALERTAS_FILE = PROJECT_DIR / ".tmp" / "alertas_enviados.json"
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 GSC_URL = "https://www.googleapis.com/webmasters/v3/sites/{site}/searchAnalytics/query"

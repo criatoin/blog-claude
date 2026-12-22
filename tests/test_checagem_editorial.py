@@ -104,7 +104,7 @@ def test_card_do_telegram_mostra_linha_de_checagem(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
     monkeypatch.setattr(tn, "_load_pending", lambda: {})
-    monkeypatch.setattr(tn, "_save_pending", lambda data: None)
+    monkeypatch.setattr(tn, "_atualizar_pending", lambda funcao: {})
     captured = {}
 
     def fake_api(method, poll_timeout=0, **kwargs):
