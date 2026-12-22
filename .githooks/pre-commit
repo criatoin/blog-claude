@@ -1,0 +1,6 @@
+#!/bin/sh
+# Bloqueia commit com chave ou token. Para ativar: git config core.hooksPath .githooks
+if python -c "" >/dev/null 2>&1; then
+    exec python ferramentas/checar_segredos.py --staged
+fi
+exec python3 ferramentas/checar_segredos.py --staged

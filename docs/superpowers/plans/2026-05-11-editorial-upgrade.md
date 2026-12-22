@@ -1155,7 +1155,7 @@ git push origin main
 
 ```bash
 curl -X POST \
-  -H "Authorization: Bearer 4|KhjNZW4NJw39fm8eBKAeK21WMFGTnx4w92JsTunde8590ac2" \
+  -H "Authorization: Bearer <COOLIFY_API_KEY>" \
   "https://serv2.criatoin.com.br/api/v1/deploy?uuid=ksko44gg48k0wsg04sosscsc&force=true"
 ```
 

@@ -20,3 +20,13 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Segredos e sobras locais
+.env.*
+!.env.example
+tokens.txt
+keys.txt
+*.pem
+token*.json
+.superpowers/
+.pytest_cache/
