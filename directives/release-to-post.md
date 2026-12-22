@@ -39,11 +39,47 @@ com mais naturalidade e evita clichês de assessoria de imprensa.
   checagem; envia alerta e devolve `"erro": "conteudo_falhou"`.
 - **Alerta sem spam:** `telegram_notify.py send-alert` deduplica por chave (`modelo_indisponivel:<id>`,
   `conteudo_falhou:<80 primeiros caracteres do erro>`) por 6 h em `.tmp/alertas_enviados.json`.
-- **Nova tentativa:** nesses casos o e-mail **não** é marcado como processado; o ciclo da hora seguinte tenta de novo.
+- **Nova tentativa:** nesses casos o e-mail **não** é marcado como processado; o ciclo da hora seguinte tenta de novo
+  (até 5 vezes, ver abaixo).
 - **Aprendizado (10/12/2026):** modelos do OpenRouter somem sem aviso (`google/gemini-2.5-flash` deu 404 e
   gerou 19 rascunhos vazios desde 01/12 sem ninguém saber). E `CREATIVE_MODEL` definido no Coolify
   sobrescreve o padrão do código: ao trocar de modelo, conferir lá também.
 - `run_pauta_produce.py` não tem esse padrão: erro do modelo levanta exceção e encerra com código 1, sem criar rascunho.
+
+---
+
+## Busca de e-mails, tentativas e alertas (2026-12-22)
+
+**Janela:** `gmail_fetch.py` lê as últimas **96 h** (`JANELA_HORAS`), o que cobre de sexta à noite até segunda.
+Antes (só o dia corrente) o que chegava depois do ciclo das 17h e no fim de semana nunca era lido. O IMAP
+filtra por dia (`SINCE`), então a janela real é um pouco maior.
+
+**Fila:** primeiro lê só o `Message-ID` de cada mensagem, tira as que estão em `.tmp/processed_emails.json` e baixa
+os `--max` (10) **mais antigos**; o resto sai nos ciclos seguintes. Tudo com `BODY.PEEK` (nada é marcado como lido;
+`RFC822` marcaria). O identificador é o `Message-ID` ou, sem ele, o número da mensagem na caixa: não mudar a forma
+de calcular, senão e-mails antigos voltam como rascunhos duplicados.
+
+**Limite de tentativas:** erro de conteúdo, do WordPress, exceção ou falha na avaliação de relevância soma 1 em
+`.tmp/releases_tentativas.json`. No **5º** erro o e-mail é marcado como processado e o Telegram recebe o assunto
+(publicar à mão se for importante). Sucesso ou descarte zera. Não conta em `--dry-run`, com modelo fora do
+catálogo, com falha na busca de e-mails nem quando o OpenRouter recusa a conta (HTTP 401/402/403 ou chave ausente).
+Para reprocessar um e-mail, tirar o id dele de `processed_emails.json` (ele precisa estar na janela).
+Atenção: uma queda do WordPress ou do OpenRouter (5xx) que dure 5 ciclos faz desistir dos e-mails da fila, com um
+alerta por assunto.
+
+**Alertas no Telegram** (repetidos só depois de 6 h por chave):
+
+| Chave | Quando |
+|---|---|
+| `gmail_falhou` | não conseguiu buscar os e-mails |
+| `llm_conta` | o OpenRouter recusou chave ou crédito |
+| `email_desistido:<hash>` | 5 erros no mesmo e-mail |
+| `card_falhou:<post_id>` | rascunho criado, mas o card não saiu (vai com título e link de edição) |
+
+**Cards:** textos longos são encurtados **antes** do escape do MarkdownV2. Se o Telegram recusar a formatação
+(400), o card é reenviado em texto simples, com os mesmos botões. `telegram_notify.py send-release` e
+`send-image-pending` saem com código 1 quando o card não sai. Descartar um post que já está na lixeira (410) ou
+não existe mais (404 `rest_post_invalid_id`) conta como sucesso.
 
 ---
 
@@ -372,7 +408,7 @@ Se `relevante` for `false`, preencha `motivo_descarte` e retorne os demais campo
 
 ## Notas operacionais (aprendizados do sistema)
 
-- **Deduplicação:** por slug via `wp_publish.py find --slug` (ver seção acima), mais o registro local de emails processados em `.tmp/processed_emails.json` (máx 500). Emails já processados são ignorados automaticamente em runs subsequentes.
+- **Deduplicação:** por slug via `wp_publish.py find --slug` (ver seção acima), mais o registro local de emails processados em `.tmp/processed_emails.json` (máx 3.000). Emails já processados são ignorados automaticamente em runs subsequentes.
 - **Categoria inválida:** Se o LLM retornar um `wp_category_id` fora da lista acima, o sistema faz fallback automático para Eventos (12).
 - **Tags:** O pipeline cria tags no WordPress automaticamente se não existirem.
 - **Imagem IG:** Após o card de aprovação, a arte do Instagram é enviada como segunda foto no Telegram para visualização.
