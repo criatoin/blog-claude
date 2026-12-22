@@ -203,10 +203,14 @@ def montar_texto(historico: list[dict], dia: date) -> str:
 
 def enviar(texto: str) -> bool:
     """Envia pelo canal já existente (telegram_notify send-text)."""
-    r = subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / "telegram_notify.py"), "send-text", "--message", texto],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_DIR),
-    )
+    try:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "telegram_notify.py"), "send-text", "--message", texto],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_DIR), timeout=600,
+        )
+    except subprocess.TimeoutExpired:
+        print("[resumo_diario] Falha ao enviar: tempo limite de 600s estourado.", file=sys.stderr)
+        return False
     if r.returncode != 0:
         print(f"[resumo_diario] Falha ao enviar: {r.stderr[:300]}", file=sys.stderr)
         return False

@@ -27,6 +27,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+TIMEOUT = 30        # segundos por chamada ao WordPress
+TIMEOUT_ENVIO = 60  # upload de imagem e criação de post
+
+
 def get_config() -> tuple[str, tuple[str, str]]:
     """Retorna (wp_url, auth) ou encerra com erro."""
     url = os.getenv("WP_URL", "").rstrip("/")
@@ -79,7 +83,7 @@ def upload_image(image_path: str, title: str = "") -> dict:
             headers=headers,
             data=f,
             auth=auth,
-            timeout=60,
+            timeout=TIMEOUT_ENVIO,
         )
 
     data = _check_response(resp)
@@ -90,7 +94,7 @@ def upload_image(image_path: str, title: str = "") -> dict:
             f"{wp_url}/wp-json/wp/v2/media/{data['id']}",
             json={"title": title, "alt_text": title},
             auth=auth,
-            timeout=60,
+            timeout=TIMEOUT_ENVIO,
         )
 
     return {"media_id": data["id"], "url": data.get("source_url", "")}
@@ -107,7 +111,7 @@ def _get_or_create_tags(tag_names: list[str], wp_url: str, auth: tuple) -> list[
         resp = requests.get(
             f"{wp_url}/wp-json/wp/v2/tags",
             params={"search": name, "per_page": 5},
-            auth=auth,
+            auth=auth, timeout=TIMEOUT
         )
         if resp.ok:
             matches = [t for t in resp.json() if t.get("name", "").lower() == name.lower()]
@@ -118,7 +122,7 @@ def _get_or_create_tags(tag_names: list[str], wp_url: str, auth: tuple) -> list[
         resp = requests.post(
             f"{wp_url}/wp-json/wp/v2/tags",
             json={"name": name},
-            auth=auth,
+            auth=auth, timeout=TIMEOUT
         )
         if resp.ok:
             tag_ids.append(resp.json()["id"])
@@ -149,7 +153,7 @@ def create_post(title: str, html: str, image_path: str = "", category_id: int = 
         if tag_ids:
             payload["tags"] = tag_ids
 
-    resp = requests.post(f"{wp_url}/wp-json/wp/v2/posts", json=payload, auth=auth)
+    resp = requests.post(f"{wp_url}/wp-json/wp/v2/posts", json=payload, auth=auth, timeout=TIMEOUT_ENVIO)
     data = _check_response(resp)
 
     return {
@@ -167,7 +171,7 @@ def publish_post(post_id: int) -> dict:
     resp = requests.post(
         f"{wp_url}/wp-json/wp/v2/posts/{post_id}",
         json={"status": "publish"},
-        auth=auth,
+        auth=auth, timeout=TIMEOUT
     )
     data = _check_response(resp)
 
@@ -183,7 +187,7 @@ def trash_post(post_id: int) -> dict:
     """Move um post para a lixeira."""
     wp_url, auth = get_config()
 
-    resp = requests.delete(f"{wp_url}/wp-json/wp/v2/posts/{post_id}", auth=auth)
+    resp = requests.delete(f"{wp_url}/wp-json/wp/v2/posts/{post_id}", auth=auth, timeout=TIMEOUT)
     data = _check_response(resp)
 
     return {
@@ -206,7 +210,7 @@ def find_post(slug: str = "", search: str = "") -> dict:
         print("Erro: informe --slug ou --search", file=sys.stderr)
         sys.exit(1)
 
-    resp = requests.get(f"{wp_url}/wp-json/wp/v2/posts", params=params, auth=auth)
+    resp = requests.get(f"{wp_url}/wp-json/wp/v2/posts", params=params, auth=auth, timeout=TIMEOUT)
     if not resp.ok:
         # Em erro de API, assume que não existe (não bloqueia o pipeline)
         print(f"Aviso: find falhou ({resp.status_code}) — assumindo inexistente", file=sys.stderr)
@@ -234,7 +238,7 @@ def recent_posts(days: int = 60) -> list[dict]:
             params={"status": "draft,publish,future", "after": desde, "per_page": 100, "page": pagina,
                     "context": "edit", "orderby": "date", "order": "desc",
                     "_fields": "id,title,status,date,link"},
-            auth=auth,
+            auth=auth, timeout=TIMEOUT
         )
         if resp.status_code == 400 and pagina > 1:   # página além do fim
             break
@@ -267,7 +271,7 @@ def posts_com_conteudo(days: int = 75) -> list[dict]:
             params={"status": "draft,publish,future", "after": desde, "per_page": 50, "page": pagina,
                     "context": "edit", "orderby": "date", "order": "desc",
                     "_fields": "id,title,status,date,link,content"},
-            auth=auth, timeout=60,
+            auth=auth, timeout=TIMEOUT_ENVIO,
         )
         if resp.status_code == 400 and pagina > 1:   # página além do fim
             break
@@ -307,7 +311,7 @@ def set_featured(post_id: int, image_path: str) -> dict:
     resp = requests.post(
         f"{wp_url}/wp-json/wp/v2/posts/{post_id}",
         json={"featured_media": up["media_id"]},
-        auth=auth,
+        auth=auth, timeout=TIMEOUT
     )
     _check_response(resp)
     return {"post_id": post_id, "media_id": up["media_id"], "url": up.get("url", "")}
@@ -330,12 +334,12 @@ def set_seo(post_id: int, title: str, description: str, keyphrase: str = "") -> 
     }
     if keyphrase:
         payload["keyphrases"] = {"focus": {"keyphrase": keyphrase}}
-    _check_response(requests.post(f"{wp_url}/wp-json/aioseo/v1/post", json=payload, auth=auth))
-    _check_response(requests.post(f"{wp_url}/wp-json/wp/v2/posts/{post_id}", json={"excerpt": description}, auth=auth))
+    _check_response(requests.post(f"{wp_url}/wp-json/aioseo/v1/post", json=payload, auth=auth, timeout=TIMEOUT))
+    _check_response(requests.post(f"{wp_url}/wp-json/wp/v2/posts/{post_id}", json={"excerpt": description}, auth=auth, timeout=TIMEOUT))
 
     lido = _check_response(requests.get(
         f"{wp_url}/wp-json/wp/v2/posts/{post_id}",
-        params={"context": "edit", "_fields": "aioseo_meta_data"}, auth=auth,
+        params={"context": "edit", "_fields": "aioseo_meta_data"}, auth=auth, timeout=TIMEOUT
     )).get("aioseo_meta_data") or {}
     ok = lido.get("title") == title and lido.get("description") == description
     return {"post_id": post_id, "seo_gravado": ok, "title": title, "description": description, "keyphrase": keyphrase}
@@ -417,6 +421,39 @@ def agenda_descartar(evento_id: int) -> dict:
     return _agenda_post(f"importar/{evento_id}/descartar")
 
 
+def _executar(args: argparse.Namespace):
+    if args.command == "agenda-importar":
+        try:
+            data = json.loads(args.data)
+            if isinstance(data, dict):
+                return agenda_importar(data)
+            else:
+                return {"ok": False, "status": 0, "message": "--data deve ser um objeto JSON"}
+        except json.JSONDecodeError as e:
+            return {"ok": False, "status": 0, "message": f"--data nao e JSON valido: {e}"}
+    elif args.command == "agenda-publicar":
+        return agenda_publicar(args.id)
+    elif args.command == "agenda-descartar":
+        return agenda_descartar(args.id)
+    elif args.command == "set-seo":
+        return set_seo(args.post_id, args.title, args.description, args.keyphrase)
+    elif args.command == "create":
+        tag_names = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
+        return create_post(args.title, args.html, args.image_path, args.category_id, tag_names)
+    elif args.command == "publish":
+        return publish_post(args.post_id)
+    elif args.command == "trash":
+        return trash_post(args.post_id)
+    elif args.command == "upload-image":
+        return upload_image(args.image_path, args.title)
+    elif args.command == "find":
+        return find_post(slug=args.slug, search=args.search)
+    elif args.command == "recent":
+        return recent_posts(args.days)
+    elif args.command == "set-featured":
+        return set_featured(args.post_id, args.image_path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gerencia posts no WordPress via REST API")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -472,36 +509,11 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.command == "agenda-importar":
-        try:
-            data = json.loads(args.data)
-            if isinstance(data, dict):
-                result = agenda_importar(data)
-            else:
-                result = {"ok": False, "status": 0, "message": "--data deve ser um objeto JSON"}
-        except json.JSONDecodeError as e:
-            result = {"ok": False, "status": 0, "message": f"--data nao e JSON valido: {e}"}
-    elif args.command == "agenda-publicar":
-        result = agenda_publicar(args.id)
-    elif args.command == "agenda-descartar":
-        result = agenda_descartar(args.id)
-    elif args.command == "set-seo":
-        result = set_seo(args.post_id, args.title, args.description, args.keyphrase)
-    elif args.command == "create":
-        tag_names = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
-        result = create_post(args.title, args.html, args.image_path, args.category_id, tag_names)
-    elif args.command == "publish":
-        result = publish_post(args.post_id)
-    elif args.command == "trash":
-        result = trash_post(args.post_id)
-    elif args.command == "upload-image":
-        result = upload_image(args.image_path, args.title)
-    elif args.command == "find":
-        result = find_post(slug=args.slug, search=args.search)
-    elif args.command == "recent":
-        result = recent_posts(args.days)
-    elif args.command == "set-featured":
-        result = set_featured(args.post_id, args.image_path)
+    try:
+        result = _executar(args)
+    except requests.RequestException as e:
+        print(f"Erro de rede no WordPress em {args.command}: {type(e).__name__}", file=sys.stderr)
+        sys.exit(1)
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

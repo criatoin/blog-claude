@@ -192,7 +192,7 @@ def fetch_emails(max_results: int, output_dir: Path) -> list[dict]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        conn = imaplib.IMAP4_SSL(host, port)
+        conn = imaplib.IMAP4_SSL(host, port, timeout=60)
         conn.login(user, password)
         conn.select("INBOX")
     except Exception as e:

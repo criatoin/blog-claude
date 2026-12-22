@@ -27,7 +27,7 @@ def test_find_post_por_slug_existente(monkeypatch):
     _setup_env(monkeypatch)
     import wp_publish
 
-    def fake_get(url, params=None, auth=None):
+    def fake_get(url, params=None, auth=None, **kw):
         assert params["slug"] == "meu-post"
         return FakeResp([{"id": 42, "status": "draft"}])
 
@@ -41,7 +41,7 @@ def test_find_post_inexistente(monkeypatch):
     import wp_publish
 
     monkeypatch.setattr(wp_publish.requests, "get",
-                        lambda url, params=None, auth=None: FakeResp([]))
+                        lambda url, params=None, auth=None, **kw: FakeResp([]))
     result = wp_publish.find_post(slug="nao-existe")
     assert result == {"exists": False, "post_id": None, "status": ""}
 
@@ -58,7 +58,7 @@ def test_set_featured(monkeypatch, tmp_path):
 
     captured = {}
 
-    def fake_post(url, json=None, auth=None, headers=None, data=None):
+    def fake_post(url, json=None, auth=None, headers=None, data=None, **kw):
         captured["url"] = url
         captured["json"] = json
         return FakeResp({"id": 42, "featured_media": 7})
@@ -90,7 +90,7 @@ def test_recent_posts_pagina_e_usa_titulo_raw(monkeypatch):
     }
     pedidos = []
 
-    def fake_get(url, params=None, auth=None):
+    def fake_get(url, params=None, auth=None, **kw):
         pedidos.append(params)
         return FakeRespH(paginas[params["page"]], {"X-WP-TotalPages": "2"})
 

@@ -31,6 +31,7 @@ DEFAULT_MODEL = "deepseek/deepseek-chat"
 DEFAULT_CREATIVE_MODEL = "deepseek/deepseek-v4-pro"
 TIMEOUT_SECS = 120  # V4 pro varia de 15s a 95s em textos longos
 MAX_RETRIES = 3
+ERROS_DEFINITIVOS = {400, 401, 402, 403, 404}  # repetir não adianta
 
 
 def creative_model() -> str:
@@ -154,11 +155,15 @@ def llm_call(
             print(f"[llm_call] Timeout na tentativa {attempt}/{MAX_RETRIES}", file=sys.stderr)
         except requests.exceptions.HTTPError as e:
             last_error = e
-            status = e.response.status_code if e.response else "?"
+            # `is not None`: bool(Response) é falso justamente para 4xx/5xx
+            status = e.response.status_code if e.response is not None else None
             print(f"[llm_call] HTTP {status} na tentativa {attempt}/{MAX_RETRIES}: {e}", file=sys.stderr)
+            if status in ERROS_DEFINITIVOS:
+                raise RuntimeError(f"llm_call falhou: HTTP {status}: {e}") from e
             # Rate limit — aguarda mais antes de tentar novamente
-            if e.response and e.response.status_code == 429:
-                time.sleep(30)
+            if status == 429:
+                if attempt < MAX_RETRIES:
+                    time.sleep(30)
                 continue
         except Exception as e:
             last_error = e

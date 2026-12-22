@@ -6,17 +6,29 @@ from pathlib import Path
 
 from config import RAIZ
 
+TEMPO_LIMITE = 600  # segundos
 
-def rodar(args: list[str], capture: bool = True) -> subprocess.CompletedProcess:
-    """Executa um script Python e retorna o CompletedProcess."""
-    return subprocess.run(
-        [sys.executable] + args,
-        capture_output=capture,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        cwd=str(RAIZ),
-    )
+
+def rodar(args: list[str], capture: bool = True, timeout: float = TEMPO_LIMITE) -> subprocess.CompletedProcess:
+    """
+    Executa um script Python e retorna o CompletedProcess.
+    Estourou o tempo limite: devolve returncode 124 e o motivo no stderr, sem levantar exceção.
+    """
+    comando = [sys.executable] + args
+    try:
+        return subprocess.run(
+            comando,
+            capture_output=capture,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(RAIZ),
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        motivo = f"Tempo limite de {timeout}s estourado em {Path(args[0]).name}"
+        print(f"[processos] {motivo}", file=sys.stderr)
+        return subprocess.CompletedProcess(comando, 124, "", motivo)
 
 
 def rodar_json(args: list[str], rotulo: str, executor=None) -> dict | list | None:
