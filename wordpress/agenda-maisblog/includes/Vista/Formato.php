@@ -101,8 +101,16 @@ final class Formato {
 		return substr( $datahora, 11, 5 );
 	}
 
-	/** "20:00" ou "20:00 até 23:00" (o fim só aparece se for no mesmo dia). */
+	/** Sem horário definido: início à meia-noite e sem término (que a Recorrencia grava como a meia-noite seguinte). */
+	public static function sem_horario( string $inicio, string $fim ): bool {
+		return '00:00' === self::hora( $inicio ) && ( '' === $fim || '00:00' === self::hora( $fim ) );
+	}
+
+	/** "20:00", "20:00 até 23:00" (o fim só aparece se for no mesmo dia) ou "Horário a confirmar". */
 	public static function horario( string $inicio, string $fim ): string {
+		if ( self::sem_horario( $inicio, $fim ) ) {
+			return __( 'Horário a confirmar', 'agenda-maisblog' );
+		}
 		$txt = self::hora( $inicio );
 		if ( '' !== $fim && substr( $inicio, 0, 10 ) === substr( $fim, 0, 10 ) && self::hora( $fim ) !== $txt ) {
 			$txt .= ' ' . __( 'até', 'agenda-maisblog' ) . ' ' . self::hora( $fim );

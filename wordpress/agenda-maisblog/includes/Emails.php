@@ -117,7 +117,11 @@ final class Emails {
 	/** "domingo, 20 de dezembro às 20:00" da primeira data, ou ''. */
 	private static function primeira_data( int $id ): string {
 		$o = Ocorrencias::do_evento( $id );
-		return $o ? Formato::dia_extenso( $o[0]->inicio ) . ' às ' . Formato::hora( $o[0]->inicio ) : '';
+		if ( ! $o ) {
+			return '';
+		}
+		$dia = Formato::dia_extenso( $o[0]->inicio );
+		return Formato::sem_horario( $o[0]->inicio, (string) $o[0]->fim ) ? $dia . ' (horário a confirmar)' : $dia . ' às ' . Formato::hora( $o[0]->inicio );
 	}
 
 	private static function cidade( int $id ): string {

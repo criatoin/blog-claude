@@ -60,8 +60,13 @@ final class Ics {
 			$linhas[] = 'BEGIN:VEVENT';
 			$linhas[] = 'UID:agenda-' . (int) $o->id . '@' . $host;
 			$linhas[] = 'DTSTAMP:' . $estampa;
-			$linhas[] = 'DTSTART:' . self::utc( $o->inicio, $tz );
-			$linhas[] = 'DTEND:' . self::utc( $o->fim, $tz );
+			if ( Formato::sem_horario( $o->inicio, (string) $o->fim ) ) {
+				$linhas[] = 'DTSTART;VALUE=DATE:' . str_replace( '-', '', substr( $o->inicio, 0, 10 ) ); // dia inteiro
+				$linhas[] = 'DTEND;VALUE=DATE:' . str_replace( '-', '', substr( $o->fim, 0, 10 ) );
+			} else {
+				$linhas[] = 'DTSTART:' . self::utc( $o->inicio, $tz );
+				$linhas[] = 'DTEND:' . self::utc( $o->fim, $tz );
+			}
 			$linhas[] = 'SUMMARY:' . self::escapar( $titulo );
 			if ( '' !== $onde ) {
 				$linhas[] = 'LOCATION:' . self::escapar( $onde );

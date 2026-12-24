@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
  * - Lista, páginas de cidade, evento e local: ganham a tag `agenda` e valem só até a meia-noite (a lista
  *   mostra "hoje" e a semana; o padrão do LiteSpeed, uma semana, mostraria o dia errado).
  * - Evento mudou (aprovado, cancelado, lixeira, edição) ou rodou a tarefa diária: limpa a tag inteira.
+ *   Publicar ou editar sem passar pela curadoria (painel, importação, botão do Telegram) também limpa.
  *
  * As páginas da comunidade também definem DONOTCACHEPAGE (Paginas::sem_cache) para outros plugins de cache.
  */
@@ -25,6 +26,7 @@ final class Cache {
 		add_action( 'agenda_maisblog_sem_cache', [ self::class, 'nao_guardar' ] );
 		add_action( 'template_redirect', [ self::class, 'marcar' ], 20 );
 		add_action( 'agenda_maisblog_conteudo_mudou', [ self::class, 'limpar' ] );
+		add_action( 'transition_post_status', [ self::class, 'ao_mudar_status' ], 10, 3 );
 		add_action( Cron::HOOK, [ self::class, 'limpar_tudo' ], 99 );
 	}
 
@@ -54,6 +56,13 @@ final class Cache {
 
 	public static function segundos_ate_meia_noite( \DateTimeImmutable $agora ): int {
 		return $agora->modify( 'tomorrow' )->getTimestamp() - $agora->getTimestamp();
+	}
+
+	/** Evento ou local que entra no ar, sai do ar ou é salvo publicado. Rascunho não aparece no site: nada a limpar. */
+	public static function ao_mudar_status( $novo, $antigo, $post ): void {
+		if ( ( 'publish' === $novo || 'publish' === $antigo ) && in_array( $post->post_type ?? '', [ 'agenda_evento', 'agenda_local' ], true ) ) {
+			self::limpar_tudo();
+		}
 	}
 
 	/** Limpa toda página da agenda (lista, cidades, eventos, locais) e o que o LiteSpeed marcou com o post. */

@@ -114,7 +114,8 @@ final class Seo {
 		}
 		$o = self::ocorrencia( $evento_id, $agora );
 		if ( $o ) {
-			$dados['startDate'] = ( new \DateTimeImmutable( $o->inicio, $tz ) )->format( 'c' );
+			// Sem horário definido: só a data (o schema.org aceita), para o Google não anunciar meia-noite.
+			$dados['startDate'] = ( new \DateTimeImmutable( $o->inicio, $tz ) )->format( Formato::sem_horario( $o->inicio, (string) $o->fim ) ? 'Y-m-d' : 'c' );
 			if ( ! self::sem_fim( $evento_id, $o->inicio ) ) {
 				$dados['endDate'] = ( new \DateTimeImmutable( $o->fim, $tz ) )->format( 'c' );
 			}

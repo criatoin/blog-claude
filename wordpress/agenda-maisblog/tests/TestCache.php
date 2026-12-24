@@ -110,9 +110,25 @@ final class TestCache extends AgendaTestCase {
 
 	public function test_conteudo_mudou_limpa_a_tag_e_o_post(): void {
 		$evento = Fabrica::evento( [ 'titulo' => 'Show Cache' ] );
+		$this->chamadas = []; // criar já publicado também limpa
 		do_action( 'agenda_maisblog_conteudo_mudou', $evento );
 		$this->assertSame( [ [ Cache::TAG ] ], $this->chamadas_de( 'litespeed_purge' ) );
 		$this->assertSame( [ [ $evento ] ], $this->chamadas_de( 'litespeed_purge_post' ) );
+	}
+
+	/** Painel, importação e botão do Telegram publicam por wp_update_post(), sem passar pela curadoria. */
+	public function test_publicar_editar_e_despublicar_limpam_a_tag(): void {
+		$evento = Fabrica::evento( [ 'titulo' => 'Rascunho Cache', 'status' => 'draft' ] );
+		wp_update_post( [ 'ID' => $evento, 'post_title' => 'Rascunho Cache 2' ] );
+		$this->assertSame( [], $this->chamadas_de( 'litespeed_purge' ), 'rascunho não aparece no site: nada a limpar' );
+		foreach ( [ [ 'post_status' => 'publish' ], [ 'post_title' => 'Título novo' ], [ 'post_status' => 'draft' ] ] as $mudanca ) {
+			$this->chamadas = [];
+			wp_update_post( [ 'ID' => $evento ] + $mudanca );
+			$this->assertContains( [ Cache::TAG ], $this->chamadas_de( 'litespeed_purge' ), (string) wp_json_encode( $mudanca ) );
+		}
+		$this->chamadas = [];
+		self::factory()->post->create( [ 'post_title' => 'Notícia' ] );
+		$this->assertSame( [], $this->chamadas_de( 'litespeed_purge' ), 'post comum não limpa a agenda' );
 	}
 
 	public function test_tarefa_diaria_limpa_a_tag(): void {
